@@ -2,6 +2,14 @@
 
 This is a design and experiments repository. [The source layout](src/README.md) describes proposed components, not installed packages. There is no interpreter, host or SDK yet. Use the [roadmap](docs/roadmap.md) for milestone acceptance scenarios, not as a list of passing tests.
 
+## Git history
+
+Keep Git history linear. Always rebase; never create merge commits.
+
+- To update a branch, use `git fetch` followed by `git rebase <remote>/<base>`. To pull from its upstream, use `git pull --rebase`. Never use `git merge` or plain `git pull`.
+- If a rebase would rewrite published commits, ask for approval first. Do not merge instead.
+- For pull requests, use **Rebase and merge** only. If that option is unavailable, stop and ask.
+
 ## Contract changes
 
 Update [machine semantics and recovery](specs/framework.md) or the [actor protocol](specs/protocol.md) first, then change the corresponding example and checks in the same change.
