@@ -1,0 +1,15 @@
+{
+  "name": "statechart-workspace",
+  "private": true,
+  "description": "Repository tools and research for the shared statechart framework",
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "test": "bun test",
+    "build": "bun test && bun scripts/build.mjs",
+    "probe:xstate": "bun research/xstate-probe.cjs"
+  },
+  "devDependencies": {
+    "xstate5": "npm:xstate@5.33.5",
+    "xstate6": "npm:xstate@6.0.0-beta.13"
+  }
+}

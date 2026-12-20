@@ -1,0 +1,90 @@
+{
+  "format": "statechart/1",
+  "id": "booking",
+  "version": "1",
+  "input": { "showId": "id", "customerId": "id" },
+  "events": {
+    "RESERVE": { "seatId": "id" },
+    "CONFIRM": {},
+    "ADMIT": {}
+  },
+  "context": { "seatId": null, "reservationId": null },
+  "contextSchema": { "seatId": "id?", "reservationId": "id?" },
+  "initial": "draft",
+  "states": {
+    "draft": {
+      "on": {
+        "RESERVE": {
+          "target": "reserving",
+          "assign": { "seatId": "$event.seatId" }
+        }
+      }
+    },
+    "reserving": {
+      "tags": ["busy"],
+      "invoke": {
+        "id": "reserve",
+        "src": "inventory.reserve@1",
+        "input": { "showId": "$input.showId", "seatId": "$context.seatId" },
+        "onDone": {
+          "target": "reserved",
+          "assign": { "reservationId": "$result.reservationId" }
+        },
+        "onError": { "target": "draft", "assign": { "seatId": null } }
+      }
+    },
+    "reserved": {
+      "on": { "CONFIRM": { "target": "notifying" } }
+    },
+    "notifying": {
+      "tags": ["busy"],
+      "invoke": {
+        "id": "notice",
+        "src": "mail.confirm@1",
+        "input": { "customerId": "$input.customerId", "reservationId": "$context.reservationId" },
+        "onDone": { "target": "confirmed" },
+        "onError": { "target": "reserved" }
+      }
+    },
+    "confirmed": {
+      "tags": ["awaiting-entry"],
+      "on": { "ADMIT": { "target": "admitting" } }
+    },
+    "admitting": {
+      "tags": ["busy"],
+      "invoke": {
+        "id": "entry",
+        "src": "gate.admit@1",
+        "input": { "reservationId": "$context.reservationId" },
+        "onDone": { "target": "admitted" },
+        "onError": { "target": "confirmed" }
+      }
+    },
+    "admitted": { "type": "final" }
+  },
+  "publicView": {
+    "showId": "$input.showId",
+    "seatId": "$context.seatId"
+  },
+  "indexes": ["showId"],
+  "recovery": {
+    "landing": {
+      "draft": { "from": ["reserved", "confirmed"], "restore": "checkpoint" }
+    },
+    "policies": {
+      "reserve": {
+        "mode": "compensate",
+        "with": "inventory.release@1",
+        "input": { "reservationId": "$receipt.reservationId" }
+      },
+      "notice": {
+        "mode": "remedy",
+        "with": "mail.correct@1",
+        "after": ["reserve"],
+        "input": { "inReplyTo": "$receipt.messageId", "customerId": "$request.customerId" },
+        "residual": "The original confirmation and the correction remain in the recipient's inbox."
+      },
+      "entry": { "mode": "boundary", "reason": "A person has already entered the venue." }
+    }
+  }
+}

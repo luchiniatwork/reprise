@@ -1,0 +1,18 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 0,
+  "workspaces": {
+    "": {
+      "name": "statechart-workspace",
+      "devDependencies": {
+        "xstate5": "npm:xstate@5.33.5",
+        "xstate6": "npm:xstate@6.0.0-beta.13",
+      },
+    },
+  },
+  "packages": {
+    "xstate5": ["xstate@5.33.5", "", {}, "sha512-i6lL5nZqAUo98TfvOsRETUJS9tlXfcmDuNuyZyNCIR8jIdVorqoMcce5pGyWwA6g2aagtWobCrMsNbd93xgjhg=="],
+
+    "xstate6": ["xstate@6.0.0-beta.13", "", { "bin": "bin/xstate.js" }, "sha512-RyoiIi6WhouQLkiIR4tyxaZwJAXFE7gayDE4j3q/cv1H3vXCPrivtLu35h7hivJ2lccsM+RfEuhnOqXStDQjMw=="],
+  }
+}

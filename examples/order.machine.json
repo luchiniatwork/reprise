@@ -1,0 +1,31 @@
+{
+  "format": "statechart/1",
+  "id": "Order",
+  "version": "2",
+  "input": { "customerId": "id" },
+  "events": {
+    "PAYMENT_RECEIVED": {},
+    "DISPATCHED": {},
+    "CANCEL": {}
+  },
+  "initial": "open",
+  "states": {
+    "open": {
+      "tags": ["open"],
+      "initial": "awaitingPayment",
+      "states": {
+        "awaitingPayment": {
+          "on": { "PAYMENT_RECEIVED": { "target": "readyToShip" } }
+        },
+        "readyToShip": {
+          "on": { "DISPATCHED": { "target": "#shipped" } }
+        }
+      },
+      "on": { "CANCEL": { "target": "cancelled" } }
+    },
+    "shipped": { "id": "shipped", "type": "final" },
+    "cancelled": { "type": "final" }
+  },
+  "publicView": { "customerId": "$input.customerId" },
+  "indexes": ["customerId"]
+}

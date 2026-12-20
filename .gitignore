@@ -1,0 +1,15 @@
+# Generated artifacts and local tooling
+/build/
+/coverage/
+node_modules/
+*.log
+.DS_Store
+
+# Credentials and local host data
+.env
+.env.*
+!.env.example
+/.local/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
