@@ -1,0 +1,35 @@
+{
+  "format": "statechart-case/1",
+  "name": "History defaults first; deep resumes leaves, shallow resumes only immediate children",
+  "machine": { "inline": {
+    "format": "statechart/2", "id": "Memory", "version": "1", "initial": "away",
+    "events": { "DEEP": {}, "SHALLOW": {}, "MORE": {}, "BACK": {} },
+    "states": {
+      "away": { "on": {
+        "DEEP": { "target": "here", "history": "deep" },
+        "SHALLOW": { "target": "here", "history": "shallow" }
+      } },
+      "here": { "initial": "first", "on": { "BACK": { "target": "away" } }, "states": {
+        "first": { "on": { "MORE": { "target": "last.b" } } },
+        "last": { "initial": "a", "states": { "a": {}, "b": {} } }
+      } }
+    }
+  } },
+  "compile": { "ok": true },
+  "turns": [
+    { "input": {}, "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/actors/0/history": {} } },
+    { "input": { "kind": "event", "event": { "type": "DEEP" } },
+      "expect": { "/outcome": "accepted", "/intents": [], "/projection/value": ["here.first"] } },
+    { "input": { "kind": "event", "event": { "type": "MORE" } },
+      "expect": { "/outcome": "accepted", "/intents": [], "/projection/value": ["here.last.b"] } },
+    { "input": { "kind": "event", "event": { "type": "BACK" } },
+      "expect": { "/outcome": "accepted", "/intents": [], "/projection/value": ["away"],
+        "/snapshot/actors/0/history": { "here": ["here.last.b"], "here.last": ["here.last.b"] } } },
+    { "input": { "kind": "event", "event": { "type": "DEEP" } },
+      "expect": { "/outcome": "accepted", "/intents": [], "/projection/value": ["here.last.b"] } },
+    { "input": { "kind": "event", "event": { "type": "BACK" } },
+      "expect": { "/outcome": "accepted", "/intents": [], "/projection/value": ["away"] } },
+    { "input": { "kind": "event", "event": { "type": "SHALLOW" } },
+      "expect": { "/outcome": "accepted", "/intents": [], "/projection/value": ["here.last.a"] } }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "format": "statechart-case/1",
+  "name": "Guarded cycle: discard all tentative invokes and stops, then reuse the uncommitted generation",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Cycle", "version": "1",
+      "events": { "RUN": { "spin": "boolean" } },
+      "context": { "spin": false }, "contextSchema": { "spin": "boolean" },
+      "initial": "idle",
+      "states": {
+        "idle": { "on": { "RUN": { "target": "busy", "assign": { "spin": "$event.spin" } } } },
+        "busy": {
+          "invoke": {
+            "id": "job", "src": "work@1", "input": {},
+            "onDone": { "target": "done" }, "onError": { "target": "idle" }
+          },
+          "always": [
+            { "guard": { "eq": ["$context.spin", true] }, "target": "busy" },
+            { "target": "done" }
+          ]
+        },
+        "done": { "type": "final" }
+      },
+      "recovery": { "policies": { "job": { "mode": "boundary", "reason": "Work completed." } } }
+    }
+  },
+  "bindings": {
+    "inline": {
+      "format": "bindings/1",
+      "workers": { "work@1": { "request": {}, "result": {}, "receipt": {}, "error": {} } }
+    }
+  },
+  "compile": { "ok": true },
+  "turns": [
+    {
+      "input": {},
+      "expect": { "/outcome": "accepted", "/intents": [], "/trace": [{ "kind": "enter", "node": "idle" }] }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "RUN", "spin": true } },
+      "expect": {
+        "/outcome": "failed", "/error": "limit", "/intents": [],
+        "/snapshot/revision": 0, "/snapshot/value": "idle", "/snapshot/context": { "spin": false },
+        "/snapshot/generation": 0, "/snapshot/pending": null,
+        "/projection": {
+          "machine": "Cycle", "version": "1", "revision": 0, "status": "active",
+          "value": "idle", "paths": ["idle"], "tags": [], "view": {}
+        },
+        "/trace/0": { "kind": "take", "transition": "idle:on:RUN:0" },
+        "/trace/3": { "kind": "guard", "transition": "busy:always:0", "pass": true },
+        "/trace/396": { "kind": "take", "transition": "busy:always:0" },
+        "/trace/397": { "kind": "exit", "node": "busy" },
+        "/trace/398": { "kind": "enter", "node": "busy" },
+        "/trace/399": { "kind": "guard", "transition": "busy:always:0", "pass": true }
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "RUN", "spin": false } },
+      "expect": {
+        "/outcome": "accepted",
+        "/intents": [
+          { "kind": "invoke", "id": "job", "src": "work@1", "generation": 1, "request": {} },
+          { "kind": "stop", "id": "job", "generation": 1 }
+        ],
+        "/snapshot/revision": 1, "/snapshot/value": "done", "/snapshot/status": "done",
+        "/snapshot/generation": 1, "/snapshot/pending": null,
+        "/trace": [
+          { "kind": "take", "transition": "idle:on:RUN:0" },
+          { "kind": "exit", "node": "idle" },
+          { "kind": "enter", "node": "busy" },
+          { "kind": "guard", "transition": "busy:always:0", "pass": false },
+          { "kind": "take", "transition": "busy:always:1" },
+          { "kind": "exit", "node": "busy" },
+          { "kind": "enter", "node": "done" }
+        ]
+      }
+    }
+  ]
+}

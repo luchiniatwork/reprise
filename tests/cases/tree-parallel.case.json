@@ -1,0 +1,70 @@
+{
+  "format": "statechart-case/1",
+  "name": "Parallel guards share the old state; explicit region order, entry, exits, raises, completion",
+  "machine": { "inline": {
+    "format": "statechart/2", "id": "Gate", "version": "1", "initial": "p",
+    "events": { "GO": {}, "NOTE": {} },
+    "context": { "first": false, "second": false, "seen": false },
+    "contextSchema": { "first": "boolean", "second": "boolean", "seen": "boolean" },
+    "publicView": { "seen": "$context.seen" },
+    "states": {
+      "p": {
+        "type": "parallel", "regions": ["z", "a"], "tags": ["open"],
+        "on": { "NOTE": { "guard": true, "assign": { "seen": true } } },
+        "onDone": { "target": "end" },
+        "states": {
+          "z": { "initial": "x", "states": {
+            "x": { "on": { "GO": { "target": "y", "assign": { "first": true } } } },
+            "y": { "type": "final", "entry": { "raise": ["NOTE"] } }
+          } },
+          "a": { "initial": "x", "states": {
+            "x": { "exit": { "assign": { "second": true } }, "on": {
+              "GO": { "guard": { "and": [{ "stateIn": "p.z.x" }, { "eq": ["$context.first", false] }] }, "target": "y" }
+            } },
+            "y": { "type": "final" }
+          } }
+        }
+      },
+      "end": { "type": "final" }
+    }
+  } },
+  "compile": { "ok": true, "checks": {
+    "/profile": "reprise-core/2", "/sourceMap/p:complete:0": "/machine/states/p/onDone",
+    "/graph/nodes/1/regions": ["p.z", "p.a"]
+  } },
+  "turns": [
+    { "input": {}, "expect": {
+      "/outcome": "accepted", "/intents": [],
+      "/projection": { "machine": "Gate", "version": "1", "revision": 0, "status": "active",
+        "value": ["p.z.x", "p.a.x"], "paths": ["p", "p.z", "p.a", "p.z.x", "p.a.x"],
+        "tags": ["open"], "view": { "seen": false } }
+    } },
+    { "input": { "kind": "event", "event": { "type": "GO" } }, "expect": {
+      "/outcome": "accepted", "/intents": [], "/projection/status": "done", "/projection/value": ["end"],
+      "/snapshot/actors/0/context": { "first": true, "second": true, "seen": true },
+      "/snapshot/actors/0/history/p": ["p.z.y", "p.a.y"],
+      "/trace": [
+        { "actor": 0, "kind": "guard", "transition": "p.a.x:on:GO:0", "pass": true },
+        { "actor": 0, "kind": "take", "transition": "p.z.x:on:GO:0" },
+        { "actor": 0, "kind": "take", "transition": "p.a.x:on:GO:0" },
+        { "actor": 0, "kind": "exit", "node": "p.z.x" },
+        { "actor": 0, "kind": "exit", "node": "p.a.x" },
+        { "actor": 0, "kind": "enter", "node": "p.z.y" },
+        { "actor": 0, "kind": "enter", "node": "p.a.y" },
+        { "actor": 0, "kind": "dequeue", "event": "NOTE" },
+        { "actor": 0, "kind": "guard", "transition": "p:on:NOTE:0", "pass": true },
+        { "actor": 0, "kind": "take", "transition": "p:on:NOTE:0" },
+        { "actor": 0, "kind": "complete", "node": "p.z" },
+        { "actor": 0, "kind": "complete", "node": "p.a" },
+        { "actor": 0, "kind": "complete", "node": "p" },
+        { "actor": 0, "kind": "take", "transition": "p:complete:0" },
+        { "actor": 0, "kind": "exit", "node": "p.z.y" },
+        { "actor": 0, "kind": "exit", "node": "p.a.y" },
+        { "actor": 0, "kind": "exit", "node": "p.z" },
+        { "actor": 0, "kind": "exit", "node": "p.a" },
+        { "actor": 0, "kind": "exit", "node": "p" },
+        { "actor": 0, "kind": "enter", "node": "end" }
+      ]
+    } }
+  ]
+}

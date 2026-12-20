@@ -1,0 +1,125 @@
+{
+  "format": "statechart-case/1",
+  "name": "Booking: validate envelopes, correlate before worker schemas and resolve an unknown once",
+  "machine": { "file": "examples/booking.machine.json" },
+  "bindings": { "file": "examples/booking.bindings.json" },
+  "compile": { "ok": true },
+  "turns": [
+    {
+      "input": { "showId": "S9", "customerId": "C7" },
+      "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/revision": 0 }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "RESERVE", "seatId": "" } },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/revision": 0 }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "RESERVE", "seatId": "A1", "customerId": "C9" } },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/pending": null }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "RESERVE", "seatId": "A1" } },
+      "expect": {
+        "/outcome": "accepted",
+        "/intents": [{
+          "kind": "invoke", "id": "reserve", "src": "inventory.reserve@1", "generation": 1,
+          "request": { "showId": "S9", "seatId": "A1" }
+        }],
+        "/snapshot/revision": 1, "/snapshot/pending/generation": 1
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "CONFIRM" } },
+      "expect": { "/outcome": "unhandled", "/intents": [], "/trace": [], "/snapshot/revision": 1 }
+    },
+    {
+      "input": {
+        "kind": "event",
+        "event": {
+          "type": "done", "id": "reserve", "generation": 1,
+          "result": { "reservationId": "fake" }, "receipt": { "reservationId": "fake" }
+        }
+      },
+      "expect": {
+        "/outcome": "invalid", "/intents": [], "/trace": [],
+        "/snapshot/context": { "seatId": "A1", "reservationId": null }, "/snapshot/pending/id": "reserve"
+      }
+    },
+    {
+      "input": { "kind": "unknown", "id": "notice", "generation": 1 },
+      "expect": { "/outcome": "stale", "/intents": [], "/trace": [], "/snapshot/revision": 1 }
+    },
+    {
+      "input": { "kind": "done", "id": "reserve", "generation": 2, "result": {}, "receipt": {} },
+      "expect": { "/outcome": "stale", "/intents": [], "/trace": [], "/snapshot/pending/generation": 1 }
+    },
+    {
+      "input": { "kind": "done", "id": "reserve", "generation": 2, "result": null, "receipt": {} },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/revision": 1 }
+    },
+    {
+      "input": { "kind": "unknown", "id": "reserve", "generation": 0 },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/revision": 1 }
+    },
+    {
+      "input": { "kind": "unknown", "id": "reserve", "generation": 1, "error": { "code": "REFUSED" } },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/revision": 1 }
+    },
+    {
+      "input": { "kind": "unknown", "id": "reserve", "generation": 1 },
+      "expect": {
+        "/outcome": "unknown", "/intents": [], "/trace": [],
+        "/snapshot/revision": 1, "/snapshot/value": "reserving", "/snapshot/generation": 1,
+        "/snapshot/context": { "seatId": "A1", "reservationId": null },
+        "/snapshot/pending": {
+          "id": "reserve", "src": "inventory.reserve@1", "generation": 1,
+          "request": { "showId": "S9", "seatId": "A1" }
+        },
+        "/projection": {
+          "machine": "booking", "version": "1", "revision": 1, "status": "active",
+          "value": "reserving", "paths": ["reserving"], "tags": ["busy"],
+          "view": { "showId": "S9", "seatId": "A1" }
+        }
+      }
+    },
+    {
+      "input": { "kind": "error", "id": "reserve", "generation": 1, "error": { "code": 17 } },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/pending/generation": 1 }
+    },
+    {
+      "input": {
+        "kind": "done", "id": "reserve", "generation": 1,
+        "result": { "reservationId": null }, "receipt": { "reservationId": "R7" }
+      },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/revision": 1 }
+    },
+    {
+      "input": { "kind": "done", "id": "reserve", "generation": 1, "result": { "reservationId": "R7" }, "receipt": {} },
+      "expect": {
+        "/outcome": "invalid", "/intents": [], "/trace": [],
+        "/snapshot/revision": 1, "/snapshot/pending/generation": 1,
+        "/snapshot/context": { "seatId": "A1", "reservationId": null }
+      }
+    },
+    {
+      "input": {
+        "kind": "done", "id": "reserve", "generation": 1,
+        "result": { "reservationId": "R7" }, "receipt": { "reservationId": "R7" }
+      },
+      "expect": {
+        "/outcome": "accepted", "/intents": [], "/snapshot/revision": 2, "/snapshot/value": "reserved",
+        "/snapshot/pending": null, "/snapshot/context": { "seatId": "A1", "reservationId": "R7" }
+      }
+    },
+    {
+      "input": {
+        "kind": "done", "id": "reserve", "generation": 1,
+        "result": { "reservationId": "R7" }, "receipt": { "reservationId": "R7" }
+      },
+      "expect": {
+        "/outcome": "stale", "/intents": [], "/trace": [],
+        "/snapshot/revision": 2, "/snapshot/value": "reserved", "/snapshot/pending": null
+      }
+    }
+  ]
+}

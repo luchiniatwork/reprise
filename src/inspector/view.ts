@@ -1,0 +1,253 @@
+import type { Schema } from '../contract.ts';
+import { readInput } from '../core/ingress.ts';
+import type { Entry, Projection } from '../runtime.ts';
+import { attemptLabel, describeError, type Inspector, type View } from './model.ts';
+
+// Strings are text nodes. Never interpret a recorded cause, schema, error or receipt as markup.
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, ...children: (Node | string)[]) {
+  const node = document.createElement(tag);
+  node.append(...children);
+  return node;
+}
+
+function group(style: string, ...children: Node[]) {
+  const box = el('div', ...children);
+  box.className = style;
+  return box;
+}
+
+function button(title: string, run: () => void) {
+  const control = el('button', title);
+  control.type = 'button';
+  control.addEventListener('click', run);
+  return control;
+}
+
+function data(value: unknown) {
+  return el('pre', JSON.stringify(value, null, 2));
+}
+
+function more(title: string, value: unknown) {
+  return el('details', el('summary', title), data(value));
+}
+
+function projection(title: string, value: Projection | null) {
+  if (!value) return el('article', el('h3', title), 'No accepted initialization');
+  const panel = el('article', el('h3', title));
+  const leaves = Array.isArray(value.value) ? value.value.join(' + ') : value.value;
+  panel.append(el('strong', `r${value.revision} · ${leaves}`), el('code', JSON.stringify(value.view)),
+    more('Public projection', value));
+  return panel;
+}
+
+function graph({ definition, incarnation, lifetime, leaves }: View['charts'][number], { decision }: Entry) {
+  const { nodes, transitions } = definition.graph;
+  function tree(parent: string | null): HTMLUListElement {
+    const list = el('ul');
+    for (const node of nodes.filter(item => item.parent === parent)) {
+      const active = leaves.some(path => path === node.id || path.startsWith(`${node.id}.`));
+      const kind = node.final ? ' · final' : 'regions' in node ? ' · parallel' : '';
+      const label = el('summary', `${node.id}${kind}${active ? ' · active' : ''}`);
+      if (active) label.className = 'here';
+      const item = el('li', el('details', label, data(node)));
+      const nested = tree(node.id);
+      if (nested.childElementCount) item.append(nested);
+      list.append(item);
+    }
+    return list;
+  }
+  const states = tree(null);
+  states.className = 'tree';
+  const edges = el('ul');
+  edges.className = 'edges';
+  for (const edge of transitions) {
+    const marks: string[] = [];
+    for (const step of decision.trace) {
+      if (('actor' in step ? step.actor : 0) !== incarnation || !('transition' in step) || step.transition !== edge.id) continue;
+      if (step.kind === 'guard') marks.push(step.pass ? 'guard passed' : 'guard failed');
+      if (step.kind === 'take') marks.push('selected');
+      if (step.kind === 'deny') marks.push('denied');
+    }
+    const target = edge.deny ? 'deny' : edge.target ?? 'stay';
+    const label = el('summary', [edge.source, `${edge.event ?? edge.trigger} → ${target}`, ...marks].join(' · '));
+    if (marks.length) label.className = 'here';
+    edges.append(el('li', el('details', label, data(edge))));
+  }
+  return el('article', el('h3', `#${incarnation} · ${definition.id}@${definition.version}`), el('small', lifetime),
+    group('columns', group('stack', el('h4', 'State tree'), states),
+      group('stack', el('h4', 'Transitions'), edges.childElementCount ? edges : el('small', 'None'))));
+}
+
+// Each schema gets its own flat record. Correlation IDs and trusted wrappers are never form inputs.
+function fields(form: HTMLFormElement, prefix: string, schema: Schema) {
+  const readers = Object.entries(schema).map(([key, type]) => {
+    const control = type.startsWith('boolean') ? el('select', el('option', 'true'), el('option', 'false')) : el('input');
+    control.name = `${prefix}.${key}`;
+    control.autocomplete = 'off';
+    control.spellcheck = false;
+    if (type.startsWith('integer')) control.inputMode = 'numeric';
+    control.required = type.startsWith('id') || type.startsWith('integer');
+    form.append(el('label', `${prefix} ${key} (${type})`, control));
+    const nullable = type.endsWith('?') ? el('input') : null;
+    if (nullable) {
+      nullable.type = 'checkbox';
+      nullable.name = `null.${control.name}`;
+      nullable.addEventListener('change', () => { control.disabled = nullable.checked; });
+      form.append(el('label', nullable, `Null ${prefix} ${key}`));
+    }
+    return () => {
+      const { value } = control;
+      if (nullable?.checked) return [key, null];
+      if (type.startsWith('boolean')) return [key, value === 'true'];
+      if (type.startsWith('integer') && /^-?\d+$/.test(value)) return [key, Number(value)];
+      return [key, value];
+    };
+  });
+  return () => {
+    const input = readInput(Object.fromEntries(readers.map(read => read())), schema);
+    if (!input) throw new Error(`Check ${prefix} fields against ${JSON.stringify(schema)}`);
+    return input;
+  };
+}
+
+function submit(form: HTMLFormElement, title: string, run: () => string | undefined) {
+  const action = el('button', title);
+  action.type = 'submit';
+  const error = el('small');
+  error.setAttribute('role', 'alert');
+  form.append(action, error);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    error.textContent = run() ?? '';
+  });
+  return form;
+}
+
+type Change = (run: () => void, focus?: 'timeline' | 'history' | 'controls') => string | undefined;
+
+function controls(app: Inspector, state: View, change: Change) {
+  const heading = el('h2', `Sandbox controls · ${state.timeline}`);
+  heading.id = 'sandbox-controls-title';
+  const panel = el('section', heading);
+  panel.setAttribute('aria-labelledby', heading.id);
+  panel.tabIndex = -1;
+  panel.append(el('small', 'Simulated data only. Each submission targets this sandbox head.'));
+  for (const work of state.point?.pending ?? []) {
+    const worker = state.definition.bindings.workers[work.src];
+    const done = el('form');
+    const result = fields(done, 'Result', worker.result);
+    const receipt = fields(done, 'Receipt', worker.receipt);
+    const failed = el('form');
+    const error = fields(failed, 'Error', worker.error);
+    panel.append(el('article', el('h3', `#${work.actor} · ${work.id}/${work.generation} · ${work.src}`), data(work.request),
+      submit(done, 'Simulate success', () => change(() => app.resolve(work, { kind: 'done', result: result(), receipt: receipt() }))),
+      submit(failed, 'Simulate error (no change)', () => change(() => app.resolve(work, { kind: 'error', error: error() }))),
+      button('Record unknown · keep pending', () => change(() => app.resolve(work, { kind: 'unknown' })))));
+  }
+  if (state.clock) {
+    const form = el('form');
+    const to = fields(form, 'Absolute', { tick: 'integer' });
+    panel.append(el('h3', `Virtual clock · tick ${state.clock.time}`), el('small', 'Advance before sending events at that tick.'),
+      submit(form, 'Advance clock', () => change(() => app.advance(Number(to().tick)))));
+  }
+  panel.append(el('h3', 'Business events'));
+  for (const [type, schema] of Object.entries(state.definition.public.events)) {
+    const form = el('form');
+    const read = fields(form, type, schema);
+    panel.append(submit(form, `Send ${type}`, () => change(() => app.send(type, read()))));
+  }
+  return panel;
+}
+
+function details(state: View) {
+  const { entry, point, clock } = state;
+  const { decision } = entry;
+  const pending = point?.pending ?? [];
+  const resources = el('article', el('h3', `Pending workers · ${pending.length}`));
+  for (const work of pending) resources.append(data(work));
+  if (clock) resources.append(el('h3', `Virtual tick ${clock.time} · ${clock.timers.length} timers`), data(clock.timers));
+  resources.append(more('Private snapshot', decision.snapshot), more('Timeline lineage', state.lineage),
+    more(`Pinned definition · ${state.definition.profile}`, state.definition));
+  const cause = el('article', el('h3', `Cause · p${entry.position} issued by ${entry.timeline}`), data(entry.cause),
+    more(`Ordered intents · ${decision.intents.length}`, decision.intents), more(`Trace · ${decision.trace.length}`, decision.trace));
+  return el('section', el('h2', 'Private inspection'), group('columns', cause, resources),
+    el('small', 'Active states show the settled checkpoint. Edge labels describe the selected attempt, even on rollback.'),
+    ...state.charts.map(chart => graph(chart, entry)));
+}
+
+function outcome({ decision, revision }: Entry) {
+  const result = decision.outcome === 'failed' ? `failed: ${decision.error}` : decision.outcome;
+  return `${result} · ${revision === null ? 'no checkpoint' : `r${revision}`}`;
+}
+
+export function mount(app: Inspector, main: HTMLElement, status: HTMLElement) {
+  const change: Change = (run, focus = 'history') => {
+    try {
+      run();
+      render(focus);
+    } catch (error) {
+      const message = describeError(error);
+      status.textContent = message;
+      return message;
+    }
+  };
+
+  function render(focus?: 'timeline' | 'history' | 'controls') {
+    const state = app.view();
+    const { entry, last, point, sandbox, timeline } = state;
+    const identity = `${sandbox ? 'Sandbox' : 'Read-only example'} · ${timeline}`;
+    const picker = el('select');
+    picker.name = 'timeline';
+    for (const item of state.timelines) {
+      const option = el('option', `${item.sandbox ? 'Sandbox' : 'Example'} · ${item.timeline}`);
+      option.value = item.timeline;
+      option.selected = item.timeline === timeline;
+      picker.append(option);
+    }
+    picker.addEventListener('change', () => change(() => app.select(picker.value), 'timeline'));
+    const history = el('ol');
+    history.className = 'history';
+    let selected;
+    for (const item of state.entries) {
+      const label = `p${item.position} · ${attemptLabel(item)}\n${outcome(item)}`;
+      const choice = button(label, () => change(() => app.seek(item.position)));
+      if (item.position === entry.position) {
+        choice.setAttribute('aria-current', 'true');
+        selected = choice;
+      }
+      history.append(el('li', choice));
+    }
+    function verify(start: 'genesis' | 'checkpoint') {
+      try {
+        const result = app.verify(start);
+        const from = start === 'genesis' ? 'genesis' : `r${point?.revision} at p${point?.position}`;
+        status.textContent = `${identity} · verified from ${from} through p${last} · ${result.entries.length} entries recomputed`;
+      } catch (error) {
+        status.textContent = describeError(error);
+      }
+    }
+    const actions = group('row', button('Verify from genesis', () => verify('genesis')));
+    if (point) actions.append(button(`Verify from r${point.revision} (p${point.position})`, () => verify('checkpoint')));
+    if (point?.position === entry.position) {
+      const fork = button(`Fork r${point.revision} into sandbox`, () => change(app.fork, 'controls'));
+      fork.className = 'strong';
+      actions.append(fork);
+    }
+    const journal = el('nav', el('small', 'p = journal position · r = accepted revision. Select an accepted position to fork.'), history);
+    journal.setAttribute('aria-label', 'Inspect journal attempts');
+    const banner = group('row', el('label', 'Timeline', picker), el('h2', identity));
+    const accepted = state.entries.findLast(item => item.decision.outcome === 'accepted');
+    const summary = group('columns', projection(accepted ? `Head · accepted p${accepted.position}` : 'Head', state.head),
+      projection(`Cursor · p${entry.position} · ${outcome(entry)}`, entry.decision.projection));
+    const body = [banner, summary, journal, actions];
+    const inputs = state.writable ? controls(app, state, change) : null;
+    if (inputs) body.push(inputs);
+    else body.push(el('small', 'Read only. Send events and simulate work only at the latest position of a sandbox.'));
+    main.replaceChildren(...body, details(state));
+    status.textContent = `${identity} · p${entry.position} · ${attemptLabel(entry)} · ${outcome(entry)}`;
+    if (focus === 'timeline') picker.focus();
+    if (focus === 'history') selected?.focus();
+    if (focus === 'controls') inputs?.focus();
+  }
+  render();
+}

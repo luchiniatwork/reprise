@@ -1,0 +1,170 @@
+{
+  "format": "statechart-case/1",
+  "name": "Selection: alternatives, blocking denial, whole-segment wildcards and parent fallback",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Selection", "version": "1",
+      "events": {
+        "cart.item.add": { "qty": "integer?" }, "cart.item.remove": {},
+        "cart": {}, "cartoon.add": {}, "other": {}
+      },
+      "context": { "route": "none" }, "contextSchema": { "route": "string" },
+      "publicView": { "route": "$context.route" },
+      "initial": "shop",
+      "states": {
+        "shop": {
+          "tags": ["shared", "outer"],
+          "on": {
+            "cart": { "assign": { "route": "parent" } },
+            "cartoon.add": { "deny": true },
+            "cart.item.add": { "assign": { "route": "parent" } }
+          },
+          "initial": "ready",
+          "states": {
+            "ready": {
+              "tags": ["shared", "inner"],
+              "on": {
+                "*": {
+                  "guard": { "or": [{ "eq": ["$event.type", "cart.item.add"] }, { "eq": ["$event.type", "cartoon.add"] }] },
+                  "assign": { "route": "leaf" }
+                },
+                "cart.*": { "assign": { "route": "general" } },
+                "cart.item.*": {
+                  "guard": { "not": { "eq": ["$event.type", "cart.item.remove"] } },
+                  "assign": { "route": "specific" }
+                },
+                "cart.item.add": [
+                  {
+                    "guard": { "and": [{ "stateIn": "shop" }, { "gte": ["$event.qty", 2] }] },
+                    "assign": { "route": "large" }
+                  },
+                  { "guard": { "gte": ["$event.qty", 1] }, "assign": { "route": "small" } },
+                  { "guard": { "eq": ["$event.qty", 0] }, "deny": true }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "compile": {
+    "ok": true,
+    "checks": {
+      "/sourceMap/shop.ready:on:cart.item.add:1": "/machine/states/shop/states/ready/on/cart.item.add/1",
+      "/public/tags": ["inner", "outer", "shared"],
+      "/graph/nodes/1/tags": ["shared", "inner"],
+      "/graph/transitions/3/id": "shop.ready:on:*:0",
+      "/graph/transitions/4/assign": [{ "route": "general" }]
+    }
+  },
+  "turns": [
+    {
+      "input": {},
+      "expect": {
+        "/outcome": "accepted", "/intents": [],
+        "/projection": {
+          "machine": "Selection", "version": "1", "revision": 0, "status": "active",
+          "value": "shop.ready", "paths": ["shop", "shop.ready"],
+          "tags": ["inner", "outer", "shared"], "view": { "route": "none" }
+        }
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "cart.item.add" } },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/revision": 0 }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "cart.item.unknown" } },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/revision": 0 }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "cart.item.add", "qty": 2 } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [], "/snapshot/revision": 1, "/projection/view": { "route": "large" },
+        "/trace": [
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.add:0", "pass": true },
+          { "kind": "take", "transition": "shop.ready:on:cart.item.add:0" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "cart.item.add", "qty": 1 } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [], "/snapshot/revision": 2, "/projection/view": { "route": "small" },
+        "/trace": [
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.add:0", "pass": false },
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.add:1", "pass": true },
+          { "kind": "take", "transition": "shop.ready:on:cart.item.add:1" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "cart.item.add", "qty": 0 } },
+      "expect": {
+        "/outcome": "denied", "/intents": [], "/snapshot/revision": 2, "/snapshot/context": { "route": "small" },
+        "/trace": [
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.add:0", "pass": false },
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.add:1", "pass": false },
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.add:2", "pass": true },
+          { "kind": "deny", "transition": "shop.ready:on:cart.item.add:2" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "cart.item.add", "qty": null } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [], "/snapshot/revision": 3, "/projection/view": { "route": "specific" },
+        "/trace": [
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.add:0", "pass": false },
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.add:1", "pass": false },
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.add:2", "pass": false },
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.*:0", "pass": true },
+          { "kind": "take", "transition": "shop.ready:on:cart.item.*:0" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "cart.item.remove" } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [], "/projection/view": { "route": "general" },
+        "/trace": [
+          { "kind": "guard", "transition": "shop.ready:on:cart.item.*:0", "pass": false },
+          { "kind": "take", "transition": "shop.ready:on:cart.*:0" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "cartoon.add" } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [], "/projection/view": { "route": "leaf" },
+        "/trace": [
+          { "kind": "guard", "transition": "shop.ready:on:*:0", "pass": true },
+          { "kind": "take", "transition": "shop.ready:on:*:0" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "cart" } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [], "/snapshot/revision": 6,
+        "/projection": {
+          "machine": "Selection", "version": "1", "revision": 6, "status": "active",
+          "value": "shop.ready", "paths": ["shop", "shop.ready"],
+          "tags": ["inner", "outer", "shared"], "view": { "route": "parent" }
+        },
+        "/trace": [
+          { "kind": "guard", "transition": "shop.ready:on:*:0", "pass": false },
+          { "kind": "take", "transition": "shop:on:cart:0" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "other" } },
+      "expect": {
+        "/outcome": "unhandled", "/intents": [], "/snapshot/revision": 6,
+        "/trace": [{ "kind": "guard", "transition": "shop.ready:on:*:0", "pass": false }]
+      }
+    }
+  ]
+}

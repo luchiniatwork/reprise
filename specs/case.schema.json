@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local statechart conformance case",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "name", "machine", "compile"],
+  "properties": {
+    "format": { "const": "statechart-case/1" },
+    "name": { "type": "string", "minLength": 1 },
+    "machine": { "$ref": "#/$defs/source" },
+    "bindings": { "$ref": "#/$defs/source" },
+    "compile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "checks": { "$ref": "#/$defs/checks" },
+        "diagnostics": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "path"],
+            "properties": {
+              "code": { "enum": ["unsupported", "shape", "duplicate", "reference", "type", "binding", "policy", "dependency", "landing", "cycle"] },
+              "path": { "$ref": "#/$defs/pointer" }
+            }
+          }
+        }
+      },
+      "if": { "properties": { "ok": { "const": true } } },
+      "then": { "not": { "required": ["diagnostics"] } },
+      "else": { "required": ["diagnostics"], "not": { "required": ["checks"] } }
+    },
+    "turns": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["input", "expect"],
+        "properties": {
+          "input": true,
+          "expect": {
+            "$ref": "#/$defs/checks",
+            "required": ["/outcome", "/intents"],
+            "properties": {
+              "/outcome": { "enum": ["accepted", "invalid", "denied", "unhandled", "stale", "unknown", "failed"] },
+              "/intents": { "type": "array" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "if": { "required": ["turns"] },
+  "then": { "properties": { "compile": { "properties": { "ok": { "const": true } } } } },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string", "pattern": "^(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*\\.json$" },
+        "inline": true
+      }
+    },
+    "pointer": { "type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$" },
+    "checks": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/pointer" }
+    }
+  }
+}

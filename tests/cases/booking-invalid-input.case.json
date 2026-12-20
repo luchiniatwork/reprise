@@ -1,0 +1,16 @@
+{
+  "format": "statechart-case/1",
+  "name": "Booking: a missing required customer ID cannot initialize a checkpoint",
+  "machine": { "file": "examples/booking.machine.json" },
+  "bindings": { "file": "examples/booking.bindings.json" },
+  "compile": { "ok": true },
+  "turns": [
+    {
+      "input": { "showId": "S9" },
+      "expect": {
+        "/outcome": "invalid", "/intents": [], "/trace": [],
+        "/snapshot": null, "/projection": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "format": "statechart-case/1",
+  "name": "Pinned child worker generation survives serialization and never accepts a stopped lifetime's receipt",
+  "machine": { "inline": {
+    "format": "statechart/2", "id": "Root", "version": "1", "initial": "run",
+    "events": { "RESET": {} },
+    "states": {
+      "run": { "invoke": { "child": "job", "input": { "key": "K" }, "onDone": { "target": "done" } },
+        "on": { "RESET": { "target": "run" } } },
+      "done": { "type": "final" }
+    },
+    "children": { "job": {
+      "format": "statechart/2", "id": "Job", "version": "9", "initial": "busy", "input": { "key": "id" },
+      "recovery": { "policies": { "write": { "mode": "boundary", "reason": "irreversible" } } },
+      "states": {
+        "busy": { "invoke": { "id": "write", "src": "work@1", "input": { "key": "$input.key" },
+          "onDone": { "target": "done" }, "onError": { "target": "busy" } } },
+        "done": { "type": "final" }
+      }
+    } }
+  } },
+  "bindings": { "inline": { "format": "bindings/1", "workers": {
+    "work@1": { "request": { "key": "id" }, "result": {}, "error": {}, "receipt": { "ref": "id" } }
+  } } },
+  "compile": { "ok": true, "checks": { "/children/job/version": "9" } },
+  "turns": [
+    { "input": {}, "expect": { "/outcome": "accepted", "/intents": [
+      { "kind": "invoke", "actor": 1, "id": "write", "src": "work@1", "generation": 1, "request": { "key": "K" } }
+    ] } },
+    { "input": { "kind": "event", "event": { "type": "RESET" } }, "expect": {
+      "/outcome": "accepted", "/intents": [
+        { "kind": "stop", "actor": 1, "id": "write", "generation": 1 },
+        { "kind": "invoke", "actor": 2, "id": "write", "src": "work@1", "generation": 2, "request": { "key": "K" } }
+      ],
+      "/snapshot/actors/1/pending": [{ "id": "write", "src": "work@1", "generation": 2, "request": { "key": "K" } }]
+    } },
+    { "input": { "kind": "deliver", "actor": 1, "recorded": {
+      "kind": "done", "id": "write", "generation": 1, "result": {}, "receipt": { "ref": "X" }
+    } }, "expect": { "/outcome": "stale", "/intents": [], "/snapshot/revision": 1 } },
+    { "input": { "kind": "deliver", "actor": 2, "recorded": {
+      "kind": "done", "id": "write", "generation": 1, "result": {}, "receipt": { "ref": "X" }
+    } }, "expect": { "/outcome": "stale", "/intents": [], "/snapshot/revision": 1 } },
+    { "input": { "kind": "deliver", "actor": 2, "recorded": { "kind": "unknown", "id": "write", "generation": 2 } },
+      "expect": { "/outcome": "unknown", "/intents": [], "/snapshot/revision": 1 } },
+    { "input": { "kind": "deliver", "actor": 2, "recorded": {
+      "kind": "done", "id": "write", "generation": 2, "result": {}, "receipt": { "ref": "Y" }
+    } }, "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/revision": 2, "/projection/status": "done" } }
+  ]
+}

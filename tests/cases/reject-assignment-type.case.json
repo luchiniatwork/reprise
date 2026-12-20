@@ -1,0 +1,16 @@
+{
+  "format": "statechart-case/1",
+  "name": "Compile: do not coerce a string literal into an integer assignment",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Types", "version": "1", "initial": "idle",
+      "context": { "n": 0 }, "contextSchema": { "n": "integer" },
+      "events": { "SET": {} },
+      "states": { "idle": { "on": { "SET": { "assign": { "n": "7" } } } } }
+    }
+  },
+  "compile": {
+    "ok": false,
+    "diagnostics": [{ "code": "type", "path": "/machine/states/idle/on/SET/assign/n" }]
+  }
+}

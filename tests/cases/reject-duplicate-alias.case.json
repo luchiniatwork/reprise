@@ -1,0 +1,14 @@
+{
+  "format": "statechart-case/1",
+  "name": "Compile: duplicate alias points to the later node in graph order, not authored order",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Aliases", "version": "1", "initial": "z",
+      "states": { "z": { "id": "shared" }, "a": { "id": "shared" } }
+    }
+  },
+  "compile": {
+    "ok": false,
+    "diagnostics": [{ "code": "duplicate", "path": "/machine/states/z/id" }]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "format": "statechart-case/1",
+  "name": "Virtual recurring re-entry commits exactly 100 units, rolls back 101st including timer queue",
+  "machine": { "inline": {
+    "format": "statechart/2", "id": "Pulse", "version": "1", "initial": "a",
+    "states": { "a": { "after": [{ "delay": 1, "target": "a" }] } }
+  } },
+  "compile": { "ok": true },
+  "turns": [
+    { "input": {}, "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/occurrence": 1 } },
+    { "input": { "kind": "advance", "to": 50 }, "expect": {
+      "/outcome": "accepted", "/intents": [], "/snapshot/revision": 1, "/snapshot/time": 50, "/snapshot/occurrence": 51
+    } },
+    { "input": { "kind": "advance", "to": 101 }, "expect": {
+      "/outcome": "failed", "/error": "limit", "/intents": [], "/snapshot/revision": 1,
+      "/snapshot/time": 50, "/snapshot/occurrence": 51,
+      "/snapshot/timers": [{ "actor": 0, "transition": "a:after:0", "node": "a", "deadline": 51, "occurrence": 51 }],
+      "/trace/249": { "actor": 0, "kind": "schedule", "transition": "a:after:0", "deadline": 101, "occurrence": 101 }
+    } }
+  ]
+}

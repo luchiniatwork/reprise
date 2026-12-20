@@ -1,0 +1,64 @@
+{
+  "format": "statechart-case/1",
+  "name": "Invoke restart and stale delivery; spawned lifetime crosses owner state exit; child final sends first",
+  "machine": { "inline": {
+    "format": "statechart/2", "id": "Family", "version": "1", "initial": "active",
+    "context": { "seen": false }, "contextSchema": { "seen": "boolean" },
+    "events": { "AGAIN": {}, "STOP": {}, "REPORT": {}, "END": {} },
+    "children": {
+      "task": {
+        "format": "statechart/2", "id": "Task", "version": "1", "initial": "a", "events": { "QUIT": {} },
+        "states": {
+          "a": { "on": { "QUIT": { "target": "b" } } },
+          "b": { "type": "final", "entry": { "sendTo": [{ "to": "$parent", "event": "REPORT", "payload": {} }] } }
+        }
+      },
+      "pet": { "format": "statechart/2", "id": "Pet", "version": "1", "initial": "a", "states": { "a": {} } }
+    },
+    "states": {
+      "active": {
+        "invoke": { "child": "task", "input": {}, "onDone": { "target": "rest" } },
+        "on": {
+          "AGAIN": { "target": "active", "spawn": { "child": "pet", "input": {} } },
+          "END": { "sendTo": [{ "to": "task", "event": "QUIT", "payload": {} }] },
+          "REPORT": { "assign": { "seen": true } }
+        }
+      },
+      "rest": { "on": { "STOP": { "stop": "pet" } } }
+    }
+  } },
+  "compile": { "ok": true, "checks": { "/children/task/profile": "reprise-core/2" } },
+  "turns": [
+    { "input": {}, "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/actors/1/incarnation": 1,
+      "/snapshot/actors/1/owner": "active", "/snapshot/actors/1/slot": "task" } },
+    { "input": { "kind": "event", "event": { "type": "AGAIN" } }, "expect": {
+      "/outcome": "accepted", "/intents": [], "/snapshot/actors/1/slot": "pet", "/snapshot/actors/1/incarnation": 2,
+      "/snapshot/actors/2/incarnation": 3, "/snapshot/actors/2/slot": "task", "/snapshot/mail": []
+    } },
+    { "input": { "kind": "deliver", "actor": 1, "recorded": { "kind": "event", "event": { "type": "QUIT" } } },
+      "expect": { "/outcome": "stale", "/intents": [], "/snapshot/revision": 1, "/trace": [] } },
+    { "input": { "kind": "event", "event": { "type": "END" } }, "expect": {
+      "/outcome": "accepted", "/intents": [], "/snapshot/revision": 2, "/projection/value": ["rest"],
+      "/snapshot/actors/0/context": { "seen": true }, "/snapshot/actors/1/incarnation": 2, "/snapshot/mail": [],
+      "/trace": [
+        { "actor": 0, "kind": "take", "transition": "active:on:END:0" },
+        { "actor": 0, "kind": "send", "to": 3, "event": "QUIT" },
+        { "actor": 3, "kind": "message", "from": 0, "event": "QUIT" },
+        { "actor": 3, "kind": "take", "transition": "a:on:QUIT:0" },
+        { "actor": 3, "kind": "exit", "node": "a" },
+        { "actor": 3, "kind": "enter", "node": "b" },
+        { "actor": 3, "kind": "send", "to": 0, "event": "REPORT" },
+        { "actor": 0, "kind": "message", "from": 3, "event": "REPORT" },
+        { "actor": 0, "kind": "take", "transition": "active:on:REPORT:0" },
+        { "actor": 3, "kind": "finish" },
+        { "actor": 0, "kind": "take", "transition": "active:childDone:0" },
+        { "actor": 0, "kind": "exit", "node": "active" },
+        { "actor": 0, "kind": "enter", "node": "rest" }
+      ]
+    } },
+    { "input": { "kind": "event", "event": { "type": "STOP" } }, "expect": { "/outcome": "accepted", "/intents": [],
+      "/trace/1": { "actor": 0, "kind": "stopChild", "child": 2, "slot": "pet" } } },
+    { "input": { "kind": "deliver", "actor": 2, "recorded": { "kind": "event", "event": { "type": "QUIT" } } },
+      "expect": { "/outcome": "stale", "/intents": [], "/snapshot/revision": 3 } }
+  ]
+}

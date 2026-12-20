@@ -1,0 +1,91 @@
+{
+  "format": "statechart-case/1",
+  "name": "Settlement: simultaneous maps, eventless priority, FIFO raises and final queue discard",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Pipeline", "version": "1",
+      "events": { "START": { "n": "integer" }, "FIRST": {}, "SKIP": {}, "DENY": {}, "NEXT": {}, "END": {} },
+      "context": { "a": 1, "b": 0, "copy": 0, "literal": "", "last": "" },
+      "contextSchema": { "a": "integer", "b": "integer", "copy": "integer", "literal": "string", "last": "string" },
+      "publicView": { "before": "$context.b", "after": "$context.copy" },
+      "initial": "idle",
+      "states": {
+        "idle": {
+          "on": {
+            "START": {
+              "target": "primed",
+              "assign": [
+                { "a": "$event.n", "b": "$context.a" },
+                { "copy": "$context.a", "literal": "$$event.n" }
+              ],
+              "raise": ["FIRST", "SKIP", "DENY", "NEXT", "NEXT"]
+            }
+          }
+        },
+        "primed": { "always": { "target": "ready" } },
+        "ready": { "on": { "FIRST": { "target": "between", "raise": ["END", "NEXT"] } } },
+        "between": { "always": { "target": "draining" } },
+        "draining": {
+          "on": {
+            "DENY": { "deny": true },
+            "NEXT": { "assign": { "last": "$event.type" } },
+            "END": { "target": "finished" }
+          }
+        },
+        "finished": { "type": "final" }
+      }
+    }
+  },
+  "compile": {
+    "ok": true,
+    "checks": {
+      "/graph/transitions/4/id": "idle:on:START:0",
+      "/graph/transitions/4/assign/1/literal": "$$event.n",
+      "/graph/transitions/4/raise": ["FIRST", "SKIP", "DENY", "NEXT", "NEXT"]
+    }
+  },
+  "turns": [
+    {
+      "input": {},
+      "expect": { "/outcome": "accepted", "/intents": [], "/trace": [{ "kind": "enter", "node": "idle" }] }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "START", "n": 9 } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [],
+        "/snapshot/revision": 1, "/snapshot/status": "done",
+        "/snapshot/context": { "a": 9, "b": 1, "copy": 9, "literal": "$event.n", "last": "NEXT" },
+        "/projection": {
+          "machine": "Pipeline", "version": "1", "revision": 1, "status": "done",
+          "value": "finished", "paths": ["finished"], "tags": [], "view": { "before": 1, "after": 9 }
+        },
+        "/trace": [
+          { "kind": "take", "transition": "idle:on:START:0" },
+          { "kind": "exit", "node": "idle" },
+          { "kind": "enter", "node": "primed" },
+          { "kind": "take", "transition": "primed:always:0" },
+          { "kind": "exit", "node": "primed" },
+          { "kind": "enter", "node": "ready" },
+          { "kind": "dequeue", "event": "FIRST" },
+          { "kind": "take", "transition": "ready:on:FIRST:0" },
+          { "kind": "exit", "node": "ready" },
+          { "kind": "enter", "node": "between" },
+          { "kind": "take", "transition": "between:always:0" },
+          { "kind": "exit", "node": "between" },
+          { "kind": "enter", "node": "draining" },
+          { "kind": "dequeue", "event": "SKIP" },
+          { "kind": "dequeue", "event": "DENY" },
+          { "kind": "deny", "transition": "draining:on:DENY:0" },
+          { "kind": "dequeue", "event": "NEXT" },
+          { "kind": "take", "transition": "draining:on:NEXT:0" },
+          { "kind": "dequeue", "event": "NEXT" },
+          { "kind": "take", "transition": "draining:on:NEXT:0" },
+          { "kind": "dequeue", "event": "END" },
+          { "kind": "take", "transition": "draining:on:END:0" },
+          { "kind": "exit", "node": "draining" },
+          { "kind": "enter", "node": "finished" }
+        ]
+      }
+    }
+  ]
+}

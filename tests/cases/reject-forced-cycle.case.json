@@ -1,0 +1,17 @@
+{
+  "format": "statechart-case/1",
+  "name": "Compile: a compound default child inherits a forced cycle through its parent",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Forced", "version": "1", "initial": "z",
+      "states": {
+        "z": { "always": { "target": "a" } },
+        "a": { "initial": "child", "states": { "child": {} }, "always": [{ "target": "z" }] }
+      }
+    }
+  },
+  "compile": {
+    "ok": false,
+    "diagnostics": [{ "code": "cycle", "path": "/machine/states/a/always/0" }]
+  }
+}

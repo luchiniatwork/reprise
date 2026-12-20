@@ -1,0 +1,17 @@
+{
+  "format": "statechart-case/1",
+  "name": "Compile: an unguarded alternative cannot precede another branch",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Alternatives", "version": "1", "initial": "idle",
+      "events": { "GO": {} },
+      "states": {
+        "idle": { "on": { "GO": [{ "deny": true }, { "guard": true, "target": "idle" }] } }
+      }
+    }
+  },
+  "compile": {
+    "ok": false,
+    "diagnostics": [{ "code": "shape", "path": "/machine/states/idle/on/GO/0" }]
+  }
+}

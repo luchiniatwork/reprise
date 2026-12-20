@@ -1,0 +1,71 @@
+{
+  "format": "statechart/2",
+  "id": "Proof",
+  "version": "1",
+  "input": { "issue": "id" },
+  "publicView": { "issue": "$input.issue" },
+  "events": { "REVIEW": { "approved": "boolean" } },
+  "initial": "preparing",
+  "states": {
+    "preparing": {
+      "type": "parallel",
+      "regions": ["layout", "editorial"],
+      "after": [{ "delay": 5, "target": "preparing" }],
+      "onDone": { "target": "ready" },
+      "states": {
+        "layout": {
+          "initial": "rendering",
+          "states": {
+            "rendering": {
+              "invoke": {
+                "child": "renderer",
+                "input": { "issue": "$input.issue" },
+                "onDone": { "target": "complete" }
+              }
+            },
+            "complete": { "type": "final" }
+          }
+        },
+        "editorial": {
+          "initial": "waiting",
+          "states": {
+            "waiting": {
+              "on": {
+                "REVIEW": [
+                  { "guard": { "eq": ["$event.approved", true] }, "target": "approved" },
+                  { "deny": true }
+                ]
+              }
+            },
+            "approved": { "type": "final" }
+          }
+        }
+      }
+    },
+    "ready": { "type": "final" }
+  },
+  "children": {
+    "renderer": {
+      "format": "statechart/2",
+      "id": "Renderer",
+      "version": "1",
+      "input": { "issue": "id" },
+      "initial": "busy",
+      "states": {
+        "busy": {
+          "invoke": {
+            "id": "render",
+            "src": "layout.render@1",
+            "input": { "issue": "$input.issue" },
+            "onDone": { "target": "finished" },
+            "onError": { "target": "busy" }
+          }
+        },
+        "finished": { "type": "final" }
+      },
+      "recovery": {
+        "policies": { "render": { "mode": "boundary", "reason": "No cleanup adapter declared." } }
+      }
+    }
+  }
+}

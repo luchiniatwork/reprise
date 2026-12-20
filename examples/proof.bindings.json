@@ -1,0 +1,11 @@
+{
+  "format": "bindings/1",
+  "workers": {
+    "layout.render@1": {
+      "request": { "issue": "id" },
+      "result": {},
+      "error": { "code": "id" },
+      "receipt": { "proofId": "id" }
+    }
+  }
+}

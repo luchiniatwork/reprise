@@ -1,0 +1,36 @@
+{
+  "format": "statechart-case/1",
+  "name": "Overlapping exit sets prefer depth then explicit region order",
+  "machine": { "inline": {
+    "format": "statechart/2", "id": "Conflict", "version": "1", "initial": "p",
+    "events": { "DEEP": {}, "TIE": {} },
+    "states": {
+      "p": { "type": "parallel", "regions": ["z", "a"], "states": {
+        "z": { "initial": "x", "on": { "DEEP": { "target": "#lost" } }, "states": {
+          "x": { "on": { "TIE": { "target": "#won" } } }
+        } },
+        "a": { "initial": "x", "states": {
+          "x": { "on": { "DEEP": { "target": "y" } } },
+          "y": { "on": { "TIE": { "target": "#lost" } } }
+        } }
+      } },
+      "winner": { "id": "won", "type": "final" }, "loser": { "id": "lost", "type": "final" }
+    }
+  } },
+  "compile": { "ok": true },
+  "turns": [
+    { "input": {}, "expect": { "/outcome": "accepted", "/intents": [] } },
+    { "input": { "kind": "event", "event": { "type": "DEEP" } }, "expect": {
+      "/outcome": "accepted", "/intents": [], "/projection/value": ["p.z.x", "p.a.y"],
+      "/trace": [
+        { "actor": 0, "kind": "take", "transition": "p.a.x:on:DEEP:0" },
+        { "actor": 0, "kind": "exit", "node": "p.a.x" },
+        { "actor": 0, "kind": "enter", "node": "p.a.y" }
+      ]
+    } },
+    { "input": { "kind": "event", "event": { "type": "TIE" } }, "expect": {
+      "/outcome": "accepted", "/intents": [], "/projection/value": ["winner"],
+      "/trace/0": { "actor": 0, "kind": "take", "transition": "p.z.x:on:TIE:0" }
+    } }
+  ]
+}

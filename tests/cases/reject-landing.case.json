@@ -1,0 +1,21 @@
+{
+  "format": "statechart-case/1",
+  "name": "Compile: a landing source cannot inherit even a guarded eventless transition",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Landing", "version": "1", "initial": "open",
+      "states": {
+        "open": {
+          "initial": "ready", "states": { "ready": {} },
+          "always": { "guard": false, "target": "idle" }
+        },
+        "idle": {}
+      },
+      "recovery": { "landing": { "idle": { "from": ["open.ready"], "restore": "checkpoint" } } }
+    }
+  },
+  "compile": {
+    "ok": false,
+    "diagnostics": [{ "code": "landing", "path": "/machine/recovery/landing/idle/from/0" }]
+  }
+}

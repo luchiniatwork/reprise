@@ -3,163 +3,70 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Booking inspector · local design sketch</title>
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Reprise · local inspector</title>
 <style>
-:root { color-scheme: light dark; --ink:var(--foreground,CanvasText); --sub:color-mix(in srgb,var(--ink) 35%,var(--muted-foreground,GrayText)); --edge:var(--border,GrayText); --blue:var(--primary,LinkText); --wash:color-mix(in srgb,var(--blue) 9%,transparent); --quiet:color-mix(in srgb,var(--ink) 4%,transparent); --r:var(--radius,10px) }
-* { box-sizing:border-box }
-html,body { margin:0; color:var(--ink); font:14px/1.43 var(--font-sans,system-ui) }
-main { max-width:780px; margin:auto }
-h2,h3,p { margin:0 }
-h2 { font-size:19px; letter-spacing:-.4px; font-weight:650 }
-h3 { font-size:15px; line-height:1.4 }
-small,.sub { color:var(--sub); font-size:12px }
-code,.mono { font:12px/1.4 var(--font-mono,monospace) }
-button { font:inherit; font-size:13px; font-weight:550; color:var(--ink); background:transparent; cursor:pointer; border:1px solid var(--edge); padding:7px 11px; border-radius:calc(var(--r)*.8); min-height:34px }
-button:hover { background:var(--quiet) }
-button:focus-visible { outline:2px solid var(--ring,Highlight); outline-offset:2px }
+:root { color-scheme:light dark; --ink:var(--foreground,CanvasText); --sub:color-mix(in srgb,var(--ink) 55%,var(--muted-foreground,GrayText)); --edge:var(--border,GrayText); --blue:var(--primary,LinkText); --wash:color-mix(in srgb,var(--blue) 9%,transparent); --quiet:color-mix(in srgb,var(--ink) 4%,transparent); --r:var(--radius,10px) }
+* { box-sizing:border-box; min-width:0 }
+body { max-width:1040px; margin:auto; padding:16px; background:Canvas; color:var(--ink); font:14px/1.45 var(--font-sans,system-ui); overflow-wrap:anywhere }
+h1,h2,h3,h4,p,ul,ol,pre { margin:0 }
+h1,h2,h3,h4 { text-wrap:balance; scroll-margin-top:12px }
+h1 { font-size:20px; letter-spacing:-.4px }
+h2 { font-size:16px }
+h3,h4 { font-size:14px }
+small,footer { color:var(--sub); font-size:13px }
+code,pre,.history { font:13px/1.45 var(--font-mono,monospace); font-variant-numeric:tabular-nums }
+pre { white-space:pre-wrap; background:var(--quiet); padding:8px; border-radius:var(--r) }
+button,input,select { max-width:100%; color:var(--ink); background:Canvas; border:1px solid var(--edge); padding:6px 10px; border-radius:calc(var(--r)*.8); min-height:36px; font:inherit }
+button,summary,select { cursor:pointer; font-weight:550; touch-action:manipulation }
+button:hover,summary:hover { background:var(--quiet) }
 button.strong { background:var(--blue); color:var(--primary-foreground,Canvas); border-color:var(--blue) }
 button.strong:hover { opacity:.88 }
-button.text { border-color:transparent; padding:4px; color:var(--sub); text-decoration:underline; text-underline-offset:3px }
-.row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px }
-header { margin-bottom:14px }
-.views { display:grid; grid-template-columns:1fr 1fr; gap:10px }
-.device { padding:12px 14px; border:1px solid var(--edge); border-radius:var(--r); min-width:0 }
-.device .row { min-height:28px; color:var(--sub); font-size:12px }
-.device button { min-height:26px; font-size:12px; padding:3px 7px }
-.readout { font-size:16px; font-weight:600; margin-top:4px; overflow-wrap:anywhere }
-.readout code { font-weight:400; color:var(--sub); white-space:nowrap }
-.device[data-off] { border-style:dashed }
-.device[data-off] .readout { color:var(--sub) }
-.diagram { display:flex; align-items:center; padding:20px 0 12px; gap:6px }
-.node { background:var(--quiet); flex:1; border-radius:var(--r); text-align:center; padding:13px 4px; border:1px solid transparent; font-weight:550; font-size:13px }
-.edge { flex:.78; min-width:0; color:var(--sub); text-align:center; font-size:11px }
-.edge::after { display:block; content:'⟶'; font:18px/1 system-ui }
-.node.here,button[aria-pressed=true] { border-color:var(--blue); background:var(--wash); color:var(--ink); box-shadow:inset 0 0 0 1px var(--blue) }
-.edge.here { font-weight:700; color:var(--ink); text-decoration:underline }
-.caption { color:var(--sub); font-size:12px; margin-bottom:14px }
-.history { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 14px }
-.history button { padding:6px 10px; font:13px var(--font-mono,monospace); flex:auto }
-section { padding:16px; border-radius:var(--r); background:var(--quiet) }
-section p { font-size:13px; margin:6px 0 12px; max-width:74ch }
-.actions { display:flex; flex-wrap:wrap; gap:8px }
-.actions:empty { display:none }
-.tag { font-size:11px; font-weight:650; letter-spacing:.05em; color:var(--sub); text-transform:uppercase }
-footer { font-size:12px; margin-top:10px; color:var(--sub) }
-@media(max-width:535px) {
-  .diagram { display:grid; grid-template-columns:1fr auto 1fr; gap:8px }
-  .diagram .node:nth-child(5) {grid-area:3/3} .diagram .node:nth-child(7) {grid-area:3/1}
-  .diagram .edge:nth-child(4) {grid-area:2/3} .diagram .edge:nth-child(4)::after {content:'↓'}
-  .diagram .edge:nth-child(6) {grid-area:3/2} .diagram .edge:nth-child(6)::after {content:'⟵'}
-  .device { padding:8px 10px } .readout {font-size:14px} .device .row {min-height:28px}
-  .actions button { min-height:40px; flex:auto } .history button { padding:6px; min-height:38px }
+:focus-visible { outline:3px solid var(--ring,Highlight); outline-offset:2px }
+.skip:not(:focus) { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+label,form,.row { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+form { border-top:1px solid var(--edge); padding-top:8px }
+input:not([type=checkbox]) { width:13ch }
+main,section,article,.stack { display:grid; align-content:start; gap:8px }
+main,footer { margin-top:14px }
+main,main > .columns { gap:12px }
+.columns { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:start }
+section,article { padding:12px 14px; border:1px solid var(--edge); border-radius:var(--r) }
+section { background:var(--quiet); border-color:transparent }
+article { background:Canvas }
+#status { padding-block:8px; border-bottom:1px solid var(--edge) }
+.history { display:flex; gap:6px; flex-wrap:wrap; list-style:none; padding:0 }
+.history li { flex:1 1 136px }
+.history button { width:100%; height:100%; text-align:left; white-space:pre-line }
+.here,button[aria-current=true] { border-color:var(--blue); background:var(--wash); box-shadow:inset 0 0 0 1px var(--blue) }
+summary { padding:5px 6px; border-radius:calc(var(--r)*.7) }
+ul { padding:0 0 0 14px }
+.tree,.edges { padding:0; list-style:none }
+.tree ul { list-style:none; border-left:1px solid var(--edge) }
+.edges li,.tree li { margin:4px 0 }
+[role=alert]:empty { display:none }
+@media (max-width:680px) {
+  body { padding:10px }
+  section,article { padding:10px }
+  .columns { grid-template-columns:1fr }
+  button,input,select,summary { min-height:42px }
+  summary { padding-block:10px }
+  .row button,form button { flex:auto }
+}
+@media (prefers-reduced-motion:reduce) {
+  * { animation:none; transition:none; scroll-behavior:auto }
 }
 </style>
+<script defer src="inspector.js"></script>
 </head>
 <body>
-<main>
-<header class="row"><div><h2>Booking <span class="mono">/ b42</span></h2><small>Simulated host · Show S9 · No external calls</small></div><button class="text" id="reset">Reset example</button></header>
-<div class="views">
-  <div class="device"><div class="row">Web · Box office</div><div class="readout" id="web"></div></div>
-  <div class="device" id="phoneBox"><div class="row"><span id="connection">Phone</span><button id="toggle">Disconnect</button></div><div class="readout" id="phone"></div></div>
-</div>
-<div class="diagram" role="group" aria-label="Booking states and pending invocations in order">
-  <div class="node" data-state="draft">Draft</div><div class="edge" data-state="reserving">Reserving</div>
-  <div class="node" data-state="reserved">Reserved</div><div class="edge" data-state="notifying">Notifying</div>
-  <div class="node" data-state="confirmed">Confirmed</div><div class="edge" data-state="admitting">Admitting</div>
-  <div class="node" data-state="admitted">Admitted</div>
-</div>
-<div class="caption" id="caption">Select a revision to inspect it. Both clients stay at the live head.</div>
-<div class="row"><span class="tag">Committed revisions</span><span class="sub" id="head"></span></div>
-<nav class="history" id="history" aria-label="Inspect revision"></nav>
-<section aria-label="Inspector controls">
-  <div aria-live="polite" aria-atomic="true"><div class="row"><h3 id="title"></h3><span class="tag" id="mode"></span></div><p id="detail"></p></div>
-  <div class="actions" id="actions"></div>
-</section>
-<footer>Try disconnecting the phone before a rewind, then reconnect it. Reset and admit the guest to test the safe boundary.</footer>
-</main>
-<script>
-// Click-through design fixture only. No interpreter, real sockets or external effects.
-const byId = id => document.getElementById(id);
-const initial = [
-  ['draft', 'Booking created. No seat has been reserved.'],
-  ['reserving', 'RESERVE A1 requested. Inventory work is pending. Replaying this step does not call inventory.'],
-  ['reserved', 'Inventory returned reservation R7 for A1. Its receipt is the input to a future release.'],
-  ['notifying', 'CONFIRM requested. Mail is pending; the command receipt is not proof of delivery.'],
-  ['confirmed', 'Seat A1 is reserved. The confirmation was sent as M8. Releasing the seat cannot unsend that message.']
-];
-let log, cursor, connected, phone, mode;
-const head = () => log.length - 1;
-const label = s => s === 'needsReview' ? 'Needs review' : s[0].toUpperCase() + s.slice(1);
-function reset() { log = initial.slice(); cursor = head(); connected = true; mode = 'live'; render(); }
-function follow() { cursor = head(); mode = 'live'; render(); }
-function append(...rows) { log.push(...rows); follow(); }
-function button(text, fn, strong=false) {
-  const el = document.createElement('button'); el.textContent = text; el.onclick = fn;
-  if (strong) el.className = 'strong'; return el;
-}
-function readout(id, revision) {
-  const code = document.createElement('code'); code.textContent = 'r'+revision;
-  byId(id).replaceChildren(label(log[revision][0])+' ',code);
-}
-function openMode(value) { mode = value; render(); }
-function recover(fail) {
-  log.push(['recovering','Writes fenced. Reconcile pending work before release.'],['recovering','Inventory released R7. Its receipt is durable.']);
-  if (fail) append(['needsReview','The correction failed after release. The seat is already free. Retry only the correction with its original key.']);
-  else finish();
-}
-function finish() {
-  append(['recovering','Correction sent in reply to M8. Both emails still exist.'],['draft','The seat is free and a correction was sent. This is a new live revision; r4 is still inspectable.']);
-}
-function render() {
-  if (connected) phone = head();
-  readout('web',head()); readout('phone',phone);
-  byId('phoneBox').toggleAttribute('data-off',!connected);
-  byId('connection').textContent = connected ? 'Phone' : 'Phone · stale';
-  byId('toggle').textContent = connected ? 'Disconnect' : 'Reconnect';
-  byId('head').textContent = 'Live head · r'+head();
-  const [state,description] = log[cursor];
-  let active = state, title = label(state)+' · r'+cursor, detail=description, tag='Live example';
-  const actions = byId('actions'); actions.replaceChildren();
-  const add = (name,fn,primary) => actions.append(button(name,fn,primary));
-  const fork = () => openMode('fork');
-  if (mode === 'preview') {
-    tag='Preview only'; title='Rewind r4 → r0';
-    detail='First release reservation R7. Only then send a correction for M8. Both messages remain. Resume in Draft at a new revision.';
-    add('Apply in demo',()=>recover(false),true); add('Simulate mail failure',()=>recover(true)); add('Cancel',follow);
-  } else if (mode === 'blocked') {
-    tag='Blocked'; title='Admission is a safe boundary';
-    detail='A guest entered at r6. No earlier live target is allowed. No release or email was attempted. You can still explore an alternative in a sandbox.';
-    add('Fork r0',fork,true); add('Back to live',follow);
-  } else if (mode === 'fork' || mode === 'alternate') {
-    tag='Sandbox · no I/O'; active = mode === 'fork' ? 'draft' : 'reserved';
-    title = mode === 'fork' ? 'Isolated copy of r0' : 'Seat A2 · mock reservation';
-    detail = mode === 'fork' ? 'Try another seat from the original draft. Neither connected client will move.' : 'Only this branch changed. The live journal has no new revisions.';
-    if (mode === 'fork') add('Try A2 with fake inventory',()=>openMode('alternate'),true);
-    add('Return to live',follow);
-  } else if (cursor !== head()) {
-    tag='Read-only history'; add('Next revision',()=>{cursor++;render()});add('Fork r0',fork);add('Return to live',follow,true);
-  } else if (state === 'confirmed') {
-    add('Preview rewind to r0',()=>openMode('preview'),true);
-    add('Admit guest',()=>append(['admitting','ADMIT requested. Waiting for the gate.'],['admitted','Gate confirmed entry. The booking is final; admission is irreversible.'])); add('Fork r0',fork);
-  } else if (state === 'admitted') {
-    add('Preview rewind to r0',()=>openMode('blocked'),true); add('Fork r0',fork);
-  } else if (state === 'needsReview') {
-    tag='Writes fenced'; add('Retry correction',finish,true);
-  } else { add('Inspect original r4',()=>{cursor=4;render()}); add('Fork r0',fork); }
-  byId('caption').textContent = ['recovering','needsReview'].includes(active) ? 'Recovery pauses ordinary commands at this revision.' : 'Inspect any revision without changing either client.';
-  document.querySelectorAll('[data-state]').forEach(el => el.classList.toggle('here',el.dataset.state===active));
-  byId('title').textContent = title; byId('detail').textContent = detail; byId('mode').textContent = tag;
-  const history = byId('history');
-  if (history.childElementCount !== log.length) history.replaceChildren(...log.map(([name],i)=>{
-    const el = button('r'+i,()=>{cursor=i;openMode('live')});
-    el.setAttribute('aria-label','Inspect revision '+i+': '+name); el.title=name; return el;
-  }));
-  const selected = ['fork','alternate'].includes(mode) ? 0 : cursor;
-  Array.from(history.children).forEach((el,i)=>el.setAttribute('aria-pressed',String(i===selected)));
-}
-byId('toggle').onclick=()=>{connected=!connected;render()}; byId('reset').onclick=reset;
-byId('actions').addEventListener('click',()=>byId('actions').querySelector('button')?.focus({preventScroll:true}));
-reset();
-</script>
+<a class="skip" href="#inspector">Skip to inspector</a>
+<header>
+  <h1>Reprise · local inspector</h1>
+  <p>Private developer data · simulated workers and receipts only · no external calls</p>
+  <p id="status" role="status" aria-live="polite" aria-atomic="true">Run bun run build and open build/examples/inspector.html with JavaScript and Web Crypto enabled.</p>
+</header>
+<main id="inspector" tabindex="-1"></main>
+<footer>In memory only. Reload to discard all sandboxes. No authorization or redaction. Hosted transport and live recovery are unavailable.</footer>
 </body>
 </html>

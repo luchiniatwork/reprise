@@ -1,6 +1,6 @@
 # A rewindable, shared statechart framework
 
-**Draft specification · not an implementation.** [Repository guide](../README.md) · [XState research and runnable probe](../research/XSTATE.md) · [Example machine](../examples/booking.machine.json) · [Client and host protocol](protocol.md) · [Interactive inspector sketch](../examples/inspector.html)
+**Design proposal · only the local subset is implemented.** [Repository guide](../README.md) · [XState research and runnable probe](../research/XSTATE.md) · [Example machine](../examples/booking.machine.json) · [Client and host protocol](protocol.md) · [Local inspector](../README.md#open-the-local-inspector)
 
 Write one deterministic machine file. Run it locally without a server, host many instances of it, or step through any recorded run without touching a service. A browser, a phone and the operator console can all follow the same instance. Only its host commits changes.
 
@@ -8,6 +8,8 @@ Two design decisions shape this proposal:
 
 - **Independent format and interpreter.** Keep XState's mental model, not its package API. No XState runtime dependency. Use XState as a reference for behavior tests, with intentional differences documented.
 - **The machine author defines what undo means.** An inventory reservation can be released. A sent confirmation can be corrected, not erased. A person who has entered a venue cannot be made to have never entered. These are three different outcomes and the API must say which happened.
+
+For implemented semantics and limits see the [single-actor](core.md), [owned-tree](extended.md) and [local journal](runtime.md) contracts. The inspector can reproduce revisions 0–4 below with simulated receipts, verify replay and fork. Shared clients, live rewind and the hosted controls described here are future work.
 
 ## Start with one booking
 

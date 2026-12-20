@@ -1,0 +1,31 @@
+{
+  "format": "statechart-case/1",
+  "name": "Compile: a remedy worker also needs a binding at the declared version",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Binding", "version": "1", "initial": "busy",
+      "states": {
+        "busy": {
+          "invoke": {
+            "id": "reserve", "src": "inventory.reserve@1", "input": { "showId": "S9", "seatId": "A1" },
+            "onDone": { "target": "idle" }, "onError": { "target": "idle" }
+          }
+        },
+        "idle": {}
+      },
+      "recovery": {
+        "policies": {
+          "reserve": {
+            "mode": "compensate", "with": "inventory.release@2",
+            "input": { "reservationId": "$receipt.reservationId" }
+          }
+        }
+      }
+    }
+  },
+  "bindings": { "file": "examples/booking.bindings.json" },
+  "compile": {
+    "ok": false,
+    "diagnostics": [{ "code": "binding", "path": "/machine/recovery/policies/reserve/with" }]
+  }
+}

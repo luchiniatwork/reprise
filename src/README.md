@@ -1,11 +1,51 @@
-# Framework source
+# Local compiler and interpreter
 
-This directory is reserved for the implementation. Introduce components as they become runnable, following the [roadmap](../docs/roadmap.md). The names below are proposed boundaries, not existing packages or a commitment to one language.
+[contract.ts](contract.ts) defines the JSON types for the [local `reprise-core/1` profile](../specs/core.md). See the [runnable booking example](../README.md#try-a-booking). Import these TypeScript modules directly; there is no published package.
 
-- **Core:** compile machine definitions and calculate a settled snapshot, ordered intents and trace. No network, filesystem, wall clock or application effects.
-- **Runtime:** drive the core locally, manage actor lifetimes and interpret intents. Replay and simulation must work without access to production adapters.
-- **Host:** serialize work per root, own durable storage, index machine collections, enforce access and publish committed changes.
-- **Clients:** implement the [protocol](../specs/protocol.md) using shared contract fixtures, without requiring a copy of the interpreter.
-- **Inspector:** consume the same public contracts as other clients. The [current sketch](../examples/inspector.html) is a standalone example, not the production UI.
+- [compiler.ts](compiler.ts): `await compile(machine, bindings?)` accepts parsed values, not paths or adapters. Failure returns diagnostics with codes and JSON Pointers, **no definition**. Success returns a definition with a fingerprint, graph, source map, public contract and validated recovery declarations. Omit bindings for charts without workers, like [Order](../examples/order.machine.json).
+- [core.ts](core.ts): `initialize(definition, input)` takes a raw input record. `step(definition, snapshot, recorded)` takes the previous settled checkpoint and one envelope. Both return a synchronous decision with an outcome, private snapshot, public projection, ordered intents and trace. Check the outcome: failed or invalid initialization has no checkpoint. A rejected step does not advance the revision.
 
-Start with the pure core and [booking fixture](../examples/booking.machine.json). Keep third-party comparison code in `research/`, out of the dependency graph of these components.
+Treat arguments as immutable. Use trusted definitions and their own snapshots; checking a fingerprint does not authenticate a checkpoint. The projection exposes active paths, tags and the declared view, not pending work or private context. It cannot resume execution.
+
+## Opt in to owned trees
+
+For [statechart/2](../specs/extended.md) only, import `compile`, `initialize`, `step`, `PROFILE` and the [tree types](extended-contract.ts) from [extended.ts](extended.ts). The same graph compiler and reaction algorithm support both profiles. Do not pass a tree to the v1 entry points or upgrade an old snapshot. Choose by the pinned profile and check the fingerprint. Example using the JSON machine from the extended specification:
+
+```ts
+import { compile, initialize, step } from './src/extended.ts';
+
+const result = await compile(machine);
+if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+const start = initialize(result.definition, {});
+if (start.outcome !== 'accepted') throw new Error(start.outcome);
+const end = step(result.definition, start.snapshot, { kind: 'advance', to: 5 });
+console.log(end.projection?.value); // ['finished']
+```
+
+Tree snapshots contain `actors[0]` (root), other actors by incarnation, `timers`, counters and virtual `time`. Each actor has ordered active leaves and an array of pending workers. Record separate advances before commands at a tick. Only trusted code should wrap a v1 envelope as `{kind:'deliver', actor:childIncarnation, recorded:envelope}`. Do not journal deterministic in-tree messages or timer firings as additional ingress. Pin inline child definitions with their owner. Local counters are not cross-timeline IDs.
+
+## Commands and outcomes
+
+Wrap public commands as `{ kind: 'event', event: command }`. Never accept the outer envelope from a public caller. A trusted source supplies invocation outcomes with the pending `id` and `generation`: `done` includes `result` and `receipt`, `error` means **confirmed no change**, and `unknown` leaves work pending. A timeout alone is not an error result.
+
+An `invoke` intent captures a request; `stop` ends the local lifetime, not the effect. The core has no dispatch capability. It does not execute workers, schedule retries, apply recovery policies or persist history.
+
+## Record and branch locally
+
+Import `createActor`, `importJournal` and `Divergence` from [runtime.ts](runtime.ts). See the [local journal contract](../specs/runtime.md) for separate public and trusted ingress, checkpoint verification, sandbox identity and bounded exploration. Run `bun examples/local.mjs` for a [booking and Order demo](../examples/local.mjs). The journal is private, in memory and exportable as JSON; recording or branching never dispatches an intent.
+
+## Inspect a timeline
+
+Follow the [build and walkthrough](../README.md#open-the-local-inspector). The [browser entry](../examples/inspector.ts) compiles [the same scripted examples](../examples/histories.ts) used by the CLI, plus the [Proof tree](../examples/proof.tree.json) and [binding schemas](../examples/proof.bindings.json).
+
+- [Inspector model](inspector/model.ts): keep one writer per timeline. Read the head from `getSnapshot()`, attempts from `inspect()` and accepted checkpoints from `at(r)`. The cursor selects a **position**, not a revision. Refresh after every attempt, not just accepted subscriptions. Use the pinned child graph under the parent definition's slot and check the incarnation's fingerprint.
+- [DOM view](inspector/view.ts): the expandable state tree and transition list come from `definition.graph`; highlights use the decision trace, not another interpreter. Forms use public event and pending-worker schemas. Commands call `send`; simulated results use current sandbox references only. The v2 clock advances separately. There is no worker, state editor, storage or hosted connection.
+- [Model checks](../tests/inspector.test.mjs) and [renderer checks](../tests/inspector-view.test.mjs) exercise real local timelines, form handlers and text-only output. The DOM recorder does not test browser layout, assistive technology or native keyboard behavior.
+
+## Tested scope and next steps
+
+The [Bun runner](../tests/conformance.test.mjs) checks the authored [cases](../tests/cases) and compares full decisions after JSON round trips and source key reordering. This tests deterministic local execution, not durable replay. Parallel states, history targets, spawn and delays require explicit opt-in to v2.
+
+[Purity checks](../tests/purity.test.mjs) scan the compiler/interpreter dependency graph and trap selected ambient APIs during actual decisions. [Runtime tests](../tests/runtime-tree.test.mjs) also trap service, network, clock and other accesses during synchronous history, fork and exploration scenarios. These are regression tests, not a security sandbox or a proof for arbitrary code.
+
+The [roadmap](../docs/roadmap.md) leaves production dispatch, persistent hosting and the [client protocol](../specs/protocol.md) to later milestones. Keep XState comparisons in `research/`, outside the core dependency graph.

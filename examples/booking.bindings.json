@@ -1,0 +1,35 @@
+{
+  "format": "bindings/1",
+  "workers": {
+    "inventory.reserve@1": {
+      "request": { "showId": "id", "seatId": "id" },
+      "result": { "reservationId": "id" },
+      "error": { "code": "id" },
+      "receipt": { "reservationId": "id" }
+    },
+    "mail.confirm@1": {
+      "request": { "customerId": "id", "reservationId": "id" },
+      "result": {},
+      "error": { "code": "id" },
+      "receipt": { "messageId": "id" }
+    },
+    "gate.admit@1": {
+      "request": { "reservationId": "id" },
+      "result": {},
+      "error": { "code": "id" },
+      "receipt": { "admissionId": "id" }
+    },
+    "inventory.release@1": {
+      "request": { "reservationId": "id" },
+      "result": {},
+      "error": { "code": "id" },
+      "receipt": { "reservationId": "id" }
+    },
+    "mail.correct@1": {
+      "request": { "inReplyTo": "id", "customerId": "id" },
+      "result": {},
+      "error": { "code": "id" },
+      "receipt": { "messageId": "id" }
+    }
+  }
+}

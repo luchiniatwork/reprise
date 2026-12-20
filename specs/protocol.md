@@ -1,6 +1,6 @@
 # Reactive actor protocol · design sketch
 
-The [machine proposal](framework.md) owns business semantics. This document specifies what a client should be able to rely on. Examples use the [booking chart](../examples/booking.machine.json). They are illustrative contracts, not available endpoints.
+The [machine proposal](framework.md) owns business semantics. This document specifies what a client should be able to rely on. Examples use the [booking chart](../examples/booking.machine.json). They are illustrative contracts, not available endpoints. The [local runtime](runtime.md) has no transport or tenant checks. Its private journal and [developer inspector](../README.md#open-the-local-inspector) are not wire formats or authorization boundaries.
 
 ## Identity and durability
 

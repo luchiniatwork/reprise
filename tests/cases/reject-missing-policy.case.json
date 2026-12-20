@@ -1,0 +1,24 @@
+{
+  "format": "statechart-case/1",
+  "name": "Compile: binding a worker does not supply its invocation's recovery policy",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Coverage", "version": "1", "initial": "busy",
+      "states": {
+        "busy": {
+          "invoke": {
+            "id": "entry", "src": "gate.admit@1", "input": { "reservationId": "R7" },
+            "onDone": { "target": "idle" }, "onError": { "target": "idle" }
+          }
+        },
+        "idle": {}
+      },
+      "recovery": { "policies": {} }
+    }
+  },
+  "bindings": { "file": "examples/booking.bindings.json" },
+  "compile": {
+    "ok": false,
+    "diagnostics": [{ "code": "policy", "path": "/machine/recovery/policies/entry" }]
+  }
+}

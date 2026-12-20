@@ -1,0 +1,43 @@
+{
+  "format": "statechart-case/1",
+  "name": "Compile: report a recovery prerequisite cycle at its smallest policy ID",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Dependencies", "version": "1", "initial": "first",
+      "states": {
+        "first": {
+          "invoke": {
+            "id": "z", "src": "work@1", "input": {},
+            "onDone": { "target": "second" }, "onError": { "target": "idle" }
+          }
+        },
+        "second": {
+          "invoke": {
+            "id": "a", "src": "work@1", "input": {},
+            "onDone": { "target": "idle" }, "onError": { "target": "idle" }
+          }
+        },
+        "idle": {}
+      },
+      "recovery": {
+        "policies": {
+          "z": { "mode": "compensate", "with": "undo@1", "input": {}, "after": ["a"] },
+          "a": { "mode": "compensate", "with": "undo@1", "input": {}, "after": ["z"] }
+        }
+      }
+    }
+  },
+  "bindings": {
+    "inline": {
+      "format": "bindings/1",
+      "workers": {
+        "work@1": { "request": {}, "result": {}, "error": {}, "receipt": {} },
+        "undo@1": { "request": {}, "result": {}, "error": {}, "receipt": {} }
+      }
+    }
+  },
+  "compile": {
+    "ok": false,
+    "diagnostics": [{ "code": "dependency", "path": "/machine/recovery/policies/a/after" }]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "format": "statechart-case/1",
+  "name": "Initialization: literal true is a guard, so a targetless loop fails at runtime",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Loop", "version": "1",
+      "context": { "seen": false }, "contextSchema": { "seen": "boolean" },
+      "initial": "again",
+      "states": { "again": { "always": { "guard": true, "assign": { "seen": true } } } }
+    }
+  },
+  "compile": { "ok": true },
+  "turns": [
+    {
+      "input": {},
+      "expect": {
+        "/outcome": "failed", "/error": "limit", "/intents": [], "/snapshot": null, "/projection": null,
+        "/trace/0": { "kind": "enter", "node": "again" },
+        "/trace/200": { "kind": "take", "transition": "again:always:0" },
+        "/trace/201": { "kind": "guard", "transition": "again:always:0", "pass": true }
+      }
+    }
+  ]
+}

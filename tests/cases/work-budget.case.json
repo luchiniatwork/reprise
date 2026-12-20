@@ -1,0 +1,52 @@
+{
+  "format": "statechart-case/1",
+  "name": "Budget: one external take plus nine groups of eleven charges fits, one more dequeue fails",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Budget", "version": "1",
+      "events": { "FIT": {}, "OVER": {}, "GROUP": {}, "SKIP": {} },
+      "context": { "last": "" }, "contextSchema": { "last": "string" },
+      "initial": "counting",
+      "states": {
+        "counting": {
+          "on": {
+            "FIT": {
+              "assign": { "last": "$event.type" },
+              "raise": ["GROUP", "GROUP", "GROUP", "GROUP", "GROUP", "GROUP", "GROUP", "GROUP", "GROUP"]
+            },
+            "OVER": {
+              "assign": { "last": "$event.type" },
+              "raise": ["GROUP", "GROUP", "GROUP", "GROUP", "GROUP", "GROUP", "GROUP", "GROUP", "GROUP", "SKIP"]
+            },
+            "GROUP": { "raise": ["SKIP", "SKIP", "SKIP", "SKIP", "SKIP", "SKIP", "SKIP", "SKIP", "SKIP"] }
+          }
+        }
+      }
+    }
+  },
+  "compile": { "ok": true },
+  "turns": [
+    {
+      "input": {},
+      "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/revision": 0 }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "FIT" } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [], "/snapshot/revision": 1, "/snapshot/context": { "last": "FIT" },
+        "/trace/18": { "kind": "take", "transition": "counting:on:GROUP:0" },
+        "/trace/19": { "kind": "dequeue", "event": "SKIP" },
+        "/trace/99": { "kind": "dequeue", "event": "SKIP" }
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "OVER" } },
+      "expect": {
+        "/outcome": "failed", "/error": "limit", "/intents": [],
+        "/snapshot/revision": 1, "/snapshot/context": { "last": "FIT" },
+        "/trace/0": { "kind": "take", "transition": "counting:on:OVER:0" },
+        "/trace/99": { "kind": "dequeue", "event": "SKIP" }
+      }
+    }
+  ]
+}

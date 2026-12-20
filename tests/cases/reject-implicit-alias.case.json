@@ -1,0 +1,18 @@
+{
+  "format": "statechart-case/1",
+  "name": "Compile: a path named done is not an alias for #done",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Target", "version": "1", "initial": "idle",
+      "events": { "GO": {} },
+      "states": {
+        "idle": { "on": { "GO": { "target": "#done" } } },
+        "done": { "type": "final" }
+      }
+    }
+  },
+  "compile": {
+    "ok": false,
+    "diagnostics": [{ "code": "reference", "path": "/machine/states/idle/on/GO/target" }]
+  }
+}

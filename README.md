@@ -1,26 +1,76 @@
 # Rewindable statecharts
 
-An independent framework proposal for deterministic state machines that can run locally or as durable, shared actors. The goal is to let web and mobile clients find, observe and interact with the same instance, and let operators replay a run without repeating its side effects.
+Compile a JSON statechart, record a run, then replay or fork it locally. The TypeScript interpreter supports the [single-actor profile](specs/core.md) and [opt-in owned trees](specs/extended.md). The [in-memory journal](specs/runtime.md) pins definitions and checks complete decisions, including ordered work requests. It cannot execute them.
 
-**Stage: design and experiments.** The specs, example charts, interactive sketch and XState research probe exist. The interpreter, host and SDKs do not yet exist.
+Durable hosting, production workers, shared clients, live recovery and SDKs are [roadmap work](docs/roadmap.md).
 
-## Start here
+## Open the local inspector
 
-- [Framework](specs/framework.md) — machine definitions, execution semantics, replay and live recovery.
-- [Actor protocol](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
+From the repository root with Bun 1.4.4, no install or server:
+
+```sh
+bun examples/local.mjs   # Booking, JSON restore, sandbox and shortest Order paths
+bun run build            # Tests, then the static inspector
+```
+
+Open `build/examples/inspector.html` in a current browser. Keep `inspector.js` next to it. Use **the build output**, not the [source template](examples/inspector.html). The browser must allow local scripts and expose Web Crypto (`crypto.subtle.digest` requires a secure context), `TextEncoder`, `Object.hasOwn` and `Array.prototype.findLast`. Local-file support varies by browser and policy. If unavailable, use the Bun demo; there is no fallback history.
+
+- **Booking:** `booking/b42` ends confirmed at r4 with seat A1. Select p1 and p3 to inspect pending inventory and mail; p2 and p4 show the simulated R7 and M8 receipts. Verify from genesis, or select p1 and verify from r1 to recompute the last three decisions.
+- **Try A2:** select p0 → **Fork r0 into sandbox**. Enter `A2` for `seatId`, then **Send RESERVE**. Enter `fake-R` in both reservation fields and **Simulate success**. Send `CONFIRM`, then simulate success with message ID `fake-M`. Switch Timeline back to `booking/b42`: it still shows A1 at r4.
+- **[Order](examples/order.machine.json):** on `order/o1`, fork p1 and send `CANCEL` from `open.readyToShip` instead of shipping. Order's business version is 2, but it and booking both use `statechart/1` and have no clock.
+- **[Proof](examples/proof.tree.json):** `proof/p1` uses `statechart/2`. At p1, tick 5 replaces the renderer child and its pending request. At p2 a failed guard denies review without moving r1; p3 accepts it at r2. Fork p3 and simulate success with a proof ID to reach `ready`, or advance to absolute tick 10 first to restart both regions. Advances are separate inputs; send commands at a tick **after** advancing.
+
+The head and cursor show public projections. Private inspection includes inputs, context, traces and receipts, **without authorization or redaction**. Journal positions (`p`) count attempts. Revisions (`r`) advance on accepted turns starting at r0; refusals and unknowns keep the prior revision. Only a sandbox at its latest position accepts inputs. All worker outcomes are simulated. Reloading discards the session. JSON archive import/export is a runtime API, not a browser control.
+
+## Try a booking
+
+Run from the repository root with Bun 1.4.4. No install or services are needed.
+
+```sh
+bun - <<'JS'
+import machine from './examples/booking.machine.json';
+import bindings from './examples/booking.bindings.json';
+import { compile } from './src/compiler.ts';
+import { initialize, step } from './src/core.ts';
+
+const result = await compile(machine, bindings);
+if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+const { definition } = result;
+const start = initialize(definition, { showId: 'S9', customerId: 'C7' });
+if (start.outcome !== 'accepted') throw new Error(start.outcome);
+
+const command = { type: 'RESERVE', seatId: 'A1' };
+const next = step(definition, start.snapshot, { kind: 'event', event: command });
+console.log(next.outcome, next.projection?.value, next.intents[0]?.src);
+JS
+```
+
+This prints `accepted reserving inventory.reserve@1`. The chart requested work; it did **not** contact inventory or reserve a seat. The [binding manifest](examples/booking.bindings.json) supplies schemas, not workers.
+
+When calling the core directly, wrap public commands in `kind: 'event'` yourself. The local actor's `send` does this for you. Only trusted code may supply `done`, `error` or `unknown` envelopes. See the [booking case](tests/cases/booking-admission.case.json) for recorded results and the [source guide](src/README.md) for the checkpoint boundary.
+
+## Guides
+
+- [Framework proposal](specs/framework.md) — design goals, including future live recovery.
+- [Local statechart/1 profile](specs/core.md) — the first compiler and core contract, binding schemas and JSON case format.
+- [Opt-in statechart/2 profile](specs/extended.md) — parallel regions, history targets, deterministic owned children and virtual time.
+- [Local runtime](specs/runtime.md) — journal, verified replay, sandbox forks and bounded exploration.
+- [Proposed actor protocol](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
 - [Roadmap](docs/roadmap.md) — build order and acceptance scenarios.
 - [XState research](research/XSTATE.md) — v4, v5 and v6 beta behavior and a reproducible experiment.
-
-Open [the inspector sketch](examples/inspector.html) directly in a browser. Try rewinding a [booking](examples/booking.machine.json), then reset and admit the guest to see a recovery boundary. The sketch uses simulated clients, not a server. The [Order chart](examples/order.machine.json) illustrates filtering a collection by state, tag and definition version.
 
 ## Local commands
 
 Use [Bun](https://bun.sh/) for dependency management, scripts and tests. The version is pinned in `package.json`. The checks and example build need no installed dependencies.
 
 ```sh
-bun test             # Check local documentation links, JSON snippets and example contracts
-bun run build        # Run checks, then assemble build/examples/
+bun test tests/conformance.test.mjs  # Execute the hand-authored JSON cases
+bun test                             # All tests, including runtime, inspector and docs
+bun check --strict --target=esnext --module=preserve --allowImportingTsExtensions --resolveJsonModule --lib esnext,dom src/compiler.ts src/core.ts src/extended.ts src/runtime.ts examples/inspector.ts
+bun run build                        # Run tests, then assemble static build/examples/
 ```
+
+The build bundles the compiler, both interpreters, runtime, inspector and example data in one classic script. It also copies the authored machines and binding schemas and writes a machine manifest. Rebuild after editing sources.
 
 To reproduce the optional XState experiment:
 
@@ -29,16 +79,16 @@ bun install --frozen-lockfile
 bun run probe:xstate
 ```
 
-The two pinned XState versions are development dependencies for research only. They are not part of the proposed runtime or the example build.
+The two pinned XState versions are development dependencies for research only. They are not part of the core or the example build.
 
 ## Repository map
 
 | Path | Purpose |
 | --- | --- |
-| `specs/` | Draft behavior and wire contracts; update these first when behavior changes. |
-| [`src/`](src/README.md) | Reserved for framework code, with planned component boundaries. |
-| `examples/` | Hand-authored machine files and the standalone inspector sketch. |
-| `tests/` | Repository checks today; shared conformance cases as the runtime grows. |
+| `specs/` | Local profile, proposed framework and draft wire protocol. |
+| [`src/`](src/README.md) | Local contracts, compiler, interpreter, journal and inspector. |
+| `examples/` | Authored machines, binding schemas, demo inputs and inspector entry point. |
+| `tests/` | Conformance runner and JSON cases, unit tests and repository checks. |
 | `scripts/` | Build and maintenance commands. |
 | `build/` | Generated output, ignored by Git. Edit the sources, never the copies. |
 | `docs/` | Roadmap and development guidance. |

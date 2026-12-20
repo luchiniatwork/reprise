@@ -1,0 +1,44 @@
+{
+  "format": "statechart-case/1",
+  "name": "Occurrence cancellation, re-entry, equal deadline insertion order and timer-before-command",
+  "machine": { "inline": {
+    "format": "statechart/2", "id": "Clock", "version": "1", "initial": "idle",
+    "events": { "RENEW": {}, "BUY": {} }, "context": { "ready": false }, "contextSchema": { "ready": "boolean" },
+    "states": {
+      "idle": { "after": [
+        { "delay": 5, "assign": { "ready": true } },
+        { "delay": 5, "guard": { "eq": ["$context.ready", true] }, "target": "late" }
+      ], "on": { "RENEW": { "target": "idle" }, "BUY": { "target": "paid" } } },
+      "late": { "on": { "BUY": { "deny": true } } }, "paid": { "type": "final" }
+    }
+  } },
+  "compile": { "ok": true, "checks": { "/sourceMap/idle:after:1": "/machine/states/idle/after/1" } },
+  "turns": [
+    { "input": {}, "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/time": 0, "/snapshot/occurrence": 2 } },
+    { "input": { "kind": "advance", "to": 1 }, "expect": { "/outcome": "accepted", "/intents": [], "/trace": [] } },
+    { "input": { "kind": "event", "event": { "type": "RENEW" } }, "expect": {
+      "/outcome": "accepted", "/intents": [], "/snapshot/occurrence": 4,
+      "/trace/2": { "actor": 0, "kind": "cancel", "occurrence": 1, "deadline": 5, "transition": "idle:after:0" },
+      "/snapshot/timers": [
+        { "actor": 0, "node": "idle", "occurrence": 3, "deadline": 6, "transition": "idle:after:0" },
+        { "actor": 0, "node": "idle", "occurrence": 4, "deadline": 6, "transition": "idle:after:1" }
+      ]
+    } },
+    { "input": { "kind": "advance", "to": 5 }, "expect": { "/outcome": "accepted", "/intents": [], "/trace": [] } },
+    { "input": { "kind": "advance", "to": 6 }, "expect": {
+      "/outcome": "accepted", "/intents": [], "/snapshot/timers": [], "/snapshot/time": 6, "/projection/value": ["late"],
+      "/trace": [
+        { "actor": 0, "kind": "fire", "occurrence": 3, "deadline": 6, "transition": "idle:after:0" },
+        { "actor": 0, "kind": "take", "transition": "idle:after:0" },
+        { "actor": 0, "kind": "fire", "occurrence": 4, "deadline": 6, "transition": "idle:after:1" },
+        { "actor": 0, "kind": "guard", "transition": "idle:after:1", "pass": true },
+        { "actor": 0, "kind": "take", "transition": "idle:after:1" },
+        { "actor": 0, "kind": "exit", "node": "idle" },
+        { "actor": 0, "kind": "enter", "node": "late" }
+      ]
+    } },
+    { "input": { "kind": "event", "event": { "type": "BUY" } },
+      "expect": { "/outcome": "denied", "/intents": [], "/snapshot/revision": 4 } },
+    { "input": { "kind": "advance", "to": 5 }, "expect": { "/outcome": "invalid", "/intents": [], "/snapshot/time": 6 } }
+  ]
+}

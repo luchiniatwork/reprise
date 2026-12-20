@@ -1,0 +1,107 @@
+{
+  "format": "statechart-case/1",
+  "name": "Order: dispatch only after payment, exit open via the shipped alias",
+  "machine": { "file": "examples/order.machine.json" },
+  "compile": {
+    "ok": true,
+    "checks": {
+      "/fingerprint": "sha256:19124b6bae445553947084a818944bb136f5f56d504a8740e93c61888617c3f5",
+      "/bindings": { "format": "bindings/1", "workers": {} },
+      "/recovery": { "policies": {}, "landing": {}, "order": [] },
+      "/public": {
+        "machine": "Order", "version": "2",
+        "events": { "PAYMENT_RECEIVED": {}, "DISPATCHED": {}, "CANCEL": {} },
+        "view": { "customerId": "id" }, "indexes": ["customerId"],
+        "paths": ["cancelled", "open", "open.awaitingPayment", "open.readyToShip", "shipped"],
+        "tags": ["open"]
+      },
+      "/initial": "open",
+      "/graph/nodes/1": {
+        "id": "open", "alias": null, "parent": null, "initial": "open.awaitingPayment",
+        "final": false, "tags": ["open"], "invoke": null
+      },
+      "/graph/nodes/4": {
+        "id": "shipped", "alias": "shipped", "parent": null, "initial": null,
+        "final": true, "tags": [], "invoke": null
+      },
+      "/graph/transitions/0/target": "cancelled",
+      "/graph/transitions/1/target": "open.readyToShip",
+      "/graph/transitions/2": {
+        "id": "open.readyToShip:on:DISPATCHED:0", "source": "open.readyToShip",
+        "trigger": "on", "event": "DISPATCHED", "guard": null, "target": "shipped",
+        "deny": false, "assign": [], "raise": []
+      },
+      "/sourceMap/open.readyToShip": "/machine/states/open/states/readyToShip"
+    }
+  },
+  "turns": [
+    {
+      "input": { "customerId": "C7" },
+      "expect": {
+        "/outcome": "accepted", "/intents": [],
+        "/snapshot/context": {}, "/snapshot/generation": 0, "/snapshot/pending": null,
+        "/projection": {
+          "machine": "Order", "version": "2", "revision": 0, "status": "active",
+          "value": "open.awaitingPayment", "paths": ["open", "open.awaitingPayment"],
+          "tags": ["open"], "view": { "customerId": "C7" }
+        },
+        "/trace": [
+          { "kind": "enter", "node": "open" },
+          { "kind": "enter", "node": "open.awaitingPayment" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "DISPATCHED" } },
+      "expect": {
+        "/outcome": "unhandled", "/intents": [], "/trace": [],
+        "/snapshot/revision": 0, "/snapshot/value": "open.awaitingPayment"
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "PAYMENT_RECEIVED" } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [],
+        "/snapshot/revision": 1, "/snapshot/value": "open.readyToShip",
+        "/projection": {
+          "machine": "Order", "version": "2", "revision": 1, "status": "active",
+          "value": "open.readyToShip", "paths": ["open", "open.readyToShip"],
+          "tags": ["open"], "view": { "customerId": "C7" }
+        },
+        "/trace": [
+          { "kind": "take", "transition": "open.awaitingPayment:on:PAYMENT_RECEIVED:0" },
+          { "kind": "exit", "node": "open.awaitingPayment" },
+          { "kind": "enter", "node": "open.readyToShip" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "DISPATCHED" } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [],
+        "/snapshot/revision": 2, "/snapshot/value": "shipped", "/snapshot/status": "done",
+        "/projection": {
+          "machine": "Order", "version": "2", "revision": 2, "status": "done",
+          "value": "shipped", "paths": ["shipped"], "tags": [], "view": { "customerId": "C7" }
+        },
+        "/trace": [
+          { "kind": "take", "transition": "open.readyToShip:on:DISPATCHED:0" },
+          { "kind": "exit", "node": "open.readyToShip" },
+          { "kind": "exit", "node": "open" },
+          { "kind": "enter", "node": "shipped" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "CANCEL" } },
+      "expect": {
+        "/outcome": "unhandled", "/intents": [], "/trace": [],
+        "/snapshot/revision": 2, "/snapshot/status": "done", "/projection/paths": ["shipped"]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "CANCEL", "force": true } },
+      "expect": { "/outcome": "invalid", "/intents": [], "/trace": [], "/snapshot/revision": 2 }
+    }
+  ]
+}

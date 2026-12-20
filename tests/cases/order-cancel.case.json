@@ -1,0 +1,45 @@
+{
+  "format": "statechart-case/1",
+  "name": "Order: cancel before payment",
+  "machine": { "file": "examples/order.machine.json" },
+  "compile": {
+    "ok": true,
+    "checks": { "/sourceMap/open:on:CANCEL:0": "/machine/states/open/on/CANCEL" }
+  },
+  "turns": [
+    {
+      "input": { "customerId": "C7" },
+      "expect": {
+        "/outcome": "accepted",
+        "/intents": [],
+        "/projection": {
+          "machine": "Order", "version": "2", "revision": 0, "status": "active",
+          "value": "open.awaitingPayment", "paths": ["open", "open.awaitingPayment"],
+          "tags": ["open"], "view": { "customerId": "C7" }
+        },
+        "/trace": [
+          { "kind": "enter", "node": "open" },
+          { "kind": "enter", "node": "open.awaitingPayment" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "CANCEL" } },
+      "expect": {
+        "/outcome": "accepted",
+        "/intents": [],
+        "/projection": {
+          "machine": "Order", "version": "2", "revision": 1, "status": "done",
+          "value": "cancelled", "paths": ["cancelled"],
+          "tags": [], "view": { "customerId": "C7" }
+        },
+        "/trace": [
+          { "kind": "take", "transition": "open:on:CANCEL:0" },
+          { "kind": "exit", "node": "open.awaitingPayment" },
+          { "kind": "exit", "node": "open" },
+          { "kind": "enter", "node": "cancelled" }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,134 @@
+{
+  "format": "statechart-case/1",
+  "name": "Invocation: capture requests, roll back failed re-entry and stop only unconsumed work",
+  "machine": {
+    "inline": {
+      "format": "statechart/1", "id": "Lifetime", "version": "1",
+      "events": { "EDIT": { "key": "id" }, "RESET": {}, "RESTART": {} },
+      "context": { "key": "K1", "problem": "" },
+      "contextSchema": { "key": "id?", "problem": "string" },
+      "publicView": { "key": "$context.key" },
+      "initial": "running",
+      "states": {
+        "running": {
+          "on": {
+            "EDIT": { "assign": { "key": "$event.key" } },
+            "RESET": { "target": "running", "assign": { "key": null } },
+            "RESTART": { "target": "running" },
+            "*": { "deny": true }
+          },
+          "invoke": {
+            "id": "job", "src": "work@1", "input": { "key": "$context.key" },
+            "onDone": { "target": "finished" },
+            "onError": { "target": "running", "assign": { "problem": "$error.code" } }
+          }
+        },
+        "finished": { "type": "final" }
+      },
+      "recovery": { "policies": { "job": { "mode": "boundary", "reason": "Work completed." } } }
+    }
+  },
+  "bindings": {
+    "inline": {
+      "format": "bindings/1",
+      "workers": { "work@1": { "request": { "key": "id" }, "result": {}, "receipt": {}, "error": { "code": "id" } } }
+    }
+  },
+  "compile": {
+    "ok": true,
+    "checks": {
+      "/graph/nodes/1/invoke": { "id": "job", "src": "work@1", "input": { "key": "$context.key" } },
+      "/graph/transitions/4/id": "running:onDone:0",
+      "/graph/transitions/5/id": "running:onError:0",
+      "/recovery/order": []
+    }
+  },
+  "turns": [
+    {
+      "input": {},
+      "expect": {
+        "/outcome": "accepted",
+        "/intents": [{ "kind": "invoke", "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } }],
+        "/snapshot/revision": 0, "/snapshot/generation": 1,
+        "/snapshot/pending": { "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } },
+        "/trace": [{ "kind": "enter", "node": "running" }]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "EDIT", "key": "K2" } },
+      "expect": {
+        "/outcome": "accepted", "/intents": [],
+        "/snapshot/revision": 1, "/snapshot/context": { "key": "K2", "problem": "" },
+        "/snapshot/pending": { "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } },
+        "/trace": [{ "kind": "take", "transition": "running:on:EDIT:0" }]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "RESET" } },
+      "expect": {
+        "/outcome": "failed", "/error": "type", "/intents": [],
+        "/snapshot/revision": 1, "/snapshot/context": { "key": "K2", "problem": "" }, "/snapshot/generation": 1,
+        "/snapshot/pending": { "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } },
+        "/projection": {
+          "machine": "Lifetime", "version": "1", "revision": 1, "status": "active",
+          "value": "running", "paths": ["running"], "tags": [], "view": { "key": "K2" }
+        },
+        "/trace": [
+          { "kind": "take", "transition": "running:on:RESET:0" },
+          { "kind": "exit", "node": "running" },
+          { "kind": "enter", "node": "running" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "event", "event": { "type": "RESTART" } },
+      "expect": {
+        "/outcome": "accepted",
+        "/intents": [
+          { "kind": "stop", "id": "job", "generation": 1 },
+          { "kind": "invoke", "id": "job", "src": "work@1", "generation": 2, "request": { "key": "K2" } }
+        ],
+        "/snapshot/revision": 2, "/snapshot/generation": 2,
+        "/snapshot/pending": { "id": "job", "src": "work@1", "generation": 2, "request": { "key": "K2" } },
+        "/trace": [
+          { "kind": "take", "transition": "running:on:RESTART:0" },
+          { "kind": "exit", "node": "running" },
+          { "kind": "enter", "node": "running" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "done", "id": "job", "generation": 1, "result": {}, "receipt": {} },
+      "expect": {
+        "/outcome": "stale", "/intents": [], "/trace": [],
+        "/snapshot/revision": 2, "/snapshot/pending/generation": 2
+      }
+    },
+    {
+      "input": { "kind": "error", "id": "job", "generation": 2, "error": { "code": "BUSY" } },
+      "expect": {
+        "/outcome": "accepted",
+        "/intents": [{ "kind": "invoke", "id": "job", "src": "work@1", "generation": 3, "request": { "key": "K2" } }],
+        "/snapshot/revision": 3, "/snapshot/context": { "key": "K2", "problem": "BUSY" },
+        "/snapshot/pending/generation": 3,
+        "/trace": [
+          { "kind": "take", "transition": "running:onError:0" },
+          { "kind": "exit", "node": "running" },
+          { "kind": "enter", "node": "running" }
+        ]
+      }
+    },
+    {
+      "input": { "kind": "done", "id": "job", "generation": 3, "result": {}, "receipt": {} },
+      "expect": {
+        "/outcome": "accepted", "/intents": [],
+        "/snapshot/revision": 4, "/snapshot/status": "done", "/snapshot/generation": 3, "/snapshot/pending": null,
+        "/trace": [
+          { "kind": "take", "transition": "running:onDone:0" },
+          { "kind": "exit", "node": "running" },
+          { "kind": "enter", "node": "finished" }
+        ]
+      }
+    }
+  ]
+}

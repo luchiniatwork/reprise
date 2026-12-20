@@ -1,0 +1,16 @@
+{
+  "format": "statechart-case/1",
+  "name": "Wildcard and exact handlers cannot both write count",
+  "machine": { "inline": {
+    "format": "statechart/2", "id": "Writers", "version": "1", "initial": "p",
+    "context": { "count": 0 }, "contextSchema": { "count": "integer" },
+    "events": { "item.add": {} },
+    "states": { "p": { "type": "parallel", "regions": ["z", "a"], "states": {
+      "z": { "initial": "x", "states": { "x": { "on": { "item.add": { "assign": { "count": 1 } } } } } },
+      "a": { "initial": "x", "states": { "x": { "on": { "item.*": { "assign": { "count": 2 } } } } } }
+    } } }
+  } },
+  "compile": { "ok": false, "diagnostics": [
+    { "code": "shape", "path": "/machine/states/p/states/z/states/x/on/item.add" }
+  ] }
+}
