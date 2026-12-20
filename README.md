@@ -61,6 +61,7 @@ When calling the core directly, wrap public commands in `kind: 'event'` yourself
 - [Local runtime](specs/runtime.md) — journal, verified replay, sandbox forks and bounded exploration.
 - [Proposed actor protocol](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
 - [Roadmap](docs/roadmap.md) — build order and acceptance scenarios.
+- [Lean verification plan](docs/lean.md) — proposed reference model, proof goals and runtime checks.
 - [XState research](research/XSTATE.md) — v4, v5 and v6 beta behavior and a reproducible experiment.
 
 ## Local commands

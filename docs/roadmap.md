@@ -12,6 +12,20 @@ Milestones 1–2 run locally. Follow the [inspector walkthrough](../README.md#op
 
 **Future hosted vertical slice:** one machine, one database, two clients, one inspector. The demo is complete when a disconnected phone sees the corrected booking at revision 8, while the operator can still replay revision 4 without sending another email. Defer offline multi-writer merges, arbitrary user code in definitions, global rewind and a drag-and-drop authoring studio.
 
+## Lean verification track
+
+Build one executable Lean 4 model alongside the implementation. Start with [booking through confirmation](lean.md#first-deliverable-one-booking-through-confirmation). These are proposed proof goals for the model, not claims about the runtime. Keep the exit tests above.
+
+| Milestone | Verification goal |
+| --- | --- |
+| 1. Interpreter | Show that the decision rules yield a unique result and that budget exhaustion publishes no partial work. |
+| 2. Journal | Prove checkpoint replay agrees with replay from genesis, including pending work. Check that replay and forks cannot dispatch production effects. |
+| 3. Host | Prove at most one racing command advances a given head. Check stale deliveries, retries and subscriber resume under crashes. |
+| 4. Recovery | Prove admission blocks rewind to draft and correction requires a confirmed release. Check partial failure and stale plans. |
+| 5. Release | Compare the runtime and SDKs with versioned reference traces, using only public projections for clients. |
+
+The [Lean plan](lean.md) defines the model boundaries, assumptions and evidence required for each claim.
+
 ## Discovery acceptance scenario
 
 Use [Order](../examples/order.machine.json) for the second host scenario. Here v1 and v2 refer to Order definitions, both in `statechart/1`. Start with a sleeping v1 order tagged `open`, a v2 order awaiting payment and a completed v2 order. The unfiltered Order collection contains all three; an open-tag watch contains two; a v2 open-state watch contains one. Migrating the v1 order into v2's open state updates one watch and adds it to the other. Shipping removes it from both watches without changing its identity. Verify the same results after restart and exclude orders outside the caller's permissions.

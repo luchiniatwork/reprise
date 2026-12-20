@@ -1,0 +1,53 @@
+# Lean verification plan
+
+**Proposed work.** No Lean model or proofs exist yet. Use Lean 4 for one executable reference model of the [framework](../specs/framework.md) and [actor protocol](../specs/protocol.md). Start with the [booking chart](../examples/booking.machine.json), not the full statechart language. Machine authors still write `statechart/1`; neither clients nor production workers need Lean. No second formal specification is required.
+
+## First deliverable: one booking through confirmation
+
+Start with the [local interpreter contract](../specs/core.md) from [roadmap milestone 1](roadmap.md#build-order-and-exit-tests). Use the existing [TypeScript interpreter](../src/core.ts) for comparison.
+
+1. Create a standalone Lake project in `formal/lean/`. Pin the Lean toolchain and add a separate CI job that runs `lake build` and the reference examples. Keep the existing Bun checks independent.
+2. Define a typed subset of compiled machines: flat states, ordered event handlers, field assignments, invocations and correlated success or confirmed failure inputs. Reject unsupported constructs explicitly. Start at the compiled definition boundary; the JSON compiler is not yet covered by proofs.
+3. Implement pure `initialize` and `step`. A successful decision returns a settled private snapshot, ordered intents and trace. A failed step preserves the previous snapshot and returns an error and attempted trace with no intents. Model requests as data; only the host can dispatch them. Keep logical time, IDs and external outcomes explicit.
+4. Run the [booking trace](../specs/framework.md#start-with-one-booking) from `draft` at revision 0 through `confirmed` at 4. Check every decision: request reservation at 1, consume receipt R7 at 2, request confirmation at 3, consume receipt M8 at 4. Also run a confirmed reservation failure. No worker runs in either trace.
+5. State the legal decision rules independently of the algorithm. Prove that for any well-formed machine in this subset and valid input, the executable decision satisfies the rules and no other legal decision yields a different snapshot or ordered intents. Checking that a pure function equals itself would not establish that the rules are unambiguous.
+
+**Exit:** the build checks the proof and the reference examples emit reproducible traces for the two cases. Compare them with the TypeScript decisions at each turn, not just at the final state. Check any hand-translated booking definition against the [compiler](../src/compiler.ts) output.
+
+## Extend the model with the roadmap
+
+### 1. Complete the interpreter incrementally
+
+Extend the model to cover hierarchy, guards and internal queues, then parallel selection and child lifetimes from the [owned-tree profile](../specs/extended.md). Extend the decision proof for each new construct. Model microstep and message limits as explicit budgets. Prove that exhaustion leaves the committed tree unchanged and publishes no intents. Exercise the failure path with a cycle that stages work before exhausting its budget.
+
+### 2. Replay and forks
+
+Prove that restoring a compatible checkpoint produced after any retained prefix and replaying the suffix yields the same private snapshots and ordered intents **at every remaining journal position** as replay from genesis. Include refused attempts, which the [local journal](../specs/runtime.md) records without advancing the revision. Include a checkpoint round-trip proof: splitting a list of inputs alone does not show that serialization preserved pending invocations, timer occurrences or allocation counters.
+
+Start at revision 1 with the reservation pending. Resume with R7 and verify that replay never dispatches a second reservation. Model replay without dispatch and forks with sandbox-only capabilities. Test the actual adapter wiring separately with production calls set to fail the test.
+
+### 3. Durable actors and real-time clients
+
+Model one serialized root, two remote clients, a durable inbox/outbox and an unreliable network. Let the environment choose delivery order, duplicates, lost replies and crash points. Assume atomic durable commits. Prove invariants by showing that initialization and every allowed transition preserve them:
+
+- Two distinct `CONFIRM` commands expecting revision 2 cannot both advance the head. An identical authorized retry within the retry window returns the saved decision without new work.
+- An old epoch or child incarnation cannot complete a replacement invocation. A late success remains available for reconciliation.
+- Subscribers see only committed changes. Check snapshot plus resume against the committed history, including duplicate delivery and reset after a gap.
+
+Keep progress claims separate: eventual catch-up needs assumptions about reconnection, scheduling and delivery. Live updates do not imply a fixed latency bound. Test crashes against the real database; a host proof cannot guarantee exactly-once behavior at an external provider.
+
+### 4. Live recovery
+
+Model planning, approval, fencing, reconciliation and execution separately. Prove that a stale or blocked plan dispatches no remedies, unresolved admission prevents release, and a recorded admission blocks return to draft. Require evidence of release before sending a correction. Verify that failed correction cannot publish a clean draft or repeat a confirmed release.
+
+Run both paths: successful recovery appends revisions 5–8 without erasing revision 4; if `ADMIT` wins the race after preview, the old approval cannot authorize release, even while the gate receipt is delayed. Check the new epoch on resumption. Provider receipts are evidence under the adapter contract, not proof of physical events.
+
+### 5. Cross-language conformance
+
+Export versioned fixtures with the definition, recorded inputs and expected decisions. Compare private state and intents in the runtime suite. Give TypeScript, Swift and Kotlin clients only the corresponding public views, receipts and stream frames. Check reconnect and authorization changes against those fixtures. Report the first differing revision.
+
+## What counts as verified
+
+For each claim, record the specification section, supported subset, assumptions, Lean theorem and matching conformance case. Count a theorem only after CI checks it without `sorry`, `admit` or unreviewed axioms. Label bounded searches and fixture comparisons as tests, not proofs. A separate implementation is not proved correct unless a refinement proof connects it to the model.
+
+When behavior changes, update the relevant spec first, then the model, proofs, examples and checks together. If a proof exposes an ambiguity, resolve it in the spec rather than silently choosing a rule in Lean.
