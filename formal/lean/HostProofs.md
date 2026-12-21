@@ -9,7 +9,7 @@ From the repository root:
 ```sh
 LEAN_NUM_THREADS=2 nix develop --no-update-lock-file --command bash -ec '
   cd formal/lean
-  lake build Reprise.Proofs.Host --wfail
+  lake build --wfail
   lake env lean -DwarningAsError=true tests/KernelAxioms.lean
   lake env lean -DwarningAsError=true --run tests/HostProofs.lean
 '
