@@ -1,0 +1,228 @@
+{
+  "Request": {
+    "version": {"v":2,"op":"get","ref":"booking/b42"},
+    "tenant": {"v":1,"op":"get","ref":"booking/b42","tenant":"test"},
+    "definition": {
+      "v": 1,
+      "op": "create",
+      "ref": "booking/b42",
+      "version": "1",
+      "commandId": "start",
+      "input": {"showId":"S9","customerId":"C7"},
+      "definition": {}
+    },
+    "snapshot": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": "2",
+      "commandId": "phone-c17",
+      "event": {"type":"CONFIRM"},
+      "snapshot": {}
+    },
+    "advance": {"v":1,"op":"advance","to":5},
+    "worker": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": "2",
+      "commandId": "phone-c17",
+      "event": {"type":"done","receipt":{"messageId":"M8"}}
+    },
+    "private": {"v":1,"op":"history","ref":"booking/b42"},
+    "migrate": {"v":1,"op":"migrate","ref":"booking/b42","version":"2"},
+    "wrongInput": {
+      "v": 1,
+      "op": "create",
+      "ref": "proof/p1",
+      "version": "1",
+      "commandId": "start",
+      "input": {"showId":"S9","customerId":"C7"}
+    },
+    "wrongEvent": {
+      "v": 1,
+      "op": "send",
+      "ref": "proof/p1",
+      "epoch": "1",
+      "expectedRevision": "2",
+      "commandId": "phone-c17",
+      "event": {"type":"CONFIRM"}
+    },
+    "extraEvent": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": "2",
+      "commandId": "phone-c17",
+      "event": {"type":"CONFIRM","customerId":"C7"}
+    },
+    "missingId": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": "2",
+      "commandId": "",
+      "event": {"type":"CONFIRM"}
+    },
+    "numeric": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": 2,
+      "commandId": "phone-c17",
+      "event": {"type":"CONFIRM"}
+    },
+    "leadingZero": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": "02",
+      "commandId": "phone-c17",
+      "event": {"type":"CONFIRM"}
+    },
+    "overflow": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": "9007199254740992",
+      "commandId": "phone-c17",
+      "event": {"type":"CONFIRM"}
+    },
+    "zeroEpoch": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "0",
+      "expectedRevision": "2",
+      "commandId": "phone-c17",
+      "event": {"type":"CONFIRM"}
+    },
+    "privateFilter": {"v":1,"op":"find","filter":{"machine":"booking","customerId":"C7"}},
+    "notIndex": {"v":1,"op":"find","filter":{"machine":"booking","seatId":"A1"}},
+    "tooMany": {"v":1,"op":"find","filter":{"machine":"booking","showId":"S9"},"limit":51},
+    "feedAsPage": {"v":1,"op":"find","filter":{"machine":"booking","showId":"S9"},"page":"f_example2"}
+  },
+  "Response": {
+    "stringValue": {
+      "v": 1,
+      "op": "actor",
+      "item": {
+        "ref": "booking/b42",
+        "epoch": "1",
+        "machine": "booking",
+        "version": "1",
+        "revision": "3",
+        "status": "active",
+        "value": "notifying",
+        "paths": ["notifying"],
+        "tags": ["busy"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
+    "missingPaths": {
+      "v": 1,
+      "op": "actor",
+      "item": {
+        "ref": "booking/b42",
+        "epoch": "1",
+        "machine": "booking",
+        "version": "1",
+        "revision": "3",
+        "status": "active",
+        "value": ["notifying"],
+        "tags": ["busy"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
+    "privateView": {
+      "v": 1,
+      "op": "actor",
+      "item": {
+        "ref": "booking/b42",
+        "epoch": "1",
+        "machine": "booking",
+        "version": "1",
+        "revision": "3",
+        "status": "active",
+        "value": ["notifying"],
+        "paths": ["notifying"],
+        "tags": ["busy"],
+        "view": {"showId":"S9","seatId":"A1","reservationId":"R7"}
+      }
+    },
+    "privateReceipt": {
+      "v": 1,
+      "op": "receipt",
+      "commandId": "phone-c17",
+      "outcome": "committed",
+      "revision": "3",
+      "epoch": "1",
+      "receipt": {"messageId":"M8"}
+    },
+    "conflictWithoutHead": {"v":1,"op":"error","code":"conflict"}
+  },
+  "ClientFrame": {
+    "pageAsFeed": {"v":1,"op":"subscribe","sub":"b","ref":"booking/b42","after":"p_more"},
+    "emptyWindow": {"v":1,"op":"watch","sub":"q","filter":{"machine":"booking","showId":"S9"},"limit":0},
+    "unsupported": {"v":1,"op":"resolve","sub":"q"},
+    "missingMachine": {"v":1,"op":"watch","sub":"q","filter":{"showId":"S9"}}
+  },
+  "ServerFrame": {
+    "noPrev": {"v":1,"op":"leave","sub":"open-orders","cursor":"f_tag3","ref":"order/o1"},
+    "wrongCursor": {"v":1,"op":"leave","sub":"open-orders","prev":"f_tag2","cursor":"p_more","ref":"order/o1"},
+    "leakedItem": {
+      "v": 1,
+      "op": "leave",
+      "sub": "open-orders",
+      "prev": "f_tag2",
+      "cursor": "f_tag3",
+      "ref": "order/o1",
+      "item": {
+        "ref": "booking/b42",
+        "epoch": "1",
+        "machine": "booking",
+        "version": "1",
+        "revision": "3",
+        "status": "active",
+        "value": ["notifying"],
+        "paths": ["notifying"],
+        "tags": ["busy"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
+    "resetWithData": {
+      "v": 1,
+      "op": "reset",
+      "sub": "q",
+      "items": [
+        {
+          "ref": "booking/b42",
+          "epoch": "1",
+          "machine": "booking",
+          "version": "1",
+          "revision": "3",
+          "status": "active",
+          "value": ["notifying"],
+          "paths": ["notifying"],
+          "tags": ["busy"],
+          "view": {"showId":"S9","seatId":"A1"}
+        }
+      ]
+    }
+  },
+  "Raw": {
+    "duplicate": "{\"v\":1,\"op\":\"send\",\"op\":\"get\",\"ref\":\"booking/b42\"}",
+    "nestedEscape": "{\"v\":1,\"op\":\"find\",\"filter\":{\"machin\\u0065\":\"Order\",\"machine\":\"booking\"}}",
+    "loneSurrogate": "{\"v\":1,\"op\":\"find\",\"filter\":{\"machine\":\"booking\",\"showId\":\"\\uD800\"}}",
+    "fraction": "{\"v\":1.00000000000000001,\"op\":\"get\",\"ref\":\"booking/b42\"}",
+    "exponent": "{\"v\":1,\"op\":\"find\",\"filter\":{\"machine\":\"booking\"},\"limit\":1e1}",
+    "trailing": "{\"v\":1,\"op\":\"get\",\"ref\":\"booking/b42\"} {}"
+  }
+}

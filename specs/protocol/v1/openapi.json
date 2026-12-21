@@ -1,0 +1,89 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Reprise actors", "version": "1.0.0" },
+  "security": [{ "bearer": [] }],
+  "paths": {
+    "/v1/actors": {
+      "post": {
+        "operationId": "actors",
+        "summary": "Create, send, get or find by op; no implicit creation",
+        "description": "One UTF-8 JSON object, at most 16384 bytes. Use the same commandId and identical request on ambiguous completion. See specs/protocol.md for byte checks, authorization, cursor scope and retry rules.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Request" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Command receipt (including rejection), actor or page",
+            "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Success" } } }
+          },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": {
+            "description": "Missing or hidden root",
+            "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Error404" } } }
+          },
+          "409": {
+            "description": "Existing root, reused ID or stale head",
+            "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Error409" } } }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Error413" } } }
+          },
+          "415": {
+            "description": "Unsupported media or encoding",
+            "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Error415" } } }
+          },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/v1/feed": {
+      "get": {
+        "operationId": "feed",
+        "summary": "Upgrade to an authenticated multiplexed WebSocket (RFC 6455)",
+        "description": "Offer reprise.v1.view1. After upgrade use wire.schema.json ClientFrame and ServerFrame, text only. See specs/protocol.md for Origin, limits, closure and resume.",
+        "parameters": [
+          { "in": "header", "name": "Sec-WebSocket-Version", "required": true, "schema": { "const": "13" } },
+          { "in": "header", "name": "Sec-WebSocket-Protocol", "required": true, "schema": { "type": "string" }, "example": "reprise.v1.view1" }
+        ],
+        "x-client-frame": { "$ref": "wire.schema.json#/$defs/ClientFrame" },
+        "x-server-frame": { "$ref": "wire.schema.json#/$defs/ServerFrame" },
+        "responses": {
+          "101": {
+            "description": "Switching Protocols",
+            "headers": { "Sec-WebSocket-Protocol": { "required": true, "schema": { "const": "reprise.v1.view1" } } }
+          },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+    "responses": {
+      "Invalid": {
+        "description": "Invalid request, invalid page or upgrade required",
+        "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Error400" } } }
+      },
+      "Unauthenticated": {
+        "description": "Missing or invalid credentials",
+        "headers": { "WWW-Authenticate": { "required": true, "schema": { "const": "Bearer" } } },
+        "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Error401" } } }
+      },
+      "Forbidden": {
+        "description": "Forbidden origin or action",
+        "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Error403" } } }
+      },
+      "Unavailable": {
+        "description": "Unavailable or (for commands only) unknown commit",
+        "content": { "application/json": { "schema": { "$ref": "wire.schema.json#/$defs/Error503" } } }
+      }
+    }
+  }
+}

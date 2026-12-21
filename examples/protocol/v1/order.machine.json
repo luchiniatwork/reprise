@@ -1,0 +1,10 @@
+{
+  "format": "statechart/1",
+  "id": "Order",
+  "version": "1",
+  "input": { "customerId": "id" },
+  "initial": "pending",
+  "states": { "pending": { "tags": ["open"] } },
+  "publicView": { "customerId": "$input.customerId" },
+  "indexes": ["customerId"]
+}

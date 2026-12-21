@@ -1,0 +1,527 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reprise actor protocol v1",
+  "oneOf": [
+    {"$ref":"#/$defs/Request"},
+    {"$ref":"#/$defs/Response"},
+    {"$ref":"#/$defs/ClientFrame"},
+    {"$ref":"#/$defs/ServerFrame"}
+  ],
+  "$defs": {
+    "Id": {"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"},
+    "DataId": {"type":"string","minLength":1,"maxLength":128},
+    "Limit": {"type":"integer","minimum":1,"maximum":50},
+    "Counter": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,14}|[1-8][0-9]{15}|900[0-6][0-9]{12}|90070[0-9]{11}|90071[0-8][0-9]{10}|900719[0-8][0-9]{9}|9007199[0-1][0-9]{8}|90071992[0-4][0-9]{7}|900719925[0-3][0-9]{6}|9007199254[0-6][0-9]{5}|90071992547[0-3][0-9]{4}|9007199254740[0-8][0-9]{2}|90071992547409[0-8][0-9]{1}|900719925474099[0-1])$"
+    },
+    "Epoch": {
+      "type": "string",
+      "pattern": "^([1-9][0-9]{0,14}|[1-8][0-9]{15}|900[0-6][0-9]{12}|90070[0-9]{11}|90071[0-8][0-9]{10}|900719[0-8][0-9]{9}|9007199[0-1][0-9]{8}|90071992[0-4][0-9]{7}|900719925[0-3][0-9]{6}|9007199254[0-6][0-9]{5}|90071992547[0-3][0-9]{4}|9007199254740[0-8][0-9]{2}|90071992547409[0-8][0-9]{1}|900719925474099[0-1])$"
+    },
+    "PageToken": {"type":"string","pattern":"^p_[A-Za-z0-9_-]{1,128}$"},
+    "FeedToken": {"type":"string","pattern":"^f_[A-Za-z0-9_-]{1,128}$"},
+    "Path": {"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*)*$","maxLength":128},
+    "Tag": {"type":"string","pattern":"^[A-Za-z_][A-Za-z0-9_-]{0,127}$"},
+    "BookingRef": {"type":"string","pattern":"^booking/[A-Za-z0-9_-]{1,64}$"},
+    "BookingCreate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","ref","version","commandId","input"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"create"},
+        "ref": {"$ref":"#/$defs/BookingRef"},
+        "version": {"const":"1"},
+        "commandId": {"$ref":"#/$defs/Id"},
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["showId","customerId"],
+          "properties": {"showId":{"$ref":"#/$defs/DataId"},"customerId":{"$ref":"#/$defs/DataId"}}
+        }
+      }
+    },
+    "BookingSend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","ref","commandId","epoch","expectedRevision","event"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"send"},
+        "ref": {"$ref":"#/$defs/BookingRef"},
+        "commandId": {"$ref":"#/$defs/Id"},
+        "epoch": {"$ref":"#/$defs/Epoch"},
+        "expectedRevision": {"$ref":"#/$defs/Counter"},
+        "event": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type","seatId"],
+              "properties": {"type":{"const":"RESERVE"},"seatId":{"$ref":"#/$defs/DataId"}}
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": {"type":{"enum":["CONFIRM","ADMIT"]}}
+            }
+          ]
+        }
+      }
+    },
+    "BookingFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["machine"],
+      "properties": {
+        "machine": {"const":"booking"},
+        "version": {"const":"1"},
+        "state": {"$ref":"#/$defs/Path"},
+        "tag": {"$ref":"#/$defs/Tag"},
+        "showId": {"$ref":"#/$defs/DataId"}
+      }
+    },
+    "BookingItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref","machine","version","epoch","revision","status","value","paths","tags","view"],
+      "properties": {
+        "ref": {"$ref":"#/$defs/BookingRef"},
+        "machine": {"const":"booking"},
+        "version": {"const":"1"},
+        "epoch": {"$ref":"#/$defs/Epoch"},
+        "revision": {"$ref":"#/$defs/Counter"},
+        "status": {"enum":["active","done"]},
+        "value": {"type":"array","items":{"$ref":"#/$defs/Path"},"minItems":1,"uniqueItems":true},
+        "paths": {"type":"array","items":{"$ref":"#/$defs/Path"},"minItems":1,"uniqueItems":true},
+        "tags": {"type":"array","items":{"$ref":"#/$defs/Tag"},"uniqueItems":true},
+        "view": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["showId","seatId"],
+          "properties": {"showId":{"$ref":"#/$defs/DataId"},"seatId":{"oneOf":[{"$ref":"#/$defs/DataId"},{"type":"null"}]}}
+        }
+      }
+    },
+    "OrderRef": {"type":"string","pattern":"^order/[A-Za-z0-9_-]{1,64}$"},
+    "OrderCreate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","ref","version","commandId","input"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"create"},
+        "ref": {"$ref":"#/$defs/OrderRef"},
+        "version": {"enum":["1","2"]},
+        "commandId": {"$ref":"#/$defs/Id"},
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["customerId"],
+          "properties": {"customerId":{"$ref":"#/$defs/DataId"}}
+        }
+      }
+    },
+    "OrderSend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","ref","commandId","epoch","expectedRevision","event"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"send"},
+        "ref": {"$ref":"#/$defs/OrderRef"},
+        "commandId": {"$ref":"#/$defs/Id"},
+        "epoch": {"$ref":"#/$defs/Epoch"},
+        "expectedRevision": {"$ref":"#/$defs/Counter"},
+        "event": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {"type":{"enum":["PAYMENT_RECEIVED","DISPATCHED","CANCEL"]}}
+        }
+      }
+    },
+    "OrderFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["machine"],
+      "properties": {
+        "machine": {"const":"Order"},
+        "version": {"enum":["1","2"]},
+        "state": {"$ref":"#/$defs/Path"},
+        "tag": {"$ref":"#/$defs/Tag"},
+        "customerId": {"$ref":"#/$defs/DataId"}
+      }
+    },
+    "OrderItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref","machine","version","epoch","revision","status","value","paths","tags","view"],
+      "properties": {
+        "ref": {"$ref":"#/$defs/OrderRef"},
+        "machine": {"const":"Order"},
+        "version": {"enum":["1","2"]},
+        "epoch": {"$ref":"#/$defs/Epoch"},
+        "revision": {"$ref":"#/$defs/Counter"},
+        "status": {"enum":["active","done"]},
+        "value": {"type":"array","items":{"$ref":"#/$defs/Path"},"minItems":1,"uniqueItems":true},
+        "paths": {"type":"array","items":{"$ref":"#/$defs/Path"},"minItems":1,"uniqueItems":true},
+        "tags": {"type":"array","items":{"$ref":"#/$defs/Tag"},"uniqueItems":true},
+        "view": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["customerId"],
+          "properties": {"customerId":{"$ref":"#/$defs/DataId"}}
+        }
+      }
+    },
+    "ProofRef": {"type":"string","pattern":"^proof/[A-Za-z0-9_-]{1,64}$"},
+    "ProofCreate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","ref","version","commandId","input"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"create"},
+        "ref": {"$ref":"#/$defs/ProofRef"},
+        "version": {"const":"1"},
+        "commandId": {"$ref":"#/$defs/Id"},
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["issue"],
+          "properties": {"issue":{"$ref":"#/$defs/DataId"}}
+        }
+      }
+    },
+    "ProofSend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","ref","commandId","epoch","expectedRevision","event"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"send"},
+        "ref": {"$ref":"#/$defs/ProofRef"},
+        "commandId": {"$ref":"#/$defs/Id"},
+        "epoch": {"$ref":"#/$defs/Epoch"},
+        "expectedRevision": {"$ref":"#/$defs/Counter"},
+        "event": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type","approved"],
+          "properties": {"type":{"const":"REVIEW"},"approved":{"type":"boolean"}}
+        }
+      }
+    },
+    "ProofFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["machine"],
+      "properties": {
+        "machine": {"const":"Proof"},
+        "version": {"const":"1"},
+        "state": {"$ref":"#/$defs/Path"},
+        "tag": {"$ref":"#/$defs/Tag"}
+      }
+    },
+    "ProofItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref","machine","version","epoch","revision","status","value","paths","tags","view"],
+      "properties": {
+        "ref": {"$ref":"#/$defs/ProofRef"},
+        "machine": {"const":"Proof"},
+        "version": {"const":"1"},
+        "epoch": {"$ref":"#/$defs/Epoch"},
+        "revision": {"$ref":"#/$defs/Counter"},
+        "status": {"enum":["active","done"]},
+        "value": {"type":"array","items":{"$ref":"#/$defs/Path"},"minItems":1,"uniqueItems":true},
+        "paths": {"type":"array","items":{"$ref":"#/$defs/Path"},"minItems":1,"uniqueItems":true},
+        "tags": {"type":"array","items":{"$ref":"#/$defs/Tag"},"uniqueItems":true},
+        "view": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["issue"],
+          "properties": {"issue":{"$ref":"#/$defs/DataId"}}
+        }
+      }
+    },
+    "Ref": {"oneOf":[{"$ref":"#/$defs/BookingRef"},{"$ref":"#/$defs/OrderRef"},{"$ref":"#/$defs/ProofRef"}]},
+    "Create": {"oneOf":[{"$ref":"#/$defs/BookingCreate"},{"$ref":"#/$defs/OrderCreate"},{"$ref":"#/$defs/ProofCreate"}]},
+    "Send": {"oneOf":[{"$ref":"#/$defs/BookingSend"},{"$ref":"#/$defs/OrderSend"},{"$ref":"#/$defs/ProofSend"}]},
+    "Filter": {"oneOf":[{"$ref":"#/$defs/BookingFilter"},{"$ref":"#/$defs/OrderFilter"},{"$ref":"#/$defs/ProofFilter"}]},
+    "Item": {"oneOf":[{"$ref":"#/$defs/BookingItem"},{"$ref":"#/$defs/OrderItem"},{"$ref":"#/$defs/ProofItem"}]},
+    "Items": {"type":"array","items":{"$ref":"#/$defs/Item"},"maxItems":50},
+    "Get": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","ref"],
+      "properties": {"v":{"const":1},"op":{"const":"get"},"ref":{"$ref":"#/$defs/Ref"}}
+    },
+    "Find": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","filter"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"find"},
+        "filter": {"$ref":"#/$defs/Filter"},
+        "limit": {"$ref":"#/$defs/Limit"},
+        "page": {"$ref":"#/$defs/PageToken"}
+      }
+    },
+    "Request": {
+      "oneOf": [{"$ref":"#/$defs/Create"},{"$ref":"#/$defs/Send"},{"$ref":"#/$defs/Get"},{"$ref":"#/$defs/Find"}]
+    },
+    "Actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","item"],
+      "properties": {"v":{"const":1},"op":{"const":"actor"},"item":{"$ref":"#/$defs/Item"}}
+    },
+    "Page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","items","next"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"page"},
+        "items": {"$ref":"#/$defs/Items"},
+        "next": {"oneOf":[{"$ref":"#/$defs/PageToken"},{"type":"null"}]}
+      }
+    },
+    "Receipt": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["v","op","commandId","outcome","epoch","revision"],
+          "properties": {
+            "v": {"const":1},
+            "op": {"const":"receipt"},
+            "commandId": {"$ref":"#/$defs/Id"},
+            "outcome": {"const":"committed"},
+            "epoch": {"$ref":"#/$defs/Epoch"},
+            "revision": {"$ref":"#/$defs/Counter"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["v","op","commandId","outcome","epoch","revision","reason"],
+          "properties": {
+            "v": {"const":1},
+            "op": {"const":"receipt"},
+            "commandId": {"$ref":"#/$defs/Id"},
+            "outcome": {"const":"rejected"},
+            "epoch": {"$ref":"#/$defs/Epoch"},
+            "revision": {"$ref":"#/$defs/Counter"},
+            "reason": {"enum":["unhandled","denied","failed"]}
+          }
+        }
+      ]
+    },
+    "Success": {"oneOf":[{"$ref":"#/$defs/Actor"},{"$ref":"#/$defs/Page"},{"$ref":"#/$defs/Receipt"}]},
+    "Error400": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","code"],
+      "properties": {"v":{"const":1},"op":{"const":"error"},"code":{"enum":["invalid","upgradeRequired","invalidPage"]}}
+    },
+    "Error401": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","code"],
+      "properties": {"v":{"const":1},"op":{"const":"error"},"code":{"enum":["unauthenticated"]}}
+    },
+    "Error403": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","code"],
+      "properties": {"v":{"const":1},"op":{"const":"error"},"code":{"enum":["forbidden"]}}
+    },
+    "Error404": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","code"],
+      "properties": {"v":{"const":1},"op":{"const":"error"},"code":{"enum":["notFound"]}}
+    },
+    "Error409": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["v","op","code"],
+          "properties": {"v":{"const":1},"op":{"const":"error"},"code":{"enum":["exists","idReused"]}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["v","op","code","epoch","revision"],
+          "properties": {
+            "v": {"const":1},
+            "op": {"const":"error"},
+            "code": {"const":"conflict"},
+            "epoch": {"$ref":"#/$defs/Epoch"},
+            "revision": {"$ref":"#/$defs/Counter"}
+          }
+        }
+      ]
+    },
+    "Error413": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","code"],
+      "properties": {"v":{"const":1},"op":{"const":"error"},"code":{"enum":["tooLarge"]}}
+    },
+    "Error415": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","code"],
+      "properties": {"v":{"const":1},"op":{"const":"error"},"code":{"enum":["unsupportedMedia"]}}
+    },
+    "Error503": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","code"],
+      "properties": {"v":{"const":1},"op":{"const":"error"},"code":{"enum":["unavailable","unknownCommit"]}}
+    },
+    "Error": {
+      "oneOf": [
+        {"$ref":"#/$defs/Error400"},
+        {"$ref":"#/$defs/Error401"},
+        {"$ref":"#/$defs/Error403"},
+        {"$ref":"#/$defs/Error404"},
+        {"$ref":"#/$defs/Error409"},
+        {"$ref":"#/$defs/Error413"},
+        {"$ref":"#/$defs/Error415"},
+        {"$ref":"#/$defs/Error503"}
+      ]
+    },
+    "Response": {"oneOf":[{"$ref":"#/$defs/Success"},{"$ref":"#/$defs/Error"}]},
+    "Subscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","ref"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"subscribe"},
+        "sub": {"$ref":"#/$defs/Id"},
+        "ref": {"$ref":"#/$defs/Ref"},
+        "after": {"$ref":"#/$defs/FeedToken"}
+      }
+    },
+    "Watch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","filter"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"watch"},
+        "sub": {"$ref":"#/$defs/Id"},
+        "filter": {"$ref":"#/$defs/Filter"},
+        "limit": {"$ref":"#/$defs/Limit"},
+        "after": {"$ref":"#/$defs/FeedToken"}
+      }
+    },
+    "Cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub"],
+      "properties": {"v":{"const":1},"op":{"const":"cancel"},"sub":{"$ref":"#/$defs/Id"}}
+    },
+    "ClientFrame": {"oneOf":[{"$ref":"#/$defs/Subscribe"},{"$ref":"#/$defs/Watch"},{"$ref":"#/$defs/Cancel"}]},
+    "Ready": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","cursor","items"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"ready"},
+        "sub": {"$ref":"#/$defs/Id"},
+        "cursor": {"$ref":"#/$defs/FeedToken"},
+        "items": {"$ref":"#/$defs/Items"}
+      }
+    },
+    "Resumed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","cursor"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"resumed"},
+        "sub": {"$ref":"#/$defs/Id"},
+        "cursor": {"$ref":"#/$defs/FeedToken"}
+      }
+    },
+    "Replacement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","cursor","prev","item"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"enum":["snapshot","enter","update"]},
+        "sub": {"$ref":"#/$defs/Id"},
+        "cursor": {"$ref":"#/$defs/FeedToken"},
+        "prev": {"$ref":"#/$defs/FeedToken"},
+        "item": {"$ref":"#/$defs/Item"}
+      }
+    },
+    "Leave": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","cursor","prev","ref"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"leave"},
+        "sub": {"$ref":"#/$defs/Id"},
+        "cursor": {"$ref":"#/$defs/FeedToken"},
+        "prev": {"$ref":"#/$defs/FeedToken"},
+        "ref": {"$ref":"#/$defs/Ref"}
+      }
+    },
+    "Window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","cursor","prev","items"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"window"},
+        "sub": {"$ref":"#/$defs/Id"},
+        "cursor": {"$ref":"#/$defs/FeedToken"},
+        "prev": {"$ref":"#/$defs/FeedToken"},
+        "items": {"$ref":"#/$defs/Items"}
+      }
+    },
+    "End": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub"],
+      "properties": {"v":{"const":1},"op":{"enum":["reset","cancelled"]},"sub":{"$ref":"#/$defs/Id"}}
+    },
+    "FeedError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","code"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"error"},
+        "sub": {"$ref":"#/$defs/Id"},
+        "code": {"enum":["notFound","forbidden"]}
+      }
+    },
+    "ServerFrame": {
+      "oneOf": [
+        {"$ref":"#/$defs/Ready"},
+        {"$ref":"#/$defs/Resumed"},
+        {"$ref":"#/$defs/Replacement"},
+        {"$ref":"#/$defs/Leave"},
+        {"$ref":"#/$defs/Window"},
+        {"$ref":"#/$defs/End"},
+        {"$ref":"#/$defs/FeedError"}
+      ]
+    }
+  }
+}

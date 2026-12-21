@@ -1,0 +1,425 @@
+{
+  "Request": {
+    "booking": {
+      "v": 1,
+      "op": "create",
+      "ref": "booking/b42",
+      "version": "1",
+      "commandId": "start",
+      "input": {"showId":"S9","customerId":"C7"}
+    },
+    "reserve": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": "0",
+      "commandId": "seat",
+      "event": {"type":"RESERVE","seatId":"A1"}
+    },
+    "confirm": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": "2",
+      "commandId": "phone-c17",
+      "event": {"type":"CONFIRM"}
+    },
+    "race": {
+      "v": 1,
+      "op": "send",
+      "ref": "booking/b42",
+      "epoch": "1",
+      "expectedRevision": "2",
+      "commandId": "web-c18",
+      "event": {"type":"CONFIRM"}
+    },
+    "get": {"v":1,"op":"get","ref":"booking/b42"},
+    "byShow": {"v":1,"op":"find","filter":{"machine":"booking","showId":"S9"}},
+    "legacy": {"v":1,"op":"create","ref":"order/o1","version":"1","commandId":"start","input":{"customerId":"C7"}},
+    "order": {"v":1,"op":"create","ref":"order/o2","version":"2","commandId":"start","input":{"customerId":"C7"}},
+    "completed": {"v":1,"op":"create","ref":"order/o3","version":"2","commandId":"start","input":{"customerId":"C7"}},
+    "cancel": {
+      "v": 1,
+      "op": "send",
+      "ref": "order/o3",
+      "epoch": "1",
+      "expectedRevision": "0",
+      "commandId": "cancel",
+      "event": {"type":"CANCEL"}
+    },
+    "pay": {
+      "v": 1,
+      "op": "send",
+      "ref": "order/o1",
+      "epoch": "1",
+      "expectedRevision": "1",
+      "commandId": "pay",
+      "event": {"type":"PAYMENT_RECEIVED"}
+    },
+    "ship": {
+      "v": 1,
+      "op": "send",
+      "ref": "order/o1",
+      "epoch": "1",
+      "expectedRevision": "2",
+      "commandId": "ship",
+      "event": {"type":"DISPATCHED"}
+    },
+    "all": {"v":1,"op":"find","filter":{"machine":"Order"}},
+    "tag": {"v":1,"op":"find","filter":{"machine":"Order","tag":"open"}},
+    "state": {"v":1,"op":"find","filter":{"machine":"Order","version":"2","state":"open"}},
+    "customer": {"v":1,"op":"find","filter":{"machine":"Order","version":"2","state":"open","customerId":"C7"}},
+    "first": {"v":1,"op":"find","filter":{"machine":"Order"},"limit":1},
+    "page": {"v":1,"op":"find","filter":{"machine":"Order"},"limit":1,"page":"p_more"},
+    "proof": {"v":1,"op":"create","ref":"proof/p1","version":"1","commandId":"start","input":{"issue":"December"}},
+    "deny": {
+      "v": 1,
+      "op": "send",
+      "ref": "proof/p1",
+      "epoch": "1",
+      "expectedRevision": "1",
+      "commandId": "no",
+      "event": {"type":"REVIEW","approved":false}
+    },
+    "approve": {
+      "v": 1,
+      "op": "send",
+      "ref": "proof/p1",
+      "epoch": "1",
+      "expectedRevision": "1",
+      "commandId": "yes",
+      "event": {"type":"REVIEW","approved":true}
+    }
+  },
+  "Response": {
+    "created": {"v":1,"op":"receipt","commandId":"start","outcome":"committed","revision":"0","epoch":"1"},
+    "reserved": {
+      "v": 1,
+      "op": "page",
+      "items": [
+        {
+          "ref": "booking/b42",
+          "epoch": "1",
+          "machine": "booking",
+          "version": "1",
+          "revision": "2",
+          "status": "active",
+          "value": ["reserved"],
+          "paths": ["reserved"],
+          "tags": [],
+          "view": {"showId":"S9","seatId":"A1"}
+        }
+      ],
+      "next": null
+    },
+    "notifying": {
+      "v": 1,
+      "op": "actor",
+      "item": {
+        "ref": "booking/b42",
+        "epoch": "1",
+        "machine": "booking",
+        "version": "1",
+        "revision": "3",
+        "status": "active",
+        "value": ["notifying"],
+        "paths": ["notifying"],
+        "tags": ["busy"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
+    "committed": {"v":1,"op":"receipt","commandId":"phone-c17","outcome":"committed","revision":"3","epoch":"1"},
+    "conflict": {"v":1,"op":"error","code":"conflict","epoch":"1","revision":"3"},
+    "idReused": {"v":1,"op":"error","code":"idReused"},
+    "unknown": {"v":1,"op":"error","code":"unknownCommit"},
+    "rejected": {"v":1,"op":"receipt","commandId":"no","outcome":"rejected","revision":"1","epoch":"1","reason":"denied"},
+    "first": {
+      "v": 1,
+      "op": "page",
+      "items": [
+        {
+          "ref": "order/o1",
+          "epoch": "1",
+          "machine": "Order",
+          "version": "1",
+          "revision": "0",
+          "status": "active",
+          "value": ["pending"],
+          "paths": ["pending"],
+          "tags": ["open"],
+          "view": {"customerId":"C7"}
+        }
+      ],
+      "next": "p_more"
+    },
+    "shipped": {
+      "v": 1,
+      "op": "actor",
+      "item": {
+        "ref": "order/o1",
+        "epoch": "1",
+        "machine": "Order",
+        "version": "2",
+        "revision": "3",
+        "status": "done",
+        "value": ["shipped"],
+        "paths": ["shipped"],
+        "tags": [],
+        "view": {"customerId":"C7"}
+      }
+    },
+    "proof": {
+      "v": 1,
+      "op": "actor",
+      "item": {
+        "ref": "proof/p1",
+        "epoch": "1",
+        "machine": "Proof",
+        "version": "1",
+        "revision": "0",
+        "status": "active",
+        "value": ["preparing.layout.rendering","preparing.editorial.waiting"],
+        "paths": [
+          "preparing",
+          "preparing.layout",
+          "preparing.editorial",
+          "preparing.layout.rendering",
+          "preparing.editorial.waiting"
+        ],
+        "tags": [],
+        "view": {"issue":"December"}
+      }
+    }
+  },
+  "ClientFrame": {
+    "subscribe": {"v":1,"op":"subscribe","sub":"b","ref":"booking/b42"},
+    "resume": {"v":1,"op":"subscribe","sub":"b","ref":"booking/b42","after":"f_example2"},
+    "watch": {"v":1,"op":"watch","sub":"q","filter":{"machine":"booking","showId":"S9"}},
+    "tag": {"v":1,"op":"watch","sub":"open-orders","filter":{"machine":"Order","tag":"open"},"limit":50},
+    "state": {
+      "v": 1,
+      "op": "watch",
+      "sub": "v2",
+      "filter": {"machine":"Order","version":"2","state":"open"}
+    },
+    "limited": {"v":1,"op":"watch","sub":"one","filter":{"machine":"Order"},"limit":1,"after":"f_before"},
+    "cancel": {"v":1,"op":"cancel","sub":"b"}
+  },
+  "ServerFrame": {
+    "reserved": {
+      "v": 1,
+      "op": "ready",
+      "sub": "b",
+      "items": [
+        {
+          "ref": "booking/b42",
+          "epoch": "1",
+          "machine": "booking",
+          "version": "1",
+          "revision": "2",
+          "status": "active",
+          "value": ["reserved"],
+          "paths": ["reserved"],
+          "tags": [],
+          "view": {"showId":"S9","seatId":"A1"}
+        }
+      ],
+      "cursor": "f_example2"
+    },
+    "resumed": {"v":1,"op":"resumed","sub":"b","cursor":"f_example2"},
+    "notifying": {
+      "v": 1,
+      "op": "snapshot",
+      "sub": "b",
+      "prev": "f_example2",
+      "cursor": "f_example3",
+      "item": {
+        "ref": "booking/b42",
+        "epoch": "1",
+        "machine": "booking",
+        "version": "1",
+        "revision": "3",
+        "status": "active",
+        "value": ["notifying"],
+        "paths": ["notifying"],
+        "tags": ["busy"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
+    "confirmed": {
+      "v": 1,
+      "op": "snapshot",
+      "sub": "b",
+      "prev": "f_example3",
+      "cursor": "f_example4",
+      "item": {
+        "ref": "booking/b42",
+        "epoch": "1",
+        "machine": "booking",
+        "version": "1",
+        "revision": "4",
+        "status": "active",
+        "value": ["confirmed"],
+        "paths": ["confirmed"],
+        "tags": ["awaiting-entry"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
+    "tag": {
+      "v": 1,
+      "op": "ready",
+      "sub": "open-orders",
+      "items": [
+        {
+          "ref": "order/o1",
+          "epoch": "1",
+          "machine": "Order",
+          "version": "1",
+          "revision": "0",
+          "status": "active",
+          "value": ["pending"],
+          "paths": ["pending"],
+          "tags": ["open"],
+          "view": {"customerId":"C7"}
+        },
+        {
+          "ref": "order/o2",
+          "epoch": "1",
+          "machine": "Order",
+          "version": "2",
+          "revision": "0",
+          "status": "active",
+          "value": ["open.awaitingPayment"],
+          "paths": ["open","open.awaitingPayment"],
+          "tags": ["open"],
+          "view": {"customerId":"C7"}
+        }
+      ],
+      "cursor": "f_tag0"
+    },
+    "state": {
+      "v": 1,
+      "op": "ready",
+      "sub": "v2",
+      "items": [
+        {
+          "ref": "order/o2",
+          "epoch": "1",
+          "machine": "Order",
+          "version": "2",
+          "revision": "0",
+          "status": "active",
+          "value": ["open.awaitingPayment"],
+          "paths": ["open","open.awaitingPayment"],
+          "tags": ["open"],
+          "view": {"customerId":"C7"}
+        }
+      ],
+      "cursor": "f_state0"
+    },
+    "update": {
+      "v": 1,
+      "op": "update",
+      "sub": "open-orders",
+      "prev": "f_tag0",
+      "cursor": "f_tag1",
+      "item": {
+        "ref": "order/o1",
+        "epoch": "1",
+        "machine": "Order",
+        "version": "2",
+        "revision": "1",
+        "status": "active",
+        "value": ["open.awaitingPayment"],
+        "paths": ["open","open.awaitingPayment"],
+        "tags": ["open"],
+        "view": {"customerId":"C7"}
+      }
+    },
+    "enter": {
+      "v": 1,
+      "op": "enter",
+      "sub": "v2",
+      "prev": "f_state0",
+      "cursor": "f_state1",
+      "item": {
+        "ref": "order/o1",
+        "epoch": "1",
+        "machine": "Order",
+        "version": "2",
+        "revision": "1",
+        "status": "active",
+        "value": ["open.awaitingPayment"],
+        "paths": ["open","open.awaitingPayment"],
+        "tags": ["open"],
+        "view": {"customerId":"C7"}
+      }
+    },
+    "paid": {
+      "v": 1,
+      "op": "update",
+      "sub": "open-orders",
+      "prev": "f_tag1",
+      "cursor": "f_tag2",
+      "item": {
+        "ref": "order/o1",
+        "epoch": "1",
+        "machine": "Order",
+        "version": "2",
+        "revision": "2",
+        "status": "active",
+        "value": ["open.readyToShip"],
+        "paths": ["open","open.readyToShip"],
+        "tags": ["open"],
+        "view": {"customerId":"C7"}
+      }
+    },
+    "paidV2": {
+      "v": 1,
+      "op": "update",
+      "sub": "v2",
+      "prev": "f_state1",
+      "cursor": "f_state2",
+      "item": {
+        "ref": "order/o1",
+        "epoch": "1",
+        "machine": "Order",
+        "version": "2",
+        "revision": "2",
+        "status": "active",
+        "value": ["open.readyToShip"],
+        "paths": ["open","open.readyToShip"],
+        "tags": ["open"],
+        "view": {"customerId":"C7"}
+      }
+    },
+    "leave": {"v":1,"op":"leave","sub":"open-orders","prev":"f_tag2","cursor":"f_tag3","ref":"order/o1"},
+    "leaveV2": {"v":1,"op":"leave","sub":"v2","prev":"f_state2","cursor":"f_state3","ref":"order/o1"},
+    "window": {
+      "v": 1,
+      "op": "window",
+      "sub": "one",
+      "prev": "f_before",
+      "cursor": "f_after",
+      "items": [
+        {
+          "ref": "order/o1",
+          "epoch": "1",
+          "machine": "Order",
+          "version": "1",
+          "revision": "0",
+          "status": "active",
+          "value": ["pending"],
+          "paths": ["pending"],
+          "tags": ["open"],
+          "view": {"customerId":"C7"}
+        }
+      ]
+    },
+    "cancelled": {"v":1,"op":"cancelled","sub":"b"},
+    "reset": {"v":1,"op":"reset","sub":"q"},
+    "error": {"v":1,"op":"error","sub":"x","code":"notFound"}
+  }
+}
