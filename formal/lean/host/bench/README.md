@@ -2,7 +2,8 @@
 
 Private Linux test code for the [native host](../README.md). No server or
 protocol changes. The [incumbent](../../bench/README.md) is run **unchanged**,
-not replaced with old numbers. From the repository root:
+not replaced with old numbers. See the [matched results](RESULTS.md) for the
+measured revision, rates and retention comparisons. From the repository root:
 
 ```sh
 LEAN_NUM_THREADS=2 nix develop --no-update-lock-file
