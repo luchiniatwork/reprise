@@ -1,8 +1,8 @@
 # Same-flow native benchmark
 
-On the measured host the **in-process Lean kernel** used 19–48% of the
-TypeScript kernel's median time. **Using the current bridge** took 4.26–10.21×
-the time of local TypeScript, even with a warm child. Do not extrapolate
+In the [original reference run](#reference-run) the **in-process Lean kernel**
+used 19–48% of the TypeScript kernel's median time. **Using the current bridge**
+took 4.26–10.21× the time of local TypeScript, even with a warm child. Do not extrapolate
 the typed kernel result to a JS server. Checked replay was much closer than
 kernel execution, and validating a checkpoint could cost more than replaying
 a short history from genesis. Compilation paid for external hashing.
@@ -89,6 +89,27 @@ paired examples, not an equivalence proof.
   `unitUs` one history, replay, compilation, digest set or startup, and
   `averageCallUs` further divides by positions (or hashes for hash).
   E.g. Booking kernel p50 was 635.4 µs/batch, 63.5 µs/history, 12.7 µs/decision.
+
+## Integrated baseline
+
+Rerun at `7de76f5` on the same Linux x64 host and pinned versions as the
+[reference run](#reference-run). All four histories matched before timing.
+Median µs per complete history, excluding compilation and startup, from
+31 batches of 10 after warm-up. The last column counts request bytes including
+line feeds, not replies.
+
+| History | Lean in process | TS on Bun | TS on Node | Bun → Lean | Node → Lean | Request bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Booking | 71.9 | 256.5 | 211.8 | 1,978.1 | 1,453.2 | 29,314 |
+| Order | 27.7 | 140.9 | 173.1 | 680.4 | 631.0 | 7,956 |
+| Proof | 84.8 | 245.4 | 504.8 | 1,734.7 | 1,537.8 | 24,981 |
+| Booking retry | 174.9 | 605.4 | 617.9 | 3,503.2 | 5,063.1 | 83,121 |
+
+The bridge already reused one process per flow. It still sent the definition
+on every call and a private checkpoint on every step. These numbers motivate
+testing state retention, but do not isolate its potential savings. Rerun the
+current bridge alongside any alternative rather than treating these shared-host
+measurements as a performance threshold.
 
 ## Reference run
 
