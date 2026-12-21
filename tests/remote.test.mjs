@@ -4,6 +4,7 @@ import { Database } from 'bun:sqlite';
 import positive from '../specs/protocol/v1/positive.json';
 import negative from '../specs/protocol/v1/negative.json';
 import { client } from '../src/remote/client.ts';
+import { feed } from '../src/remote/feed.ts';
 import { endpoint, browserReader } from '../src/remote/http.ts';
 import { sqliteResume } from '../src/remote/sqlite.ts';
 import { decode, requireWire } from '../src/remote/wire.ts';
@@ -253,6 +254,56 @@ test('socket loss, durable resume, prev gap and terminal reset replace from scra
   assert.deepEqual(views.at(-1), { status: 'revoked', stale: true, items: [] });
   assert.equal(db.query('SELECT count(*) n FROM reprise_views').get().n, 0);
   db.close();
+});
+
+test('shared retry backs off through failed probes and incomplete replay until every target syncs', async () => {
+  const { setTimeout, clearTimeout } = globalThis;
+  let timer, healthy = false;
+  const views = [];
+  globalThis.WebSocket = Socket;
+  globalThis.setTimeout = (run, ms) => timer = { run, ms };
+  globalThis.clearTimeout = () => { timer = undefined; };
+  const f = feed(options.origin, () => 'Bearer test', undefined, assert.fail, async target => {
+    assert.equal(target.ref, req.get.ref);
+    if (!healthy) throw new Error('unavailable');
+    return frame.reserved.items;
+  });
+  try {
+    f.watch(req.tag.filter, () => {});
+    f.subscribe(req.get.ref, v => views.push(v));
+    const ws = sockets[0];
+    ws.open(); ws.push(0, frame.tag); ws.push(1, frame.reserved);
+    ws.close(1013);
+    const reconnect = (delay, sync = true) => {
+      assert.equal(timer.ms, delay);
+      timer.run();
+      const next = sockets.at(-1);
+      next.open();
+      const cursor = next.sent[0].after;
+      next.push(0, { ...frame.resumed, cursor });
+      if (sync) next.push(0, { ...frame.synced, prev: cursor, cursor: 'f_ack' + sockets.length });
+      next.push(1, frame.resumed);
+      return next;
+    };
+    for (const ms of [250, 500, 1000, 2000, 4000, 8000, 15000, 15000]) {
+      reconnect(ms);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(views.at(-1).status, 'offline');
+    }
+    healthy = true;
+    const partial = reconnect(15000, false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(views.at(-1).status, 'synced');
+    partial.close(1013); // direct root healthy; watch still replaying
+    const restored = reconnect(15000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(views.at(-1).status, 'synced');
+    restored.close(1013);
+    assert.equal(timer.ms, 250);
+  } finally {
+    f.stop('offline');
+    Object.assign(globalThis, { setTimeout, clearTimeout });
+  }
 });
 
 test('failed atomic apply never publishes or advances resume; identity changes purge cache', () => {

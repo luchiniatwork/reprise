@@ -72,6 +72,11 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
       deliver(sub, reason);
     }
   }
+  function checkHealth() {
+    // A responsive peer must not mask another target stuck in replay or
+    // failing its HTTP probe on every connection.
+    if (socket && [...subs.values()].every(s => s.attached && s.barrier === undefined)) delay = 250;
+  }
   function retry() {
     detach();
     if (!subs.size) return;
@@ -106,6 +111,7 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
       if (ws !== socket || !sub.attached) return;
       if (canonical(sub.applied!.items) === cut) {
         sub.barrier = undefined;
+        checkHealth();
         deliver(sub, 'synced');
       } else if (sub.applied === before) sub.barrier = cut;
       else {
@@ -131,6 +137,7 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
       if (!save(sub)) return;
       subs.delete(frame.sub);
       if (!subs.size) detach();
+      else checkHealth();
       sub.attached = false;
       return deliver(sub, frame.code);
     }
@@ -152,7 +159,6 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
       checkItems(sub.target, next.items);
     } catch { return reset(sub); }
     if (next !== sub.applied && !save(sub, next)) return;
-    delay = 250;
     sub.attached = true;
     if (frame.op === 'resumed') {
       sub.barrier = '';
@@ -160,6 +166,7 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
     } else if (frame.op === 'ready' || frame.op === 'synced' || (sub.barrier && canonical(next.items) === sub.barrier)) {
       sub.barrier = undefined;
     }
+    checkHealth();
     deliver(sub, frame.op === 'ready' || frame.op === 'resumed' || frame.op === 'synced' ? frame.op : 'change');
   }
   function open(name: string, sub: Sub) {
@@ -229,6 +236,7 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
       else if (socket?.readyState === 1) {
         if (sub.attached) cancelRemote(name);
         else cancelling.set(name, 'opening');
+        checkHealth();
       }
       sub.attached = false;
       sub.applied = undefined;
