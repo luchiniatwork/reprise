@@ -88,10 +88,30 @@ private def install (db : Connection) : IO Unit := do
       (← db.query "SELECT singleton,version FROM store_version") == #[#[.integer 1,.integer 1]] do
     throw (IO.userError "Unsupported Reprise database schema")
 
+/-- One check under exclusive host ownership before opening admission. Each
+    accepted journal entry (including migration) contributes exactly one row
+    numbered from 1. max alone misses tail loss; count alone misses gaps. -/
+private def damagedFeeds (db : Connection) : IO (Array Scope) := do
+  let rows ← db.query "WITH committed AS (
+      SELECT tenant,environment,count(*) AS expected FROM journal
+      WHERE outcome='accepted' GROUP BY tenant,environment
+    ), actual AS (
+      SELECT tenant,environment,count(*) AS present,max(seq) AS high FROM feed
+      GROUP BY tenant,environment
+    )
+    SELECT tenant,environment FROM committed FULL JOIN actual USING(tenant,environment)
+    WHERE expected IS NOT present OR present IS NOT high"
+  rows.mapM fun row => do
+    let #[.text tenant,.text environment] := row | invalid
+    return ⟨tenant,environment⟩
+
 structure Database where
   private writer : Worker
   private readers : Array Worker
   private next : Std.Mutex Nat
+  private damaged : Array Scope
+
+def Database.intact (d : Database) (s : Scope) : Bool := !d.damaged.contains s
 
 private def stopAll (workers : Array Worker) : IO Unit := do
   let mut failed := false
@@ -104,11 +124,13 @@ def Database.start (path : String) (readerCount := 2) (capacity := 64) : IO Data
   let writer ← Worker.start path false capacity
   let readers ← IO.mkRef #[]
   try
-    MonadExcept.ofExcept (← IO.wait (← writer.submit install))
+    let damaged ← MonadExcept.ofExcept (← IO.wait (← writer.submit fun db => do
+      install db
+      damagedFeeds db))
     for _ in [:readerCount] do
       let w ← Worker.start path true capacity
       readers.modify (·.push w)
-    return ⟨writer, ← readers.get, ← Std.Mutex.new 0⟩
+    return ⟨writer, ← readers.get, ← Std.Mutex.new 0, damaged⟩
   catch e =>
     stopAll ((← readers.get).push writer)
     throw e

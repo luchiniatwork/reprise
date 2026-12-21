@@ -33,6 +33,7 @@ def Context.record (c : Context) (i : Identity) (j : Json) (outcome : String) : 
     or hidden pruning of feed history. The count and insert share a writer. -/
 def Context.save (c : Context) (i : Identity) (j : Json) (cursor : Store.Cursor) : IO (Option String) := do
   let a := audience i j
+  unless c.service.db.intact a.scope do return none
   let token := (if a.operation == "find" then "p_" else "f_") ++ (← nonce)
   let .ok result ← c.service.db.write fun db => do
     let #[#[n]] ← db.query "SELECT count(*) FROM cursors" | Store.invalid
@@ -70,13 +71,6 @@ def current? (db : Connection) (i : Identity) (ref : String) : IO (Option Store.
   let some row ← Store.item? db ⟨i.principal.scope,ref⟩ | return none
   return if i.visible row then some row else none
 
-/-- In schema 1 scoped feed sequences start at 1 and have no retention gaps.
-    A missing historical row invalidates reconstruction even before the cut. -/
-def intact (db : Connection) (s : Store.Scope) (high : Nat) : IO Bool := do
-  let #[#[n]] ← db.query "SELECT count(*) FROM feed WHERE tenant=? AND environment=?"
-    s.params | Store.invalid
-  return (← Store.nat n) == high
-
 private def find (c : Context) (i : Identity) (j : Json) : IO Store.Reply := do
   let some f := filter? (Runtime.field j "filter") | Store.invalid
   unless i.discover f do return forbidden
@@ -87,7 +81,7 @@ private def find (c : Context) (i : Identity) (j : Json) : IO Store.Reply := do
     if token.isEmpty then
       return some (high,← window db i f (a.windowSize+1))
     let some page ← Store.cursor? db token a | return none
-    if page.cut > high || !(← intact db a.scope high) then return none
+    if page.cut > high || !c.service.db.intact a.scope then return none
     return some (page.cut,← window db i f (a.windowSize+1) (some page.cut) page.afterRef)
   let some (cut,rows) := result | return failure 400 "invalidPage"
   let items := rows.take a.windowSize

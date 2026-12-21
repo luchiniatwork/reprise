@@ -32,7 +32,7 @@ private def initial (db : Connection) (i : Identity) (j : Json) : IO (Except Str
   -- Resolve the audience, check continuity and rebuild on the same read cut.
   if !token.isEmpty then
     let some cursor ← Store.cursor? db token a | return .error "reset"
-    if cursor.cut > high || !(← intact db a.scope high) then return .error "reset"
+    if cursor.cut > high then return .error "reset"
     cut := cursor.cut
   if let some filter := f then
     let rows ← window db i filter a.windowSize (if cut == high then none else some cut)
@@ -42,6 +42,7 @@ private def initial (db : Connection) (i : Identity) (j : Json) : IO (Except Str
   return .ok ⟨j,cut,token,if token.isEmpty then #[x] else #[]⟩
 
 def Context.attach (c : Context) (i : Identity) (j : Json) : IO Step := do
+  unless c.service.db.intact i.principal.scope do return terminal j "reset"
   match ← c.service.db.read (initial · i j) with
   | .error code => return terminal j code
   | .ok sub =>

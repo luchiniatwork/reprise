@@ -272,6 +272,10 @@ private def prepareTrusted (s : Service) (r : Store.Root) (op : Trusted) (cut : 
 
 private def prepare (s : Service) (r : Store.Root) (a : Action) (cut : Cut) : IO Preparation := do
   if let some reply := cut.saved then return .inl (.inl reply)
+  -- Never allocate a new sequence from a truncated prefix, even on create
+  -- or migration. Reads and authorized saved results need no new sequence.
+  unless s.db.intact r.toScope do
+    return .inl (if a.client.isSome then .inl unavailable else .inr .unavailable)
   if cut.blocked then
     match a with
     | .trusted (.advance tick) =>

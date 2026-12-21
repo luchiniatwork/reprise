@@ -406,7 +406,34 @@ def main():
         assert h.post(page, 400)["code"] == "invalidPage"
         send(ws, direct | {"after": cursors["root"]})
         receive(ws, "reset")
-    print("PASS redacted audit and missing suffix reset")
+    # A valid contiguous prefix ends exactly at the cached r0 cut. The
+    # migration, pay and shipment are still in the independent journal.
+    tail = OUT / "tail.db"
+    shutil.copyfile(DB, tail)
+    scope = "tenant='acme' and environment='test'"
+    with contextlib.closing(sqlite3.connect(tail)) as db:
+        cut, = db.execute("select cut from cursors where token=?", (cursors["root"],)).fetchone()
+        assert db.execute(f"delete from feed where {scope} and seq>?", (cut,)).rowcount >= 3
+        db.commit()
+    with running(tail) as h, h.feed() as ws:
+        assert h.post(REQ["get"] | {"ref": direct["ref"]}) == POS["Response"]["shipped"]
+        assert h.post(REQ["pay"])["revision"] == "2"  # saved reply
+        for j in [direct, CTRL["tag"]]:
+            send(ws, j | {"after": cursors[j["sub"]]})
+            receive(ws, "reset")
+            send(ws, j)
+            receive(ws, "reset")
+        assert h.post(page, 400)["code"] == "invalidPage"
+        assert h.post(REQ["first"], 503)["code"] == "unavailable"
+        fresh = REQ["order"] | {"ref": "order/new"}
+        assert h.post(fresh, 503)["code"] == "unavailable"
+        assert h.post(fresh, who="env")["revision"] == "0"
+        with h.feed("env") as other:
+            send(other, CTRL["tag"])
+            receive(other, "ready")
+    with contextlib.closing(sqlite3.connect(tail)) as db:
+        assert db.execute(f"select max(seq) from feed where {scope}").fetchone() == (cut,)
+    print("PASS redacted audit, gap and tail reset, no sequence reuse, scope isolation")
     users["main"]["token"] = secrets.token_hex(32)
     config()
     with running() as h:

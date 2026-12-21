@@ -150,7 +150,13 @@ No identity is assigned to malformed transport or failed authentication.
   historical pages and windows use scanAt with filtering and authorization
   before limiting. At most 128 batches of 64 candidates per scan; exhaustion
   fails closed rather than truncating a result. SQL work can exceed the row
-  budget; historical reconstruction and continuity counts can be expensive.
+  budget; historical reconstruction can be expensive. On startup the Store
+  compares scoped accepted journal counts (including migration) with feed
+  counts and maxima. Under single-owner, append-only operation the check
+  need not run again on polls or commits. A damaged scope gets reset on
+  attach and invalidPage on continuation. No new handles or fresh turns
+  until restored; current reads without continuation and saved replies still
+  work. This detects missing rows, not arbitrary tampering or live edits.
   This is a small single-process host, not a latency or scalability claim.
 - [Feeds](Feeds.lean) persists a random scope/principal/policy/view/operation/
   target/effective-limit bound handle before disclosure. No pruning. Hard
