@@ -62,8 +62,8 @@ theorem replayFrom_resume (h : j.replayN 0 {} (cp.position + 1) = .ok ⟨xs, som
   simpa [prepend] using replayN_prepend (j := j) (p := cp.position + 1)
     (n := n - (cp.position + 1)) (r := { checkpoint := some cp }) xs
 
-theorem compareEvidence_iff {cause a b : Json} {path : String} :
-    compareEvidence p cause path a b = .ok () ↔
+theorem compareEvidence_iff {cause a b : Json} {path : String} {prior : Option Snapshot} :
+    compareEvidence p cause path a b prior = .ok () ↔
       ∃ bytes, canonical a = .ok bytes ∧ canonical b = .ok bytes := by
   simp only [compareEvidence, bind, Except.bind]
   cases canonical a <;> cases canonical b <;>
@@ -149,7 +149,8 @@ theorem checkpoint_roundtrip {bytes}
     (safe : cp.revision ≤ maxSafe) (present : j.entries[cp.position]? = some a)
     (serial : canonical (toJson cp) = .ok bytes) :
     j.checkBoundary (toJson cp) = .ok cp := by
-  have equal : compareEvidence cp.position a.cause "/checkpoint" (toJson cp) (toJson cp) = .ok () :=
+  have equal : compareEvidence cp.position a.cause "/checkpoint" (toJson cp) (toJson cp)
+      (j.priorSnapshot cp.position) = .ok () :=
     compareEvidence_iff.mpr ⟨bytes, serial, serial⟩
   have obj : (toJson cp).getObj?.isOk = true := by rfl
   simp only [checkBoundary, obj, checkpoint_revision, Journal.«at», safeNat_encode safe,
@@ -182,7 +183,8 @@ theorem RecordedAt.position (h : RecordedAt j p prev a) : a.position = p :=
 theorem RecordedAt.verify (h : RecordedAt j p prev a) :
     j.verify (prev.map (·.decision)) p (toJson a) = .ok a := by
   obtain ⟨bytes, hb⟩ := h.serial
-  have same : compareEvidence p a.cause "" (toJson a) (toJson a) = .ok () :=
+  have same : compareEvidence p a.cause "" (toJson a) (toJson a)
+      ((prev.map (·.decision)).bind (·.snapshot)) = .ok () :=
     compareEvidence_iff.mpr ⟨bytes, hb, hb⟩
   simp [Journal.verify, entry_cause, entry_position, h.position, safeNat_encode h.safe,
     Except.toOption, h.object, bind, Except.bind, pure, Except.pure, h.issuer, h.produced, same]

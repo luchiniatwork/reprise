@@ -104,7 +104,7 @@ def verify (j : Journal) (previous : Option Decision) (position : Nat) (expected
   unless (J.counter expected "position").toOption == some position && cause.getObj?.isOk do
     throw (.invalid s!"Missing or unavailable journal position {position}")
   let entry ← decide j.definition previous (← j.issuer position) position cause
-  compareEvidence position cause "" expected (toJson entry)
+  compareEvidence position cause "" expected (toJson entry) (previous.bind (·.snapshot))
   return entry
 
 def extend (j : Journal) (soFar : Replay) (entry : Entry) : Result Replay := do
@@ -133,11 +133,17 @@ def replayFrom (j : Journal) (current : Option Checkpoint) (stop : Nat) : Result
   if stop < first then throw (.invalid "Reversed replay interval")
   j.replayN first { checkpoint := current } (stop - first)
 
+/-- Only for ordering diagnostics when several history fields are absent. -/
+def priorSnapshot (j : Journal) (position : Nat) : Option Snapshot := do
+  guard (position > 0)
+  (← j.entries[position - 1]?).decision.snapshot
+
 def checkBoundary (j : Journal) (value : Json) : Result Checkpoint := do
   unless value.getObj?.isOk do throw (.invalid "Invalid checkpoint")
   let localPoint ← j.at (field value "revision")
   let some entry := j.entries[localPoint.position]? | throw (.invalid "Unavailable revision")
   compareEvidence localPoint.position entry.cause "/checkpoint" value (toJson localPoint)
+    (j.priorSnapshot localPoint.position)
   return localPoint
 
 def replay (j : Journal) (interval : Json := Json.mkObj []) : Result Replay := do

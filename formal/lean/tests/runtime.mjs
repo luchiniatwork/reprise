@@ -63,7 +63,7 @@ async function oracle(ops) {
           let msg = 'unexpected write';
           try { a.send({ type: 'CONFIRM' }); } catch (e) { msg = e.message; }
           a.replay();
-          a.fork(p.revision, 'observed/' + p.revision);
+          a.fork(p.revision, `observed/${p.revision}`);
           log.push(['first', p, size, msg, true]);
           off();
           a.subscribe(late);
@@ -248,7 +248,22 @@ function corrupt(source, changes) {
     return command('import', a);
   });
 }
+// New history keys follow deepest-first exit order. A later turn canonicalizes
+// the existing keys, even when the same composite nodes exit again.
+const reentry = await createActor({ timeline: 'nested-history', input: {}, machine: {
+  format: 'statechart/1', id: 'Nested', version: '1', initial: 'a', events: { GO: {} },
+  states: { a: { initial: 'b', states: { b: { initial: 'c', states: { c: {} } } }, on: { GO: { target: 'a' } } } },
+} });
+reentry.send({ type: 'GO' });
+reentry.send({ type: 'GO' });
+const nestedSaved = await reentry.export();
+add('missing nested history', [command('import', nestedSaved), ...[1, 2].map(revision => {
+  const from = reentry.at(revision);
+  from.decision.snapshot.actors[0].history = {};
+  return replay({ from });
+})]);
 add('corrupt archives', [
+  ...corrupt(nestedSaved, [1, 2].map(p => a => { a.entries[p].decision.snapshot.actors[0].history = {}; })),
   ...corrupt(treeSaved, [...edits.map(edit => a => edit(a.entries[0].decision.snapshot)),
     a => a.definition.children.job.graph.nodes = [], a => a.machine.children.job.version = '10',
     a => a.definition.children.job.fingerprint = a.definition.fingerprint,
@@ -278,7 +293,7 @@ add('corrupt archives', [
 ]);
 
 function fingerprint(value) {
-  return 'sha256:' + createHash('sha256').update(canonical(value)).digest('hex');
+  return `sha256:${createHash('sha256').update(canonical(value)).digest('hex')}`;
 }
 async function checkArchive(data) {
   const { seal, entries, causes, ...header } = data;
@@ -297,7 +312,7 @@ function normalized(result) {
 }
 
 const run = spawnSync('lake', ['env', 'lean', '--run', 'tests/Runtime.lean'], {
-  input: JSON.stringify(programs.map(p => p.ops)), cwd: import.meta.dir + '/..',
+  input: JSON.stringify(programs.map(p => p.ops)), cwd: `${import.meta.dir}/..`,
   stdio: ['pipe', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
 });
 if (run.error) throw run.error;
@@ -311,7 +326,7 @@ for (const [idx, { label, ops }] of programs.entries()) {
   const expected = await oracle(ops);
   assert.equal(actual.length, ops.length, label);
   for (const [i, cmd] of ops.entries()) {
-    const context = label + ' #' + i + ': ' + cmd.op;
+    const context = `${label} #${i}: ${cmd.op}`;
     assert.deepStrictEqual(normalized(actual[i]), normalized(expected[i]), context);
     operations++;
     if (actual[i].divergence) divergences++;
