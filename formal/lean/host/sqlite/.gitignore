@@ -1,0 +1,2 @@
+# Optional local clangd configuration contains platform-specific store paths.
+/compile_flags.txt

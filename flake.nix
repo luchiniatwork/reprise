@@ -56,13 +56,39 @@
           "Pin nixpkgs to a revision matching package.json's Bun version";
         [ pkgs.bun pkgs.nodejs_24 lean ];
 
+      # Build the host FFI with the system compiler, not Lean's minimal sysroot.
+      sqliteEnv = system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          inherit (pkgs) sqlite stdenv;
+        in
+        assert lib.assertMsg (sqlite.version == "3.54.0")
+          "Review SQLite WAL fixes and update the host runtime pin before changing nixpkgs";
+        {
+          buildInputs = [ sqlite ];
+          REPRISE_CC = "${stdenv.cc}/bin/cc";
+          REPRISE_SQLITE_INCLUDE = "${lib.getDev sqlite}/include";
+          REPRISE_SQLITE_LIB = "${lib.getLib sqlite}/lib";
+        } // lib.optionalAttrs stdenv.hostPlatform.isLinux {
+          REPRISE_LOADER = stdenv.cc.bintools.dynamicLinker;
+        };
+
       eachSystem = lib.genAttrs (builtins.attrNames releases);
     in {
       devShells = eachSystem (system: {
-        default = nixpkgs.legacyPackages.${system}.mkShellNoCC { packages = toolsFor system; };
+        default = nixpkgs.legacyPackages.${system}.mkShell (sqliteEnv system // {
+          packages = toolsFor system;
+        });
       });
 
       checks = eachSystem (system: {
+        sqlite = nixpkgs.legacyPackages.${system}.runCommandCC "reprise-sqlite-check" (sqliteEnv system // {
+          nativeBuildInputs = toolsFor system;
+        }) ''
+          bash ${./formal/lean/host/sqlite}/check.sh
+          touch "$out"
+        '';
+
         native = nixpkgs.legacyPackages.${system}.runCommand "reprise-native-check" {
           nativeBuildInputs = toolsFor system;
         } ''
