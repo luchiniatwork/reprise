@@ -1,9 +1,13 @@
 import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import Reprise.Proofs.Kernel
+import Reprise.Proofs.Journal
+import Reprise.Proofs.Fork
+import Reprise.Proofs.Advance
+import Reprise.Compiler.Policies
 
-/-! Audit every theorem (even private helpers) imported from the kernel
-proof modules, not just a manually chosen list of entry points. -/
+/-! Audit every theorem (even private helpers) imported from the proof
+modules and recovery policy scheduler, not just selected entry points. -/
 open Lean
 
 run_cmd do
@@ -11,7 +15,7 @@ run_cmd do
   let mut checked : Nat := 0
   let mut used : Array Name := #[]
   for mod in header.moduleNames, data in header.moduleData do
-    unless (`Reprise.Proofs).isPrefixOf mod do continue
+    unless (`Reprise.Proofs).isPrefixOf mod || mod == `Reprise.Compiler.Policies do continue
     for decl in data.constants do
       if let .axiomInfo _ := decl then throwError "axiom in {mod}: {decl.name}"
       unless decl.isTheorem do continue
