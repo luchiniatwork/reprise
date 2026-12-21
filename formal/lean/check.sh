@@ -15,7 +15,8 @@ sha256sum --version | grep -F 'GNU coreutils'
   lake build reprise --wfail
 
   # Register standalone tests here; some other files are stdin drivers.
-  lake env lean tests/KernelAxioms.lean
+  lake env lean -DwarningAsError=true tests/KernelAxioms.lean
+  lake env lean -DwarningAsError=true --run tests/HostProofs.lean
   lake env lean --run tests/Kernel.lean
   lake env lean --run tests/Evolution.lean
   for test in Policies Lifetimes Turn; do

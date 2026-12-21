@@ -4,6 +4,7 @@ import Reprise.Proofs.Kernel
 import Reprise.Proofs.Journal
 import Reprise.Proofs.Fork
 import Reprise.Proofs.Advance
+import Reprise.Proofs.Host
 import Reprise.Compiler.Policies
 
 /-! Audit every theorem (even private helpers) imported from the proof
@@ -13,6 +14,7 @@ open Lean
 run_cmd do
   let header := (← getEnv).header
   let mut checked : Nat := 0
+  let mut host : Nat := 0
   let mut used : Array Name := #[]
   for mod in header.moduleNames, data in header.moduleData do
     unless (`Reprise.Proofs).isPrefixOf mod || mod == `Reprise.Compiler.Policies do continue
@@ -20,9 +22,11 @@ run_cmd do
       if let .axiomInfo _ := decl then throwError "axiom in {mod}: {decl.name}"
       unless decl.isTheorem do continue
       checked := checked + 1
+      if (`Reprise.Proofs.Host).isPrefixOf mod then host := host + 1
       for ax in ← collectAxioms decl.name do
         unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
           throwError "unexpected dependency in {decl.name}: {ax}"
         unless used.contains ax do used := used.push ax
   if checked == 0 then throwError "no kernel theorems audited"
-  logInfo m!"Audited {checked} theorems. Axioms: {used}."
+  if host == 0 then throwError "no host theorems audited"
+  logInfo m!"Audited {checked} theorems ({host} host). Axioms: {used}."
