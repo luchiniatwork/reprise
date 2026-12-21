@@ -1,5 +1,6 @@
 // Local developer view. Only the model holds writers; the DOM gets detached data.
 import { canonical } from '../compiler/data.ts';
+import { Chart } from '../core/chart.ts';
 import { readInput, record } from '../core/ingress.ts';
 import { Divergence, type Definition, type Effect, type Entry, type LocalActor, type Outcome } from '../runtime.ts';
 import type { Actor, Definition as Tree } from '../extended-contract.ts';
@@ -70,10 +71,14 @@ export function createInspector(sources: LocalActor[]) {
     const entry = entries[cursor ?? last];
     const point = entry.revision === null ? null : actor.at(entry.revision);
     const snapshot = point?.decision.snapshot;
+    const projection = point?.decision.projection;
+    const leaves = projection ? (Array.isArray(projection.value) ? projection.value : [projection.value]) : [];
+    const eventTypes = projection?.status === 'active' ? new Chart(definition).eventTypes(leaves) : [];
+    const events = Object.fromEntries(eventTypes.map(type => [type, definition.public.events[type]]));
     return {
       timelines: Array.from(writers.values(), ({ timeline, sandbox }) => ({ timeline, sandbox })),
       timeline: actor.timeline, sandbox: actor.sandbox, head: actor.getSnapshot(), last,
-      entries, entry, definition, lineage, point,
+      entries, entry, definition, lineage, point, events,
       writable: !!point && actor.sandbox && entry.position === last,
       charts: charts(definition, entry, entries[entry.position - 1]),
       clock: snapshot && 'actors' in snapshot ? { time: snapshot.time, timers: snapshot.timers } : null,

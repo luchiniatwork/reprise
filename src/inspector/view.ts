@@ -46,7 +46,9 @@ function graph({ definition, incarnation, lifetime, leaves }: View['charts'][num
     const list = el('ul');
     for (const node of nodes.filter(item => item.parent === parent)) {
       const active = leaves.some(path => path === node.id || path.startsWith(`${node.id}.`));
-      const kind = node.final ? ' · final' : 'regions' in node ? ' · parallel' : '';
+      let kind = '';
+      if (node.final) kind = ' · final';
+      else if ('regions' in node) kind = ' · parallel';
       const label = el('summary', `${node.id}${kind}${active ? ' · active' : ''}`);
       if (active) label.className = 'here';
       const item = el('li', el('details', label, data(node)));
@@ -150,8 +152,19 @@ function controls(app: Inspector, state: View, change: Change) {
     panel.append(el('h3', `Virtual clock · tick ${state.clock.time}`), el('small', 'Advance before sending events at that tick.'),
       submit(form, 'Advance clock', () => change(() => app.advance(Number(to().tick)))));
   }
-  panel.append(el('h3', 'Business events'));
-  for (const [type, schema] of Object.entries(state.definition.public.events)) {
+  panel.append(el('h3', 'Events for this state'));
+  if (Object.keys(state.events).length) {
+    panel.append(el('small', 'Only events with matching transitions are shown. Conditions are checked against the fields you submit.'));
+  } else {
+    let message = 'No business events are available in this state.';
+    if (state.point?.decision.projection.status === 'done') {
+      message = 'This machine has finished. No events are available.';
+    } else if (state.point?.pending.length) {
+      message = 'Waiting for a worker result. Use the simulated response controls above.';
+    }
+    panel.append(el('p', message));
+  }
+  for (const [type, schema] of Object.entries(state.events)) {
     const form = el('form');
     const read = fields(form, type, schema);
     panel.append(submit(form, `Send ${type}`, () => change(() => app.send(type, read()))));
@@ -177,7 +190,10 @@ function details(state: View) {
 
 function outcome({ decision, revision }: Entry) {
   const result = decision.outcome === 'failed' ? `failed: ${decision.error}` : decision.outcome;
-  return `${result} · ${revision === null ? 'no checkpoint' : `r${revision}`}`;
+  const value = decision.projection?.value;
+  const name = Array.isArray(value) ? value.join(' + ') : value;
+  const state = name === undefined ? '' : ` · State: ${name}`;
+  return `${result} · ${revision === null ? 'no checkpoint' : `r${revision}`}${state}`;
 }
 
 export function mount(app: Inspector, main: HTMLElement, status: HTMLElement) {
@@ -207,7 +223,7 @@ export function mount(app: Inspector, main: HTMLElement, status: HTMLElement) {
     picker.addEventListener('change', () => change(() => app.select(picker.value), 'timeline'));
     const history = el('ol');
     history.className = 'history';
-    let selected;
+    let selected: HTMLButtonElement | undefined;
     for (const item of state.entries) {
       const label = `p${item.position} · ${attemptLabel(item)}\n${outcome(item)}`;
       const choice = button(label, () => change(() => app.seek(item.position)));

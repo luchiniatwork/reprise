@@ -74,11 +74,30 @@ test('native journal, graph and schema controls operate on actual heads and rest
     expect(headings[0].textContent).toBe('Sandbox controls · sandbox/1');
     expect(focused().all('h2')).toContain(headings[0]);
     expect(main.textContent).not.toContain('Advance clock');
+    const events = () => main.all('button').filter(b => b.textContent.startsWith('Send ')).map(b => b.textContent);
+    expect(events()).toEqual(['Send RESERVE']);
     submit('Send RESERVE', { 'RESERVE.seatId': 'A2' });
+    expect(events()).toEqual([]);
+    expect(main.textContent).toContain('Waiting for a worker result');
     click('Record unknown');
     expect(status.textContent).toContain('unknown · r1');
     submit('Simulate success', { 'Result.reservationId': 'fake-R', 'Receipt.reservationId': 'fake-R' });
     expect(app.view().head.value).toBe('reserved');
+    expect(status.textContent).toContain('State: reserved');
+    expect(main.all('button').find(b => b.attributes['aria-current'] === 'true').textContent).toContain('State: reserved');
+    expect(events()).toEqual(['Send CONFIRM']);
+    submit('Send CONFIRM', {});
+    expect(events()).toEqual([]);
+    submit('Simulate success', { 'Receipt.messageId': 'fake-M' });
+    expect(status.textContent).toContain('State: confirmed');
+    expect(events()).toEqual(['Send ADMIT']);
+    submit('Send ADMIT', {});
+    expect(app.view().head.value).toBe('admitting');
+    expect(events()).toEqual([]);
+    submit('Simulate success', { 'Receipt.admissionId': 'fake-A' });
+    expect(status.textContent).toContain('State: admitted');
+    expect(events()).toEqual([]);
+    expect(main.textContent).toContain('This machine has finished');
     const picker = main.all('select')[0];
     picker.value = 'proof/p1';
     picker.listeners.change();
@@ -103,6 +122,7 @@ test('native journal, graph and schema controls operate on actual heads and rest
     submit('Simulate success', { 'Receipt.proofId': 'fake-P' });
     expect(marked()).toContain('busy · onDone → finished · selected');
     expect(app.view().head.value).toEqual(['ready']);
+    expect(events()).toEqual([]);
   });
 });
 

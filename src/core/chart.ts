@@ -67,6 +67,25 @@ export class Chart {
     return this.order(new Set(leaves.flatMap(id => this.path(id))));
   }
 
+  // Structural candidates, not a promise that guards pass for an unfinished payload.
+  // An unconditional denial blocks less-specific descriptors and ancestor fallback.
+  eventTypes(leaves: string[]) {
+    return Object.keys(this.definition.public.events).filter(type => {
+      const keys = descriptors(type);
+      return leaves.some(leaf => {
+        for (const id of this.path(leaf).reverse()) {
+          for (const key of keys) {
+            for (const edge of this.groups.get(`${id}:${key}`) ?? []) {
+              if (!edge.deny) return true;
+              if (edge.guard === null) return false;
+            }
+          }
+        }
+        return false;
+      });
+    });
+  }
+
   project(actor: Actor, revision: number): Projection {
     const { id, version, publicView, public: contract } = this.definition;
     const { value, status, input, context } = actor;

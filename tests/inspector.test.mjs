@@ -107,6 +107,99 @@ test('nested Order and parallel Proof use their pinned graphs, not machine versi
   expect(await source.export()).toEqual(before);
 });
 
+test('event controls follow the selected booking checkpoint and ADMIT is offered only after mail success', async () => {
+  const source = await bookingHistory();
+  const before = await source.export();
+  const app = createInspector([source]);
+  for (const [position, expected] of [[0, ['RESERVE']], [1, []], [2, ['CONFIRM']], [3, []], [4, ['ADMIT']]]) {
+    app.seek(position);
+    expect(Object.keys(app.view().events)).toEqual(expected);
+  }
+  app.fork();
+  expect(app.send('ADMIT', {}).decision.projection.value).toBe('admitting');
+  expect(Object.keys(app.view().events)).toEqual([]);
+  app.resolve(app.view().point.pending[0], { kind: 'unknown' });
+  expect(Object.keys(app.view().events)).toEqual([]);
+  app.resolve(app.view().point.pending[0], { kind: 'done', result: {}, receipt: { admissionId: 'fake-A' } });
+  expect(app.view().head.value).toBe('admitted');
+  expect(Object.keys(app.view().events)).toEqual([]);
+  expect(await source.export()).toEqual(before);
+});
+
+test('event controls include inherited and wildcard edges, respect blocking denial, and keep payload-dependent guards', async () => {
+  const source = await createActor({ timeline: 'availability', input: {}, machine: {
+    format: 'statechart/1', id: 'Availability', version: '1', initial: 'open',
+    events: { INHERITED: {}, BLOCKED: {}, GUARDED: { ok: 'boolean' }, FALLBACK: { ok: 'boolean' },
+      'topic.add': {}, 'topic.block': {}, topic: {}, 'topicish.add': {}, NEVER: {} },
+    states: { open: { initial: 'ready', on: {
+      INHERITED: { target: '#ready' }, BLOCKED: { target: '#ready' }, FALLBACK: { target: '#ready' },
+    }, states: { ready: { id: 'ready', on: {
+      BLOCKED: { deny: true },
+      GUARDED: { guard: { eq: ['$event.ok', true] }, target: '#ready' },
+      FALLBACK: { guard: { eq: ['$event.ok', true] }, deny: true },
+      'topic.block': { deny: true }, 'topic.*': { target: '#ready' },
+    } } } } },
+  } });
+  const before = await source.export();
+  const app = createInspector([source]);
+  expect(Object.keys(app.view().events)).toEqual(['FALLBACK', 'GUARDED', 'INHERITED', 'topic.add']);
+  expect(await source.export()).toEqual(before);
+  app.fork();
+  expect(app.send('GUARDED', { ok: false }).decision.outcome).toBe('unhandled');
+  expect(app.view().events.GUARDED).toEqual({ ok: 'boolean' });
+  expect(app.send('GUARDED', { ok: true }).decision.outcome).toBe('accepted');
+  expect(app.send('FALLBACK', { ok: true }).decision.outcome).toBe('denied');
+  expect(app.send('FALLBACK', { ok: false }).decision.outcome).toBe('accepted');
+  expect(app.send('INHERITED', {}).decision.outcome).toBe('accepted');
+  expect(app.send('topic.add', {}).decision.outcome).toBe('accepted');
+});
+
+test('event controls include any active parallel region, but not inactive siblings or child-only events', async () => {
+  const source = await createActor({ timeline: 'parallel-availability', input: {}, machine: {
+    format: 'statechart/2', id: 'ParallelAvailability', version: '1', initial: 'p',
+    events: { GO: {}, LEFT: {}, RIGHT: {}, INACTIVE: {}, CHILD_ONLY: {} },
+    children: { task: {
+      format: 'statechart/2', id: 'Task', version: '1', initial: 'busy', events: { CHILD_ONLY: {} },
+      states: { busy: { on: { CHILD_ONLY: { target: 'busy' } } } },
+    } },
+    states: {
+      p: { type: 'parallel', regions: ['a', 'b'], entry: { spawn: { child: 'task', input: {} } }, states: {
+        a: { initial: 'ready', states: { ready: { id: 'left', on: { GO: { deny: true }, LEFT: { target: '#left' } } } } },
+        b: { initial: 'ready', states: { ready: { id: 'right', on: { GO: { target: '#right' }, RIGHT: { target: '#right' } } } } },
+      } },
+      unused: { on: { INACTIVE: { target: 'p' } } },
+    },
+  } });
+  const app = createInspector([source]);
+  expect(app.view().charts).toHaveLength(2);
+  expect(Object.keys(app.view().events)).toEqual(['GO', 'LEFT', 'RIGHT']);
+  app.fork();
+  expect(app.send('GO', {}).decision.outcome).toBe('accepted');
+  app.select(source.timeline);
+  expect(Object.keys(app.view().events)).toEqual(['GO', 'LEFT', 'RIGHT']);
+  const orderApp = createInspector([await orderHistory()]);
+  orderApp.seek(0);
+  expect(Object.keys(orderApp.view().events)).toEqual(['CANCEL', 'PAYMENT_RECEIVED']);
+  orderApp.seek(1);
+  expect(Object.keys(orderApp.view().events)).toEqual(['CANCEL', 'DISPATCHED']);
+  orderApp.seek(2);
+  expect(Object.keys(orderApp.view().events)).toEqual([]);
+});
+
+test('a catch-all denial hides ancestor events but preserves more-specific transitions', async () => {
+  const source = await createActor({ timeline: 'catch-all', input: {}, machine: {
+    format: 'statechart/1', id: 'CatchAll', version: '1', initial: 'open', events: { YES: {}, NO: {} },
+    states: { open: { initial: 'ready', on: { NO: { target: '#ready' } }, states: {
+      ready: { id: 'ready', on: { YES: { target: '#ready' }, '*': { deny: true } } },
+    } } },
+  } });
+  const app = createInspector([source]);
+  expect(Object.keys(app.view().events)).toEqual(['YES']);
+  app.fork();
+  expect(app.send('NO', {}).decision.outcome).toBe('denied');
+  expect(app.send('YES', {}).decision.outcome).toBe('accepted');
+});
+
 test('unavailable checkpoints and divergent evidence remain visible', async () => {
   const bad = await createActor({ timeline: 'bad', machine: order, input: {} });
   const app = createInspector([bad]);
