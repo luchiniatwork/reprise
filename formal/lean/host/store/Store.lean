@@ -16,6 +16,9 @@ structure Bundle where
   genesis : Option Genesis := none
   inbox : Option Nat := none
   adapterFor : String → String := id
+  /-- Optional resident predecessor. The writer compares its entire canonical
+      row instead of parsing it again. This never replaces the stamp CAS. -/
+  prior : Option Head := none
 
 structure Written where
   stamp : Stamp
@@ -70,7 +73,15 @@ private def validate (db : Connection) (root : Root) (b : Bundle) (prior : Optio
     use `applyCommand` so the receipt is checked first and saved in this transaction. -/
 def commit (db : Connection) (root : Root) (principal action : String) (b : Bundle) : IO Written := do
   unless b.root == root do invalid
-  let prior ← head? db root
+  let prior ← match b.prior with
+    | none => head? db root
+    | some h => do
+      conditional db "SELECT 1 FROM heads WHERE tenant=? AND environment=? AND ref=?
+        AND epoch=? AND revision=? AND position=? AND profile=? AND fingerprint=?
+        AND timeline=? AND snapshot=? AND projection=? AND origin_ms=? AND tick_ms=?"
+        (root.params ++ (← h.stamp.params) ++ #[.text h.timeline,← encode h.snapshot,
+          ← encode h.projection,← num h.clock.originMs,← num h.clock.tickMs])
+      pure (some h)
   unless prior.map (·.stamp) == b.expected do lost
   let h ← validate db root b prior
   let e := b.entry
