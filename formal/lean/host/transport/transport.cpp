@@ -23,7 +23,7 @@ using namespace std::chrono_literals;
 
 constexpr size_t inputLimit = 16384, outputLimit = 131072, connections = 8;
 constexpr char protocol[] = "reprise.v1.view1";
-enum Event { listening, authenticate, post, opened, message, next, heartbeat, closed };
+enum Event { listening, authenticate, post, opened, message, next, heartbeat, closed, pollPost };
 struct Reply {
     uint32_t code;
     std::string body;
@@ -212,10 +212,24 @@ struct Peer : std::enable_shared_from_this<Peer> {
                 if (self->done) return;
                 if (ec || self->input.size()) return self->finish();
                 auto result = self->host.invoke(post, self->id, self->parser.get().body());
-                if (result.code < 200 || result.code > 599)
-                    return self->reject(503, "unknownCommit");
-                self->reply(result.code, std::move(result.body));
+                self->complete(std::move(result));
             });
+    }
+
+    // Reuse this peer's timer; leave the absolute HTTP deadline armed.
+    // finish() disposes the waiter, not admitted application work.
+    void complete(Reply result) {
+        if (!result.code) {
+            poll.expires_after(2ms);
+            poll.async_wait([self = shared_from_this()](Error ec) {
+                if (!ec && !self->done)
+                    self->complete(self->host.invoke(pollPost, self->id));
+            });
+            return;
+        }
+        if (result.code < 200 || result.code > 599)
+            return reject(503, "unknownCommit");
+        reply(result.code, std::move(result.body));
     }
 
     void upgrade() {

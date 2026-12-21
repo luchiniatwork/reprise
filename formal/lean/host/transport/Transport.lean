@@ -18,6 +18,9 @@ structure Handler where
   listening : UInt16 → IO Unit
   authenticate : Peer → ByteArray → IO Bool
   post : Peer → ByteArray → IO Response
+  /-- Return status 0 from post to defer. Only one request per peer; poll until
+      a nonzero status, deadline or closed. Never wait in either callback. -/
+  pollPost : Peer → IO Response := fun _ => pure ⟨503, "{\"v\":1,\"op\":\"error\",\"code\":\"unknownCommit\"}"⟩
   opened : Peer → IO Unit
   /-- Return `some code` to close. Queue data only in bounded storage. -/
   message : Peer → ByteArray → IO (Option UInt16)
@@ -68,6 +71,7 @@ private def dispatch (h : Handler) : Callback := fun kind id bytes => do
     | .close code => return ⟨code.toUInt32, ""⟩
   | 6 => if !(← h.heartbeat id) then return ⟨1008, ""⟩
   | 7 => h.closed id
+  | 8 => return ← h.pollPost id
   | _ => throw <| IO.userError "unknown transport event"
   return ⟨0, ""⟩
 
