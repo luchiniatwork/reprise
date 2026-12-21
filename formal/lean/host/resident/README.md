@@ -8,7 +8,7 @@ Run from the repository root:
 nix develop --no-update-lock-file --command bash -ec '
   export LEAN_NUM_THREADS=2
   cd formal/lean
-  lake build Reprise.Host.Resident --wfail
+  lake build Reprise.Host.Resident Reprise.Runtime.Journal --wfail
   lake env lean -DwarningAsError=true --run tests/Resident.lean
 '
 ```
