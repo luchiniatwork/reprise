@@ -2,29 +2,37 @@
 
 **Proposed work.** No Lean model or proofs exist yet. Use Lean 4 for one executable reference model of the [framework](../specs/framework.md) and [actor protocol](../specs/protocol.md). Start with the [booking chart](../examples/booking.machine.json), not the full statechart language. Machine authors still write `statechart/1`; neither clients nor production workers need Lean. No second formal specification is required.
 
+Target server-side execution first. Keep Lean's native interface private behind a versioned Reprise boundary. Remote clients exchange commands, receipts and authorized updates with a host, not private checkpoints. Running Lean directly in a browser or mobile app is a secondary objective. Neither the current TypeScript implementation nor its local inspector needs to change for this experiment.
+
 ## First deliverable: one booking through confirmation
 
 Start with the [local interpreter contract](../specs/core.md) from [roadmap milestone 1](roadmap.md#build-order-and-exit-tests). Use the existing [TypeScript interpreter](../src/core.ts) for comparison.
 
 1. Create a standalone Lake project in `formal/lean/`. Pin the Lean toolchain and add a separate CI job that runs `lake build` and the reference examples. Keep the existing Bun checks independent.
-2. Define a typed subset of compiled machines: flat states, ordered event handlers, field assignments, invocations and correlated success or confirmed failure inputs. Reject unsupported constructs explicitly. Start at the compiled definition boundary; the JSON compiler is not yet covered by proofs.
-3. Implement pure `initialize` and `step`. A successful decision returns a settled private snapshot, ordered intents and trace. A failed step preserves the previous snapshot and returns an error and attempted trace with no intents. Model requests as data; only the host can dispatch them. Keep logical time, IDs and external outcomes explicit.
-4. Run the [booking trace](../specs/framework.md#start-with-one-booking) from `draft` at revision 0 through `confirmed` at 4. Check every decision: request reservation at 1, consume receipt R7 at 2, request confirmation at 3, consume receipt M8 at 4. Also run a confirmed reservation failure. No worker runs in either trace.
-5. State the legal decision rules independently of the algorithm. Prove that for any well-formed machine in this subset and valid input, the executable decision satisfies the rules and no other legal decision yields a different snapshot or ordered intents. Checking that a pure function equals itself would not establish that the rules are unambiguous.
+2. Define a typed subset of compiled machines: flat states, ordered event handlers, field assignments, invocations and correlated outcomes. Use the same `reprise-core/1` tree checkpoint even for one actor. Reject unsupported constructs explicitly. Start at the compiled definition boundary; the JSON compiler is not yet covered by proofs.
+3. Implement pure `initialize` and `step`. A successful decision returns a settled private snapshot, public projection, ordered intents and trace. A failed step preserves the previous snapshot and returns an error and attempted trace with no intents. Model requests as data; only the host can dispatch them. Keep logical time, IDs and external outcomes explicit.
+4. Run the [booking trace](../specs/framework.md#start-with-one-booking) from `draft` at revision 0 through `confirmed` at 4. Check every decision: request reservation at 1, consume receipt R7 at 2, request confirmation at 3, consume receipt M8 at 4. Extend through admission, confirmed failures, retries, invalid initialization and malformed outcomes. Prove that an unknown result preserves pending work and that a stale reply cannot complete a replacement. No worker runs.
+5. State the legal decision rules independently of the algorithm. Prove that for any well-formed machine in this subset and each supported input, the executable decision satisfies the rules and no other legal decision differs in outcome, error, snapshot, projection, ordered intents or trace. Checking that a pure function equals itself would not establish that the rules are unambiguous.
 
-**Exit:** the build checks the proof and the reference examples emit reproducible traces for the two cases. Compare them with the TypeScript decisions at each turn, not just at the final state. Check any hand-translated booking definition against the [compiler](../src/compiler.ts) output.
+**Exit:** run the native kernel from TypeScript against the four existing booking cases (40 turns). Check the independent expectations and compare complete decisions at each turn. Use the [compiler](../src/compiler.ts) output as input, not a second hand-written booking chart. Measure cold start, warm decision time, serialization overhead and artifact size. Extend the semantics once and record which proofs had to change.
 
 ## Extend the model with the roadmap
 
 ### 1. Complete the interpreter incrementally
 
-Extend the model to cover hierarchy, guards and internal queues, then parallel selection and child lifetimes from the [owned-tree profile](../specs/extended.md). Extend the decision proof for each new construct. Model microstep and message limits as explicit budgets. Prove that exhaustion leaves the committed tree unchanged and publishes no intents. Exercise the failure path with a cycle that stages work before exhausting its budget.
+Extend the model to cover hierarchy, guards and internal queues, then parallel selection, history, timers and child lifetimes under the same [tree semantics](../specs/extended.md). Extend the decision proof for each new construct. Model microstep and message limits as explicit budgets. Prove that exhaustion leaves the committed tree unchanged and publishes no intents. Exercise the failure path with a cycle that stages work before exhausting its budget.
+
+Target parity with the [local compiler and interpreter](../src/README.md), including negative compilation cases, not just successful booking traces. Reuse the [portable cases](../tests/cases) (currently 31 cases and 112 turns) and test additional inputs, counter bounds and malformed checkpoints separately. Check that the compiled recovery order respects prerequisites and excludes boundaries. This does not authorize live recovery.
 
 ### 2. Replay and forks
 
-Prove that restoring a compatible checkpoint produced after any retained prefix and replaying the suffix yields the same private snapshots and ordered intents **at every remaining journal position** as replay from genesis. Include refused attempts, which the [local journal](../specs/runtime.md) records without advancing the revision. Include a checkpoint round-trip proof: splitting a list of inputs alone does not show that serialization preserved pending invocations, timer occurrences or allocation counters.
+Start these proofs alongside interpreter work. State the laws required of a deterministic decision function, then prove that the executable model satisfies them. Keep journal proofs independent of individual transition features.
 
-Start at revision 1 with the reservation pending. Resume with R7 and verify that replay never dispatches a second reservation. Model replay without dispatch and forks with sandbox-only capabilities. Test the actual adapter wiring separately with production calls set to fail the test.
+Prove that restoring a compatible checkpoint produced after any retained prefix and replaying the suffix yields the same complete entries **at every remaining journal position** as replay from genesis. Include refused attempts, which the [local journal](../specs/runtime.md) records without advancing the revision. Include a checkpoint round-trip proof: splitting a list of inputs alone does not show that serialization preserved pending invocations, timer occurrences or allocation counters.
+
+Start at revision 1 with the reservation pending. Resume with R7 and verify that replay never dispatches a second reservation. Prove that a fork preserves its source and rejects source-timeline worker references, even for inherited pending work. Model replay without dispatch and forks with sandbox-only capabilities. Test the actual adapter wiring separately with production calls set to fail the test.
+
+Check evidence separately from decisions. Two bookings can reach the same `confirmed` snapshot with identical decisions but different confirmation receipts (M8 vs M9). The [correction policy](../examples/booking.machine.json) needs the original message ID. Preserve the recorded cause, captured request and receipt across archive round trips. An export checksum detects accidental corruption, not a forged history.
 
 ### 3. Durable actors and real-time clients
 
@@ -44,7 +52,7 @@ Run both paths: successful recovery appends revisions 5–8 without erasing revi
 
 ### 5. Cross-language conformance
 
-Export versioned fixtures with the definition, recorded inputs and expected decisions. Compare private state and intents in the runtime suite. Give TypeScript, Swift and Kotlin clients only the corresponding public views, receipts and stream frames. Check reconnect and authorization changes against those fixtures. Report the first differing revision.
+Export versioned fixtures with the definition, recorded inputs and expected decisions. Compare private state and intents in the runtime suite. Give TypeScript, Swift and Kotlin clients only the corresponding public views, receipts and stream frames. Check reconnect and authorization changes against those fixtures. Report the first differing journal position and revision; several attempts can share a revision.
 
 ## What counts as verified
 

@@ -14,12 +14,12 @@ Milestones 1–2 run locally. Follow the [inspector walkthrough](../README.md#op
 
 ## Lean verification track
 
-Build one executable Lean 4 model alongside the implementation. Start with [booking through confirmation](lean.md#first-deliverable-one-booking-through-confirmation). These are proposed proof goals for the model, not claims about the runtime. Keep the exit tests above.
+Build a server-first Lean 4 kernel alongside the unchanged TypeScript implementation. Start with [booking through confirmation](lean.md#first-deliverable-one-booking-through-confirmation), then target parity with the local contracts. Browser and mobile execution are secondary. These are proposed proof goals for the model, not claims about the runtime. Keep the exit tests above.
 
 | Milestone | Verification goal |
 | --- | --- |
 | 1. Interpreter | Show that the decision rules yield a unique result and that budget exhaustion publishes no partial work. |
-| 2. Journal | Prove checkpoint replay agrees with replay from genesis, including pending work. Check that replay and forks cannot dispatch production effects. |
+| 2. Journal | Prove checkpoint replay agrees with replay from genesis, including pending work and receipt evidence. Check that replay and forks cannot dispatch production effects. |
 | 3. Host | Prove at most one racing command advances a given head. Check stale deliveries, retries and subscriber resume under crashes. |
 | 4. Recovery | Prove admission blocks rewind to draft and correction requires a confirmed release. Check partial failure and stale plans. |
 | 5. Release | Compare the runtime and SDKs with versioned reference traces, using only public projections for clients. |
