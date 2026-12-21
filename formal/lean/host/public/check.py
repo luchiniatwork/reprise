@@ -438,10 +438,10 @@ def main():
     # migration, pay and shipment are still in the independent journal.
     tail = OUT / "tail.db"
     shutil.copyfile(DB, tail)
-    scope = "tenant='acme' and environment='test'"
+    scope = (users["main"]["tenant"], users["main"]["environment"])
     with contextlib.closing(sqlite3.connect(tail)) as db:
         cut, = db.execute("select cut from cursors where token=?", (cursors["root"],)).fetchone()
-        assert db.execute(f"delete from feed where {scope} and seq>?", (cut,)).rowcount >= 3
+        assert db.execute("delete from feed where tenant=? and environment=? and seq>?", (*scope, cut)).rowcount >= 3
         db.commit()
     with running(tail) as h, h.feed() as ws:
         assert h.post(REQ["get"] | {"ref": direct["ref"]}) == POS["Response"]["shipped"]
@@ -460,7 +460,7 @@ def main():
             send(other, CTRL["tag"])
             receive(other, "ready")
     with contextlib.closing(sqlite3.connect(tail)) as db:
-        assert db.execute(f"select max(seq) from feed where {scope}").fetchone() == (cut,)
+        assert db.execute("select max(seq) from feed where tenant=? and environment=?", scope).fetchone() == (cut,)
     print("PASS redacted audit, gap and tail reset, no sequence reuse, scope isolation")
     users["main"]["token"] = secrets.token_hex(32)
     config()

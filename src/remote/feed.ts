@@ -136,8 +136,8 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
     if (frame.op === 'error') {
       if (!save(sub)) return;
       subs.delete(frame.sub);
-      if (!subs.size) detach();
-      else checkHealth();
+      if (subs.size) checkHealth();
+      else detach();
       sub.attached = false;
       return deliver(sub, frame.code);
     }
