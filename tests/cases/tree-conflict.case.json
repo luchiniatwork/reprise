@@ -2,7 +2,7 @@
   "format": "statechart-case/1",
   "name": "Overlapping exit sets prefer depth then explicit region order",
   "machine": { "inline": {
-    "format": "statechart/2", "id": "Conflict", "version": "1", "initial": "p",
+    "format": "statechart/1", "id": "Conflict", "version": "1", "initial": "p",
     "events": { "DEEP": {}, "TIE": {} },
     "states": {
       "p": { "type": "parallel", "regions": ["z", "a"], "states": {

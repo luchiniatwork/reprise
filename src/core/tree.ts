@@ -1,9 +1,9 @@
-import { WORK_LIMIT, type Fields, type Invocation } from '../contract.ts';
 import {
-  PROFILE, TREE_LIMIT, type Actions, type Actor, type Child, type Edge, type Intent,
+  WORK_LIMIT, TREE_LIMIT, type Definition, type Fields, type Invocation,
+  type Actions, type Actor, type Child, type Edge, type Intent,
   type Snapshot, type State, type Trace,
-} from '../extended-contract.ts';
-import { Chart, type Machine } from './chart.ts';
+} from '../contract.ts';
+import { Chart } from './chart.ts';
 import { evaluate, Failure } from './evaluate.ts';
 
 export type Draft = Omit<Snapshot, 'profile'>;
@@ -14,14 +14,14 @@ export function increment(counter: number) {
   return counter + 1;
 }
 
-function actor(machine: Machine, input: Fields, incarnation: number): Actor {
+function actor(machine: Definition, input: Fields, incarnation: number): Actor {
   return {
     fingerprint: machine.fingerprint, parent: null, incarnation, slot: null, owner: null,
     input, status: 'active', value: [], context: { ...machine.context }, pending: [], history: {}, queue: [],
   };
 }
 
-export function initial(machine: Machine, input: Fields): Draft {
+export function initial(machine: Definition, input: Fields): Draft {
   return {
     fingerprint: machine.fingerprint, revision: 0, time: 0, generation: 0, occurrence: 0, incarnation: 0,
     actors: [actor(machine, input, 0)], timers: [], mail: [],
@@ -35,11 +35,10 @@ export class Tree {
   readonly trace: Trace[] = [];
   private spent = 0;
 
-  constructor(machine: Machine, readonly draft: Draft) {
+  constructor(machine: Definition, readonly draft: Draft) {
     this.charts.set(0, new Chart(machine));
     for (const actor of draft.actors.slice(1)) {
       const parent = this.chart(actor.parent!).definition;
-      if (parent.profile !== PROFILE) throw new Error('Single actor cannot have children');
       this.charts.set(actor.incarnation, new Chart(parent.children[actor.slot!]));
     }
   }
@@ -59,11 +58,12 @@ export class Tree {
     const { draft } = this;
     const machine = this.chart(parent).definition;
     const slot = spec.child;
-    if (machine.profile !== PROFILE || this.child(parent, slot)) throw new Failure('type');
+    if (this.child(parent, slot)) throw new Failure('type');
     if (draft.actors.length === TREE_LIMIT) throw new Failure('limit');
     const definition = machine.children[slot];
     const input = evaluate(spec.input, definition.input, scopes);
-    const incarnation = draft.incarnation = increment(draft.incarnation);
+    const incarnation = increment(draft.incarnation);
+    draft.incarnation = incarnation;
     draft.actors.push({ ...actor(definition, input, incarnation), parent, owner, slot });
     this.charts.set(incarnation, new Chart(definition));
     this.trace.push({ actor: parent, kind: owner ? 'invokeChild' : 'spawn', slot, child: incarnation });
@@ -153,7 +153,8 @@ export class Tree {
       const { id, src, input: expressions } = node.invoke;
       const schema = chart.definition.bindings.workers[src].request;
       const request = Object.freeze(evaluate(expressions, schema, { input, context }));
-      const generation = this.draft.generation = increment(this.draft.generation);
+      const generation = increment(this.draft.generation);
+      this.draft.generation = generation;
       const pending = { id, src, generation, request };
       actor.pending.push(pending);
       this.intents.push({ actor: incarnation, kind: 'invoke', ...pending });
@@ -166,7 +167,8 @@ export class Tree {
     const { draft } = this;
     const deadline = draft.time + edge.delay!;
     if (!Number.isSafeInteger(deadline)) throw new Failure('overflow');
-    const occurrence = draft.occurrence = increment(draft.occurrence);
+    const occurrence = increment(draft.occurrence);
+    draft.occurrence = occurrence;
     const timer = { actor, transition: edge.id, occurrence, deadline };
     this.trace.push({ kind: 'schedule', ...timer });
     draft.timers.push({ ...timer, node: edge.source });

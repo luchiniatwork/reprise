@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { compile, initialize, PROFILE, step, TREE_LIMIT } from '../src/extended.ts';
-import { compile as oldCompile } from '../src/compiler.ts';
-import * as old from '../src/core.ts';
+import { compile } from '../src/compiler.ts';
+import { initialize, step } from '../src/core.ts';
+import { PROFILE, TREE_LIMIT } from '../src/contract.ts';
 import order from '../examples/order.machine.json';
 import booking from '../examples/booking.machine.json';
 import bindings from '../examples/booking.bindings.json';
@@ -15,7 +15,7 @@ const event = (type, fields) => ({ kind: 'event', event: { type, ...fields } });
 const advance = to => ({ kind: 'advance', to });
 const deliver = (actor, recorded) => ({ kind: 'deliver', actor, recorded });
 const send = (to, event, payload = {}) => [{ to, event, payload }];
-const base = { format: 'statechart/2', id: 'Tree', version: '1', initial: 'a', states: { a: {} } };
+const base = { format: 'statechart/1', id: 'Tree', version: '1', initial: 'a', states: { a: {} } };
 const slot = { child: 'kid', input: {} };
 const takes = decision => decision.trace.filter(item => item.kind === 'take').map(item => item.transition);
 
@@ -43,26 +43,28 @@ function run(definition, snapshot, input) {
   return result;
 }
 
-test('profile selection is explicit, authored child changes pin the tree and mismatches never project', async () => {
-  for (const [machine, manifest, input, command] of [
-    [order, undefined, { customerId: 'C' }, event('PAYMENT_RECEIVED')],
-    [booking, bindings, { showId: 'S', customerId: 'C' }, event('RESERVE', { seatId: 'A1' })],
+test('one format and clock for every business version, including single-leaf machines', async () => {
+  for (const [machine, manifest, input, command, leaf] of [
+    [order, undefined, { customerId: 'C' }, event('PAYMENT_RECEIVED'), 'open.readyToShip'],
+    [booking, bindings, { showId: 'S', customerId: 'C' }, event('RESERVE', { seatId: 'A1' }), 'reserving'],
   ]) {
-    await invalid(machine, 'unsupported', '/format', manifest);
-    const extended = { ...machine, format: 'statechart/2', recovery: { policies: machine.recovery?.policies ?? {} } };
-    expect((await oldCompile(extended, manifest)).ok).toBe(false);
-    const legacy = (await oldCompile(machine, manifest)).definition;
-    const tree = await valid(extended, manifest);
-    const single = old.initialize(legacy, input);
-    const start = initialize(tree, input);
-    expect(tree.fingerprint).not.toBe(legacy.fingerprint);
-    expect(old.initialize(tree, input).outcome).toBe('invalid');
-    expect(initialize(legacy, input).outcome).toBe('invalid');
-    expect(step(tree, single.snapshot, command)).toMatchObject({ outcome: 'invalid', projection: null });
-    expect(old.step(legacy, start.snapshot, command)).toMatchObject({ outcome: 'invalid', projection: null });
-    expect(run(tree, start.snapshot, command).projection.value).toEqual([old.step(legacy, single.snapshot, command).projection.value]);
+    const definition = await valid(machine, manifest);
+    const start = initialize(definition, input);
+    const tick = run(definition, start.snapshot, advance(5));
+    expect(tick.snapshot.time).toBe(5);
+    expect(tick.snapshot.actors).toHaveLength(1);
+    expect(run(definition, tick.snapshot, command).projection.value).toEqual([leaf]);
+    await invalid({ ...machine, format: 'statechart/2' }, 'unsupported', '/format', manifest);
+    const mismatch = { ...start.snapshot, profile: 'other' };
+    expect(run(definition, mismatch, command)).toMatchObject({ outcome: 'invalid', projection: null });
   }
+});
+
+test('authored child changes pin the tree and mismatches never project', async () => {
   const machine = copy(family.machine.inline);
+  const bad = copy(machine);
+  bad.children.task.format = 'statechart/2';
+  await invalid(bad, 'unsupported', '/children/task/format');
   const d = await valid(machine);
   machine.children.task.version = '2';
   const changed = await valid(machine);

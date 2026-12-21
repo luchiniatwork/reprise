@@ -1,5 +1,6 @@
 // Local JSON boundary. See specs/core.md for validation, ordering and semantics.
 export const PROFILE = 'reprise-core/1';
+export const TREE_LIMIT = 32;
 export const WORK_LIMIT = 100;
 
 export type Scalar = string | boolean | number | null;
@@ -34,7 +35,20 @@ export type Recovery = {
   order: string[];
 };
 
-export type Node = {
+export type Child = { child: string; input: Expressions };
+export type Actions = {
+  assign: Expressions[];
+  raise: string[];
+  stop?: string;
+  spawn?: Child;
+  sendTo?: { to: string; event: string; payload: Expressions }[];
+};
+
+export type State = {
+  regions?: string[];
+  entry?: Actions;
+  exit?: Actions;
+  child?: Child;
   id: string; // Absolute path, not the optional authored alias.
   alias: string | null;
   parent: string | null;
@@ -44,16 +58,16 @@ export type Node = {
   invoke: { id: string; src: string; input: Expressions } | null;
 };
 
-export type Transition = {
+export type Edge = Actions & {
   id: string;
   source: string;
-  trigger: 'on' | 'always' | 'onDone' | 'onError';
+  trigger: 'on' | 'always' | 'onDone' | 'onError' | 'after' | 'complete' | 'childDone';
   event: string | null;
   guard: Guard | null;
   target: string | null;
   deny: boolean;
-  assign: Expressions[];
-  raise: string[];
+  history?: 'deep' | 'shallow';
+  delay?: number;
 };
 
 export type PublicContract = {
@@ -78,7 +92,8 @@ export type Definition = {
   bindings: Bindings;
   publicView: Record<string, string>;
   public: PublicContract;
-  graph: { nodes: Node[]; transitions: Transition[] };
+  graph: { nodes: State[]; transitions: Edge[] };
+  children: Record<string, Definition>;
   sourceMap: Record<string, string>;
   recovery: Recovery;
 };
@@ -96,27 +111,55 @@ export type CompileResult =
 
 export type Correlation = { id: string; generation: number };
 export type Invocation = Correlation & { src: string; request: Fields };
-export type Intent =
+export type Intent = { actor: number } & (
   | ({ kind: 'invoke' } & Invocation)
-  | ({ kind: 'stop' } & Correlation);
+  | ({ kind: 'stop' } & Correlation)
+);
 
 export type PublicEvent = { type: string } & Fields;
-export type Recorded =
+export type Envelope =
   | { kind: 'event'; event: PublicEvent }
   | ({ kind: 'done'; result: Fields; receipt: Fields } & Correlation)
   | ({ kind: 'error'; error: Fields } & Correlation)
   | ({ kind: 'unknown' } & Correlation);
 
-type Position = { revision: number; status: 'active' | 'done'; value: string };
-export type Snapshot = Position & {
+export type Recorded = Envelope | { kind: 'advance'; to: number }
+  | { kind: 'deliver'; actor: number; recorded: Envelope };
+export type Timer = { actor: number; node: string; transition: string; occurrence: number; deadline: number };
+export type Message =
+  | { kind: 'start' | 'finish'; actor: number }
+  | { kind: 'message'; actor: number; from: number; event: PublicEvent };
+export type Actor = {
+  incarnation: number;
+  parent: number | null;
+  slot: string | null;
+  owner: string | null;
   fingerprint: string;
+  status: 'active' | 'done';
+  value: string[];
   input: Fields;
   context: Fields;
+  history: Record<string, string[]>;
+  pending: Invocation[];
+  queue: ({ kind: 'raise'; event: string } | { kind: 'complete'; node: string })[];
+};
+export type Snapshot = {
+  profile: typeof PROFILE;
+  fingerprint: string;
+  revision: number;
+  time: number;
   generation: number;
-  pending: Invocation | null;
+  occurrence: number;
+  incarnation: number;
+  actors: Actor[];
+  timers: Timer[];
+  mail: Message[];
 };
 
-export type Projection = Position & {
+export type Projection = {
+  revision: number;
+  status: Actor['status'];
+  value: string[];
   machine: string;
   version: string;
   paths: string[];
@@ -124,23 +167,24 @@ export type Projection = Position & {
   view: Fields;
 };
 
-export type TraceEntry =
+export type Trace = { actor: number } & (
   | { kind: 'enter' | 'exit'; node: string }
   | { kind: 'guard'; transition: string; pass: boolean }
   | { kind: 'take' | 'deny'; transition: string }
-  | { kind: 'dequeue'; event: string };
+  | { kind: 'dequeue'; event: string }
+  | { kind: 'complete'; node: string }
+  | { kind: 'schedule' | 'cancel' | 'fire'; transition: string; occurrence: number; deadline: number }
+  | { kind: 'spawn' | 'invokeChild' | 'stopChild'; child: number; slot: string }
+  | { kind: 'start' | 'finish' | 'drop' }
+  | { kind: 'send'; to: number | null; event: string }
+  | { kind: 'message'; from: number; event: string }
+);
 
-type Unchanged = {
-  snapshot: Snapshot | null;
-  projection: Projection | null;
-  intents: [];
-  trace: TraceEntry[];
-};
-
+type Unchanged = { snapshot: Snapshot | null; projection: Projection | null; intents: []; trace: Trace[] };
 export type Decision =
-  | { outcome: 'accepted'; snapshot: Snapshot; projection: Projection; intents: Intent[]; trace: TraceEntry[] }
-  | (Unchanged & { outcome: 'invalid' | 'denied' | 'unhandled' | 'stale' | 'unknown' })
-  | (Unchanged & { outcome: 'failed'; error: 'type' | 'overflow' | 'limit' });
+  | { outcome: 'accepted'; snapshot: Snapshot; projection: Projection; intents: Intent[]; trace: Trace[] }
+  | (Unchanged & { outcome: 'invalid' | 'stale' | 'unknown' | 'unhandled' | 'denied' })
+  | (Unchanged & { outcome: 'failed'; error: 'limit' | 'type' | 'overflow' });
 
 // Validate unknown JSON at ingress. Definition and Snapshot are trusted artifacts.
 export type Compile = (machine: unknown, bindings?: unknown) => Promise<CompileResult>;

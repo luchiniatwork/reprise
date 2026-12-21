@@ -15,9 +15,9 @@
       "input": {},
       "expect": {
         "/outcome": "failed", "/error": "limit", "/intents": [], "/snapshot": null, "/projection": null,
-        "/trace/0": { "kind": "enter", "node": "again" },
-        "/trace/200": { "kind": "take", "transition": "again:always:0" },
-        "/trace/201": { "kind": "guard", "transition": "again:always:0", "pass": true }
+        "/trace/0": { "actor": 0, "kind": "enter", "node": "again" },
+        "/trace/200": { "actor": 0, "kind": "take", "transition": "again:always:0" },
+        "/trace/201": { "actor": 0, "kind": "guard", "transition": "again:always:0", "pass": true }
       }
     }
   ]

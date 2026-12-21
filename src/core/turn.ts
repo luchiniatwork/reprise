@@ -1,12 +1,11 @@
-import type { PublicEvent } from '../contract.ts';
-import { PROFILE, type Actor, type Edge } from '../extended-contract.ts';
+import type { Actor, Edge, PublicEvent } from '../contract.ts';
 import { within } from './chart.ts';
 import { exact, readRecorded, record, type Delivery } from './ingress.ts';
 import { Tree, type Scopes } from './tree.ts';
 
 type Refusal = 'denied' | 'unhandled';
 
-// One implementation of selection, microsteps and FIFO settlement for both profiles.
+// One implementation of selection, microsteps and FIFO settlement.
 export class Turn extends Tree {
   private apply(actor: Actor, edges: Edge[], extra: Scopes = {}) {
     const id = actor.incarnation;
@@ -29,7 +28,7 @@ export class Turn extends Tree {
     actor.queue = actor.queue.filter(item => item.kind === 'raise' || complete.has(item.node));
     for (const path of exiting) {
       const node = chart.nodes.get(path)!;
-      if (chart.definition.profile === PROFILE && (node.initial || node.regions)) {
+      if (node.initial || node.regions) {
         actor.history[path] = actor.value.filter(leaf => within(path, leaf));
       }
       this.exit(actor, node);
@@ -140,29 +139,28 @@ export class Turn extends Tree {
 
   step(value: unknown): Refusal | Extract<Delivery, string> | undefined {
     let actor = this.draft.actors[0];
-    if (this.chart(0).definition.profile === PROFILE) {
-      const data = record(value);
-      if (data?.kind === 'advance') {
-        const { to } = data;
-        if (!exact(data, ['kind', 'to']) || typeof to !== 'number' || !Number.isSafeInteger(to) || to < this.draft.time) {
-          return 'invalid';
-        }
-        this.advance(to === 0 ? 0 : to);
-        return;
+    let envelope = value;
+    const data = record(value);
+    if (data?.kind === 'advance') {
+      const { to } = data;
+      if (!exact(data, ['kind', 'to']) || typeof to !== 'number' || !Number.isSafeInteger(to) || to < this.draft.time) {
+        return 'invalid';
       }
-      if (data?.kind === 'deliver') {
-        const id = data.actor;
-        if (!exact(data, ['kind', 'actor', 'recorded']) || typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) {
-          return 'invalid';
-        }
-        const target = this.find(id);
-        if (!target) return 'stale';
-        actor = target;
-        value = data.recorded;
+      this.advance(to === 0 ? 0 : to);
+      return;
+    }
+    if (data?.kind === 'deliver') {
+      const id = data.actor;
+      if (!exact(data, ['kind', 'actor', 'recorded']) || typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) {
+        return 'invalid';
       }
+      const target = this.find(id);
+      if (!target) return 'stale';
+      actor = target;
+      envelope = data.recorded;
     }
     const chart = this.chart(actor.incarnation);
-    const delivery = readRecorded(value, chart.definition, actor.pending);
+    const delivery = readRecorded(envelope, chart.definition, actor.pending);
     if (typeof delivery === 'string') return delivery;
     if (delivery.kind === 'event') {
       const refusal = this.dispatch(actor, delivery.event);

@@ -48,35 +48,35 @@
       "input": {},
       "expect": {
         "/outcome": "accepted",
-        "/intents": [{ "kind": "invoke", "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } }],
+        "/intents": [{ "actor": 0, "kind": "invoke", "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } }],
         "/snapshot/revision": 0, "/snapshot/generation": 1,
-        "/snapshot/pending": { "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } },
-        "/trace": [{ "kind": "enter", "node": "running" }]
+        "/snapshot/actors/0/pending": [{ "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } }],
+        "/trace": [{ "actor": 0, "kind": "enter", "node": "running" }]
       }
     },
     {
       "input": { "kind": "event", "event": { "type": "EDIT", "key": "K2" } },
       "expect": {
         "/outcome": "accepted", "/intents": [],
-        "/snapshot/revision": 1, "/snapshot/context": { "key": "K2", "problem": "" },
-        "/snapshot/pending": { "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } },
-        "/trace": [{ "kind": "take", "transition": "running:on:EDIT:0" }]
+        "/snapshot/revision": 1, "/snapshot/actors/0/context": { "key": "K2", "problem": "" },
+        "/snapshot/actors/0/pending": [{ "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } }],
+        "/trace": [{ "actor": 0, "kind": "take", "transition": "running:on:EDIT:0" }]
       }
     },
     {
       "input": { "kind": "event", "event": { "type": "RESET" } },
       "expect": {
         "/outcome": "failed", "/error": "type", "/intents": [],
-        "/snapshot/revision": 1, "/snapshot/context": { "key": "K2", "problem": "" }, "/snapshot/generation": 1,
-        "/snapshot/pending": { "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } },
+        "/snapshot/revision": 1, "/snapshot/actors/0/context": { "key": "K2", "problem": "" }, "/snapshot/generation": 1,
+        "/snapshot/actors/0/pending": [{ "id": "job", "src": "work@1", "generation": 1, "request": { "key": "K1" } }],
         "/projection": {
           "machine": "Lifetime", "version": "1", "revision": 1, "status": "active",
-          "value": "running", "paths": ["running"], "tags": [], "view": { "key": "K2" }
+          "value": ["running"], "paths": ["running"], "tags": [], "view": { "key": "K2" }
         },
         "/trace": [
-          { "kind": "take", "transition": "running:on:RESET:0" },
-          { "kind": "exit", "node": "running" },
-          { "kind": "enter", "node": "running" }
+          { "actor": 0, "kind": "take", "transition": "running:on:RESET:0" },
+          { "actor": 0, "kind": "exit", "node": "running" },
+          { "actor": 0, "kind": "enter", "node": "running" }
         ]
       }
     },
@@ -85,15 +85,15 @@
       "expect": {
         "/outcome": "accepted",
         "/intents": [
-          { "kind": "stop", "id": "job", "generation": 1 },
-          { "kind": "invoke", "id": "job", "src": "work@1", "generation": 2, "request": { "key": "K2" } }
+          { "actor": 0, "kind": "stop", "id": "job", "generation": 1 },
+          { "actor": 0, "kind": "invoke", "id": "job", "src": "work@1", "generation": 2, "request": { "key": "K2" } }
         ],
         "/snapshot/revision": 2, "/snapshot/generation": 2,
-        "/snapshot/pending": { "id": "job", "src": "work@1", "generation": 2, "request": { "key": "K2" } },
+        "/snapshot/actors/0/pending": [{ "id": "job", "src": "work@1", "generation": 2, "request": { "key": "K2" } }],
         "/trace": [
-          { "kind": "take", "transition": "running:on:RESTART:0" },
-          { "kind": "exit", "node": "running" },
-          { "kind": "enter", "node": "running" }
+          { "actor": 0, "kind": "take", "transition": "running:on:RESTART:0" },
+          { "actor": 0, "kind": "exit", "node": "running" },
+          { "actor": 0, "kind": "enter", "node": "running" }
         ]
       }
     },
@@ -101,20 +101,20 @@
       "input": { "kind": "done", "id": "job", "generation": 1, "result": {}, "receipt": {} },
       "expect": {
         "/outcome": "stale", "/intents": [], "/trace": [],
-        "/snapshot/revision": 2, "/snapshot/pending/generation": 2
+        "/snapshot/revision": 2, "/snapshot/actors/0/pending/0/generation": 2
       }
     },
     {
       "input": { "kind": "error", "id": "job", "generation": 2, "error": { "code": "BUSY" } },
       "expect": {
         "/outcome": "accepted",
-        "/intents": [{ "kind": "invoke", "id": "job", "src": "work@1", "generation": 3, "request": { "key": "K2" } }],
-        "/snapshot/revision": 3, "/snapshot/context": { "key": "K2", "problem": "BUSY" },
-        "/snapshot/pending/generation": 3,
+        "/intents": [{ "actor": 0, "kind": "invoke", "id": "job", "src": "work@1", "generation": 3, "request": { "key": "K2" } }],
+        "/snapshot/revision": 3, "/snapshot/actors/0/context": { "key": "K2", "problem": "BUSY" },
+        "/snapshot/actors/0/pending/0/generation": 3,
         "/trace": [
-          { "kind": "take", "transition": "running:onError:0" },
-          { "kind": "exit", "node": "running" },
-          { "kind": "enter", "node": "running" }
+          { "actor": 0, "kind": "take", "transition": "running:onError:0" },
+          { "actor": 0, "kind": "exit", "node": "running" },
+          { "actor": 0, "kind": "enter", "node": "running" }
         ]
       }
     },
@@ -122,11 +122,11 @@
       "input": { "kind": "done", "id": "job", "generation": 3, "result": {}, "receipt": {} },
       "expect": {
         "/outcome": "accepted", "/intents": [],
-        "/snapshot/revision": 4, "/snapshot/status": "done", "/snapshot/generation": 3, "/snapshot/pending": null,
+        "/snapshot/revision": 4, "/snapshot/actors/0/status": "done", "/snapshot/generation": 3, "/snapshot/actors/0/pending": [],
         "/trace": [
-          { "kind": "take", "transition": "running:onDone:0" },
-          { "kind": "exit", "node": "running" },
-          { "kind": "enter", "node": "finished" }
+          { "actor": 0, "kind": "take", "transition": "running:onDone:0" },
+          { "actor": 0, "kind": "exit", "node": "running" },
+          { "actor": 0, "kind": "enter", "node": "finished" }
         ]
       }
     }

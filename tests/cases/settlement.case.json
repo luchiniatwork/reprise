@@ -47,43 +47,43 @@
   "turns": [
     {
       "input": {},
-      "expect": { "/outcome": "accepted", "/intents": [], "/trace": [{ "kind": "enter", "node": "idle" }] }
+      "expect": { "/outcome": "accepted", "/intents": [], "/trace": [{ "actor": 0, "kind": "enter", "node": "idle" }] }
     },
     {
       "input": { "kind": "event", "event": { "type": "START", "n": 9 } },
       "expect": {
         "/outcome": "accepted", "/intents": [],
-        "/snapshot/revision": 1, "/snapshot/status": "done",
-        "/snapshot/context": { "a": 9, "b": 1, "copy": 9, "literal": "$event.n", "last": "NEXT" },
+        "/snapshot/revision": 1, "/snapshot/actors/0/status": "done",
+        "/snapshot/actors/0/context": { "a": 9, "b": 1, "copy": 9, "literal": "$event.n", "last": "NEXT" },
         "/projection": {
           "machine": "Pipeline", "version": "1", "revision": 1, "status": "done",
-          "value": "finished", "paths": ["finished"], "tags": [], "view": { "before": 1, "after": 9 }
+          "value": ["finished"], "paths": ["finished"], "tags": [], "view": { "before": 1, "after": 9 }
         },
         "/trace": [
-          { "kind": "take", "transition": "idle:on:START:0" },
-          { "kind": "exit", "node": "idle" },
-          { "kind": "enter", "node": "primed" },
-          { "kind": "take", "transition": "primed:always:0" },
-          { "kind": "exit", "node": "primed" },
-          { "kind": "enter", "node": "ready" },
-          { "kind": "dequeue", "event": "FIRST" },
-          { "kind": "take", "transition": "ready:on:FIRST:0" },
-          { "kind": "exit", "node": "ready" },
-          { "kind": "enter", "node": "between" },
-          { "kind": "take", "transition": "between:always:0" },
-          { "kind": "exit", "node": "between" },
-          { "kind": "enter", "node": "draining" },
-          { "kind": "dequeue", "event": "SKIP" },
-          { "kind": "dequeue", "event": "DENY" },
-          { "kind": "deny", "transition": "draining:on:DENY:0" },
-          { "kind": "dequeue", "event": "NEXT" },
-          { "kind": "take", "transition": "draining:on:NEXT:0" },
-          { "kind": "dequeue", "event": "NEXT" },
-          { "kind": "take", "transition": "draining:on:NEXT:0" },
-          { "kind": "dequeue", "event": "END" },
-          { "kind": "take", "transition": "draining:on:END:0" },
-          { "kind": "exit", "node": "draining" },
-          { "kind": "enter", "node": "finished" }
+          { "actor": 0, "kind": "take", "transition": "idle:on:START:0" },
+          { "actor": 0, "kind": "exit", "node": "idle" },
+          { "actor": 0, "kind": "enter", "node": "primed" },
+          { "actor": 0, "kind": "take", "transition": "primed:always:0" },
+          { "actor": 0, "kind": "exit", "node": "primed" },
+          { "actor": 0, "kind": "enter", "node": "ready" },
+          { "actor": 0, "kind": "dequeue", "event": "FIRST" },
+          { "actor": 0, "kind": "take", "transition": "ready:on:FIRST:0" },
+          { "actor": 0, "kind": "exit", "node": "ready" },
+          { "actor": 0, "kind": "enter", "node": "between" },
+          { "actor": 0, "kind": "take", "transition": "between:always:0" },
+          { "actor": 0, "kind": "exit", "node": "between" },
+          { "actor": 0, "kind": "enter", "node": "draining" },
+          { "actor": 0, "kind": "dequeue", "event": "SKIP" },
+          { "actor": 0, "kind": "dequeue", "event": "DENY" },
+          { "actor": 0, "kind": "deny", "transition": "draining:on:DENY:0" },
+          { "actor": 0, "kind": "dequeue", "event": "NEXT" },
+          { "actor": 0, "kind": "take", "transition": "draining:on:NEXT:0" },
+          { "actor": 0, "kind": "dequeue", "event": "NEXT" },
+          { "actor": 0, "kind": "take", "transition": "draining:on:NEXT:0" },
+          { "actor": 0, "kind": "dequeue", "event": "END" },
+          { "actor": 0, "kind": "take", "transition": "draining:on:END:0" },
+          { "actor": 0, "kind": "exit", "node": "draining" },
+          { "actor": 0, "kind": "enter", "node": "finished" }
         ]
       }
     }

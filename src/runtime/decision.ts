@@ -1,8 +1,7 @@
-import { compile as compileSingle } from '../compiler.ts';
+import { compile } from '../compiler.ts';
 import { canonical } from '../compiler/data.ts';
-import * as single from '../core.ts';
+import * as core from '../core.ts';
 import { exact, record } from '../core/ingress.ts';
-import * as tree from '../extended.ts';
 import type { Accepted, Attempt, Cause, Decision, Definition, Effect, Entry, Ingress, Outcome } from './contract.ts';
 
 // Use the same data boundary as compilation. No getter/toJSON calls or lossy JSON coercion.
@@ -24,19 +23,13 @@ export function checkTimeline(value: unknown) {
 }
 
 export async function compileSource(machine: unknown, bindings?: unknown): Promise<Definition> {
-  const format = record(machine)?.format;
-  requireData(format === 'statechart/1' || format === 'statechart/2', 'Unsupported machine format');
-  const compile = format === 'statechart/1' ? compileSingle : tree.compile;
   const result = await compile(machine, bindings);
   if (!result.ok) throw new Error(`Invalid definition: ${canonical(result.diagnostics)}`);
   return result.definition;
 }
 
 export function pending(snapshot: Accepted['snapshot'], timeline: string): Effect[] {
-  if ('actors' in snapshot) {
-    return snapshot.actors.flatMap(actor => actor.pending.map(work => ({ ...work, actor: actor.incarnation, timeline })));
-  }
-  return snapshot.pending ? [{ ...snapshot.pending, actor: 0, timeline }] : [];
+  return snapshot.actors.flatMap(actor => actor.pending.map(work => ({ ...work, actor: actor.incarnation, timeline })));
 }
 
 export function eventCause(timeline: string, event: unknown): Attempt {
@@ -85,9 +78,7 @@ function step(definition: Definition, previous: Accepted, timeline: string, caus
     // Leave ordinary stale/invalid envelope disposition (including schema checks) to the core.
     if (match && (match.src !== worker.src || canonical(match.request) !== canonical(worker.request))) return refused('stale');
   }
-  if (definition.profile === tree.PROFILE && 'actors' in snapshot) return tree.step(definition, snapshot, recorded);
-  if (definition.profile !== tree.PROFILE && !('actors' in snapshot)) return single.step(definition, snapshot, recorded);
-  throw new Error('Incompatible checkpoint profile');
+  return core.step(definition, snapshot, recorded);
 }
 
 // The only transition boundary for recording, verification, forks and search.
@@ -95,14 +86,13 @@ export function decide(definition: Definition, previous: Accepted | null, timeli
   let decision: Decision;
   if (position === 0) {
     requireData(keys(cause, 'kind', 'input') && 'kind' in cause && cause.kind === 'initialize', 'Missing initialization');
-    decision = definition.profile === tree.PROFILE
-      ? tree.initialize(definition, cause.input) : single.initialize(definition, cause.input);
+    decision = core.initialize(definition, cause.input);
   } else {
     requireData(previous && record(cause) && 'recorded' in cause, `Unavailable ingress at position ${position}`);
     decision = step(definition, previous, timeline, cause);
   }
   const snapshot = decision.snapshot;
-  if (snapshot && 'actors' in snapshot) {
+  if (snapshot) {
     requireData(!snapshot.mail.length && snapshot.actors.every(actor => !actor.queue.length), 'Unsettled decision');
   }
   return { position, timeline, revision: snapshot?.revision ?? null, cause, decision };

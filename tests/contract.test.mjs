@@ -64,14 +64,14 @@ test('worked case uses the case envelope and addresses the authored parent trans
     '/outcome': 'accepted', '/intents': [], '/projection': { ...customer, ...projection }, '/trace': trace,
   });
   expect(init.expect).toEqual(accepted({
-    revision: 0, status: 'active', value: child, paths: ['open', child], tags: open.tags,
-  }, [{ kind: 'enter', node: 'open' }, { kind: 'enter', node: child }]));
+    revision: 0, status: 'active', value: [child], paths: ['open', child], tags: open.tags,
+  }, [{ actor: 0, kind: 'enter', node: 'open' }, { actor: 0, kind: 'enter', node: child }]));
   expect(cancel.expect).toEqual(accepted({
-    revision: 1, status: 'done', value: target, paths: [target], tags: [],
+    revision: 1, status: 'done', value: [target], paths: [target], tags: [],
   }, [
-    { kind: 'take', transition: 'open:on:CANCEL:0' },
-    { kind: 'exit', node: child },
-    { kind: 'exit', node: 'open' },
-    { kind: 'enter', node: target },
+    { actor: 0, kind: 'take', transition: 'open:on:CANCEL:0' },
+    { actor: 0, kind: 'exit', node: child },
+    { actor: 0, kind: 'exit', node: 'open' },
+    { actor: 0, kind: 'enter', node: target },
   ]));
 });

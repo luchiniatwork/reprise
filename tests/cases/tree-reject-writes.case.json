@@ -2,7 +2,7 @@
   "format": "statechart-case/1",
   "name": "Wildcard and exact handlers cannot both write count",
   "machine": { "inline": {
-    "format": "statechart/2", "id": "Writers", "version": "1", "initial": "p",
+    "format": "statechart/1", "id": "Writers", "version": "1", "initial": "p",
     "context": { "count": 0 }, "contextSchema": { "count": "integer" },
     "events": { "item.add": {} },
     "states": { "p": { "type": "parallel", "regions": ["z", "a"], "states": {

@@ -1,5 +1,5 @@
-import { PROFILE, type Bindings, type Definition, type FieldType, type Schema } from '../contract.ts';
-import { PROFILE as TREE, TREE_LIMIT, type Definition as Tree } from '../extended-contract.ts';
+import { PROFILE, TREE_LIMIT, type Bindings, type Definition, type FieldType } from '../contract.ts';
+import type { Relations } from './actions.ts';
 import {
   Invalid, canonical, checked, distinct, fail, isName, members, pointer, name, readMap,
   record, schema, version as readVersion,
@@ -15,14 +15,13 @@ export async function fingerprint(json: string): Promise<string> {
   return `sha256:${hex.join('')}`;
 }
 
-function declarations(machine: unknown, format: 'statechart/1' | 'statechart/2') {
+function declarations(machine: unknown) {
   const raw = record(machine, '/machine');
-  if (raw.format !== format) {
-    fail(raw.format === undefined ? 'shape' : 'unsupported', '/machine/format', `Expected ${format}`);
+  if (raw.format !== 'statechart/1') {
+    fail(raw.format === undefined ? 'shape' : 'unsupported', '/machine/format', 'Expected statechart/1');
   }
   const required = ['id', 'version', 'initial', 'states'];
-  const optional = ['input', 'events', 'context', 'contextSchema', 'publicView', 'indexes', 'recovery'];
-  if (format === 'statechart/2') optional.push('children');
+  const optional = ['input', 'events', 'context', 'contextSchema', 'publicView', 'indexes', 'recovery', 'children'];
   members(raw, '/machine', ['format', ...required, ...optional], required);
   const id = name(raw.id, '/machine/id');
   const version = readVersion(raw.version, '/machine/version');
@@ -59,9 +58,7 @@ function declarations(machine: unknown, format: 'statechart/1' | 'statechart/2')
   return { raw, rules, scopes, contract, common: { id, version, input, context, contextSchema, publicView } };
 }
 
-type Relations = { children: Tree['children']; parent?: Record<string, Schema> };
-
-function build(data: ReturnType<typeof declarations>, bindings: Bindings, relations?: Relations) {
+function build(data: ReturnType<typeof declarations>, bindings: Bindings, relations: Relations) {
   const { raw, scopes, contract, common, rules } = data;
   const { initial, graph: compiled, sourceMap, invocations, quiescent } =
     graph(raw, bindings, scopes, contract.events, relations);
@@ -73,30 +70,24 @@ function build(data: ReturnType<typeof declarations>, bindings: Bindings, relati
   };
 }
 
-export function definition(machine: unknown, bindings: Bindings): Omit<Definition, 'fingerprint'> {
-  const data = build(declarations(machine, 'statechart/1'), bindings);
-  // Without relations graph() permits only v1 nodes, actions and triggers.
-  return { ...data, profile: PROFILE, graph: data.graph as Definition['graph'] };
-}
-
-export async function treeDefinition(
+export async function definition(
   machine: unknown, bindings: Bindings, depth = 1, parent?: Relations['parent'],
-): Promise<Tree> {
+): Promise<Definition> {
   if (depth > TREE_LIMIT) fail('shape', '/machine', 'Too many nested child definitions');
-  const data = declarations(machine, 'statechart/2');
-  const children: Tree['children'] = {};
+  const data = declarations(machine);
+  const children: Definition['children'] = {};
   const sources = record(data.raw.children === undefined ? {} : data.raw.children, '/machine/children');
   for (const key of Object.keys(sources).sort()) {
     const path = pointer('/machine/children', key);
     name(key, path);
     try {
-      children[key] = await treeDefinition(sources[key], bindings, depth + 1, data.contract.events);
+      children[key] = await definition(sources[key], bindings, depth + 1, data.contract.events);
     } catch (error) {
       if (!(error instanceof Invalid)) throw error;
       throw new Invalid(error.diagnostics.map(d => ({ ...d, path: path + d.path.slice('/machine'.length) })));
     }
   }
   const compiled = build(data, bindings, { children, parent });
-  const json = canonical({ profile: TREE, machine, bindings });
-  return { ...compiled, profile: TREE, children, fingerprint: await fingerprint(json) };
+  const json = canonical({ profile: PROFILE, machine, bindings });
+  return { ...compiled, profile: PROFILE, children, fingerprint: await fingerprint(json) };
 }

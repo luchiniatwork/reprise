@@ -2,18 +2,18 @@
   "format": "statechart-case/1",
   "name": "Invoke restart and stale delivery; spawned lifetime crosses owner state exit; child final sends first",
   "machine": { "inline": {
-    "format": "statechart/2", "id": "Family", "version": "1", "initial": "active",
+    "format": "statechart/1", "id": "Family", "version": "1", "initial": "active",
     "context": { "seen": false }, "contextSchema": { "seen": "boolean" },
     "events": { "AGAIN": {}, "STOP": {}, "REPORT": {}, "END": {} },
     "children": {
       "task": {
-        "format": "statechart/2", "id": "Task", "version": "1", "initial": "a", "events": { "QUIT": {} },
+        "format": "statechart/1", "id": "Task", "version": "1", "initial": "a", "events": { "QUIT": {} },
         "states": {
           "a": { "on": { "QUIT": { "target": "b" } } },
           "b": { "type": "final", "entry": { "sendTo": [{ "to": "$parent", "event": "REPORT", "payload": {} }] } }
         }
       },
-      "pet": { "format": "statechart/2", "id": "Pet", "version": "1", "initial": "a", "states": { "a": {} } }
+      "pet": { "format": "statechart/1", "id": "Pet", "version": "1", "initial": "a", "states": { "a": {} } }
     },
     "states": {
       "active": {
@@ -27,7 +27,7 @@
       "rest": { "on": { "STOP": { "stop": "pet" } } }
     }
   } },
-  "compile": { "ok": true, "checks": { "/children/task/profile": "reprise-core/2" } },
+  "compile": { "ok": true, "checks": { "/children/task/profile": "reprise-core/1" } },
   "turns": [
     { "input": {}, "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/actors/1/incarnation": 1,
       "/snapshot/actors/1/owner": "active", "/snapshot/actors/1/slot": "task" } },

@@ -14,12 +14,12 @@
         "/intents": [],
         "/projection": {
           "machine": "Order", "version": "2", "revision": 0, "status": "active",
-          "value": "open.awaitingPayment", "paths": ["open", "open.awaitingPayment"],
+          "value": ["open.awaitingPayment"], "paths": ["open", "open.awaitingPayment"],
           "tags": ["open"], "view": { "customerId": "C7" }
         },
         "/trace": [
-          { "kind": "enter", "node": "open" },
-          { "kind": "enter", "node": "open.awaitingPayment" }
+          { "actor": 0, "kind": "enter", "node": "open" },
+          { "actor": 0, "kind": "enter", "node": "open.awaitingPayment" }
         ]
       }
     },
@@ -30,14 +30,14 @@
         "/intents": [],
         "/projection": {
           "machine": "Order", "version": "2", "revision": 1, "status": "done",
-          "value": "cancelled", "paths": ["cancelled"],
+          "value": ["cancelled"], "paths": ["cancelled"],
           "tags": [], "view": { "customerId": "C7" }
         },
         "/trace": [
-          { "kind": "take", "transition": "open:on:CANCEL:0" },
-          { "kind": "exit", "node": "open.awaitingPayment" },
-          { "kind": "exit", "node": "open" },
-          { "kind": "enter", "node": "cancelled" }
+          { "actor": 0, "kind": "take", "transition": "open:on:CANCEL:0" },
+          { "actor": 0, "kind": "exit", "node": "open.awaitingPayment" },
+          { "actor": 0, "kind": "exit", "node": "open" },
+          { "actor": 0, "kind": "enter", "node": "cancelled" }
         ]
       }
     }

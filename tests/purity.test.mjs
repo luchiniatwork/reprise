@@ -2,7 +2,6 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { Transpiler } from 'bun';
 import { expect, test } from 'bun:test';
-import * as tree from '../src/extended.ts';
 import { compile } from '../src/compiler.ts';
 import { initialize, step } from '../src/core.ts';
 import booking from '../examples/booking.machine.json';
@@ -20,7 +19,7 @@ test('compiler and interpreter depend only on local code, not adapters, I/O, clo
   define['crypto.subtle.digest'] = 'digest';
   const ts = new Transpiler({ loader: 'ts', define });
   const root = realpathSync(join(import.meta.dir, '../src'));
-  const modules = new Set([join(root, 'compiler.ts'), join(root, 'core.ts'), join(root, 'extended.ts')]);
+  const modules = new Set([join(root, 'compiler.ts'), join(root, 'core.ts')]);
   for (const path of modules) {
     const js = ts.transformSync(readFileSync(path, 'utf8'));
     expect(js.match(/\bFORBIDDEN_\w+|\bimport\s*\(/g), path).toBeNull();
@@ -37,7 +36,7 @@ test('real booking, child workers and virtual deadlines run with ambient capabil
   const { definition: single } = await compile(booking, bindings);
   const source = JSON.parse(JSON.stringify(workers.machine.inline));
   source.states.run.after = [{ delay: 5, target: 'run' }];
-  const { definition } = await tree.compile(source, workers.bindings.inline);
+  const { definition } = await compile(source, workers.bindings.inline);
   const calls = [];
   const restore = [];
   function trap(object, key) {
@@ -56,12 +55,12 @@ test('real booking, child workers and virtual deadlines run with ambient capabil
       trap(globalThis, key);
     }
     trap(Math, 'random');
-    for (const key of ['file', 'write', 'spawn', 'connect']) trap(Bun, key);
+    for (const key of ['file', 'write', 'spawn', 'connect']) trap(globalThis.Bun, key);
     const start = initialize(single, { customerId: 'C', showId: 'S' });
     reserved = step(single, start.snapshot, { kind: 'event', event: { type: 'RESERVE', seatId: 'A1' } });
-    const root = tree.initialize(definition, {});
-    advanced = tree.step(definition, root.snapshot, { kind: 'advance', to: 5 });
-    finished = tree.step(definition, advanced.snapshot, workers.turns.at(-1).input);
+    const root = initialize(definition, {});
+    advanced = step(definition, root.snapshot, { kind: 'advance', to: 5 });
+    finished = step(definition, advanced.snapshot, workers.turns.at(-1).input);
   } finally {
     for (const undo of restore.reverse()) undo();
   }

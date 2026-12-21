@@ -3,7 +3,7 @@ import { createActor, type LocalActor } from '../src/runtime.ts';
 import booking from './booking.machine.json';
 import bindings from './booking.bindings.json';
 import order from './order.machine.json';
-import proof from './proof.tree.json';
+import proof from './proof.machine.json';
 import proofBindings from './proof.bindings.json';
 
 export function reserve(actor: LocalActor, seatId: string, reservationId: string, messageId: string) {

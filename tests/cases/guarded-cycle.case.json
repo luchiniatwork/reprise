@@ -34,24 +34,24 @@
   "turns": [
     {
       "input": {},
-      "expect": { "/outcome": "accepted", "/intents": [], "/trace": [{ "kind": "enter", "node": "idle" }] }
+      "expect": { "/outcome": "accepted", "/intents": [], "/trace": [{ "actor": 0, "kind": "enter", "node": "idle" }] }
     },
     {
       "input": { "kind": "event", "event": { "type": "RUN", "spin": true } },
       "expect": {
         "/outcome": "failed", "/error": "limit", "/intents": [],
-        "/snapshot/revision": 0, "/snapshot/value": "idle", "/snapshot/context": { "spin": false },
-        "/snapshot/generation": 0, "/snapshot/pending": null,
+        "/snapshot/revision": 0, "/snapshot/actors/0/value": ["idle"], "/snapshot/actors/0/context": { "spin": false },
+        "/snapshot/generation": 0, "/snapshot/actors/0/pending": [],
         "/projection": {
           "machine": "Cycle", "version": "1", "revision": 0, "status": "active",
-          "value": "idle", "paths": ["idle"], "tags": [], "view": {}
+          "value": ["idle"], "paths": ["idle"], "tags": [], "view": {}
         },
-        "/trace/0": { "kind": "take", "transition": "idle:on:RUN:0" },
-        "/trace/3": { "kind": "guard", "transition": "busy:always:0", "pass": true },
-        "/trace/396": { "kind": "take", "transition": "busy:always:0" },
-        "/trace/397": { "kind": "exit", "node": "busy" },
-        "/trace/398": { "kind": "enter", "node": "busy" },
-        "/trace/399": { "kind": "guard", "transition": "busy:always:0", "pass": true }
+        "/trace/0": { "actor": 0, "kind": "take", "transition": "idle:on:RUN:0" },
+        "/trace/3": { "actor": 0, "kind": "guard", "transition": "busy:always:0", "pass": true },
+        "/trace/396": { "actor": 0, "kind": "take", "transition": "busy:always:0" },
+        "/trace/397": { "actor": 0, "kind": "exit", "node": "busy" },
+        "/trace/398": { "actor": 0, "kind": "enter", "node": "busy" },
+        "/trace/399": { "actor": 0, "kind": "guard", "transition": "busy:always:0", "pass": true }
       }
     },
     {
@@ -59,19 +59,19 @@
       "expect": {
         "/outcome": "accepted",
         "/intents": [
-          { "kind": "invoke", "id": "job", "src": "work@1", "generation": 1, "request": {} },
-          { "kind": "stop", "id": "job", "generation": 1 }
+          { "actor": 0, "kind": "invoke", "id": "job", "src": "work@1", "generation": 1, "request": {} },
+          { "actor": 0, "kind": "stop", "id": "job", "generation": 1 }
         ],
-        "/snapshot/revision": 1, "/snapshot/value": "done", "/snapshot/status": "done",
-        "/snapshot/generation": 1, "/snapshot/pending": null,
+        "/snapshot/revision": 1, "/snapshot/actors/0/value": ["done"], "/snapshot/actors/0/status": "done",
+        "/snapshot/generation": 1, "/snapshot/actors/0/pending": [],
         "/trace": [
-          { "kind": "take", "transition": "idle:on:RUN:0" },
-          { "kind": "exit", "node": "idle" },
-          { "kind": "enter", "node": "busy" },
-          { "kind": "guard", "transition": "busy:always:0", "pass": false },
-          { "kind": "take", "transition": "busy:always:1" },
-          { "kind": "exit", "node": "busy" },
-          { "kind": "enter", "node": "done" }
+          { "actor": 0, "kind": "take", "transition": "idle:on:RUN:0" },
+          { "actor": 0, "kind": "exit", "node": "idle" },
+          { "actor": 0, "kind": "enter", "node": "busy" },
+          { "actor": 0, "kind": "guard", "transition": "busy:always:0", "pass": false },
+          { "actor": 0, "kind": "take", "transition": "busy:always:1" },
+          { "actor": 0, "kind": "exit", "node": "busy" },
+          { "actor": 0, "kind": "enter", "node": "done" }
         ]
       }
     }

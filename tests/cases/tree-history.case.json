@@ -2,7 +2,7 @@
   "format": "statechart-case/1",
   "name": "History defaults first; deep resumes leaves, shallow resumes only immediate children",
   "machine": { "inline": {
-    "format": "statechart/2", "id": "Memory", "version": "1", "initial": "away",
+    "format": "statechart/1", "id": "Memory", "version": "1", "initial": "away",
     "events": { "DEEP": {}, "SHALLOW": {}, "MORE": {}, "BACK": {} },
     "states": {
       "away": { "on": {

@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 import schema from '../specs/case.schema.json';
 import { compile } from '../src/compiler.ts';
-import * as single from '../src/core.ts';
-import * as tree from '../src/extended.ts';
+import { initialize, step } from '../src/core.ts';
 import { readCases, readSource } from './case-files.mjs';
 
 const pointerPattern = new RegExp(schema.$defs.pointer.pattern);
 
-function atPointer(value, pointer, label) {
+function atPointer(root, pointer, label) {
+  let value = root;
   if (!pointerPattern.test(pointer)) throw new Error(`${label}: invalid JSON Pointer`);
   for (const token of pointer.split('/').slice(1)) {
     const key = token.replaceAll('~1', '/').replaceAll('~0', '~');
@@ -56,9 +56,7 @@ const json = value => JSON.parse(JSON.stringify(value));
 // the checkpoint used for the next turn, including after an unsuccessful step.
 async function run(sources, { compile: expected, turns = [] }, where, copy = value => value) {
   const prepare = value => freeze(copy(value));
-  const extended = sources[0]?.format === 'statechart/2';
-  const { initialize, step } = extended ? tree : single;
-  const result = await (extended ? tree.compile : compile)(...prepare(sources));
+  const result = await compile(...prepare(sources));
   expect(result.ok, `${where} compile: ${JSON.stringify(result.diagnostics ?? [])}`).toBe(expected.ok);
   if (!result.ok) return { diagnostics: checkFailure(result, expected.diagnostics, where) };
 

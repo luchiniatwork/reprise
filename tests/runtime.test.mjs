@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createActor, Divergence, importJournal } from '../src/runtime.ts';
 import { initialize, step } from '../src/core.ts';
-import * as tree from '../src/extended.ts';
 import { readCases, readSource } from './case-files.mjs';
 import { bookingHistory, orderHistory, reserve } from '../examples/local.mjs';
 import machine from '../examples/booking.machine.json';
@@ -16,18 +15,17 @@ const refused = { kind: 'error', error: { code: 'REFUSED' } };
 const search = { maxDepth: 4, maxStates: 12, maxSteps: 36 };
 const command = (type, fields) => ({ recorded: { kind: 'event', event: { type, ...fields } } });
 
-test('every portable turn survives recording, JSON import and full replay under its original profile', async () => {
+test('every portable turn survives recording, JSON import and full replay', async () => {
   for (const { path, fixture } of readCases()) {
     if (!fixture.turns) continue;
     const machine = readSource(fixture.machine);
     const sources = fixture.bindings ? { bindings: readSource(fixture.bindings) } : {};
     const actor = await createActor({ timeline: path, machine, ...sources, input: fixture.turns[0].input });
     const { definition, entries: [start] } = actor.inspect();
-    const core = machine.format === 'statechart/2' ? tree : { initialize, step };
     const requests = new Map();
     let state;
     for (const [position, { input }] of fixture.turns.entries()) {
-      const expected = position ? core.step(definition, state, input) : core.initialize(definition, input);
+      const expected = position ? step(definition, state, input) : initialize(definition, input);
       const reply = input.kind === 'deliver' ? input.recorded : input;
       const address = input.kind === 'deliver' ? input.actor : 0;
       const cause = { timeline: path, recorded: input };
@@ -38,7 +36,7 @@ test('every portable turn survives recording, JSON import and full replay under 
       const entry = position ? actor.record(cause) : start;
       expect(entry.decision, `${path} turn ${position}`).toStrictEqual(expected);
       for (const intent of entry.decision.intents) {
-        if (intent.kind === 'invoke') requests.set(`${intent.actor ?? 0}:${intent.id}:${intent.generation}`,
+        if (intent.kind === 'invoke') requests.set(`${intent.actor}:${intent.id}:${intent.generation}`,
           { src: intent.src, request: intent.request });
       }
       state = expected.snapshot;
@@ -64,7 +62,7 @@ test('the original A1 recording matches every core output, receipt and genesis/c
   expect(actor.at(1).pending[0]).toMatchObject({ timeline: actor.timeline, actor: 0, id: 'reserve', generation: 1,
     request: { seatId: 'A1', showId: 'S9' } });
   expect(actor.at(3).pending[0]).toMatchObject({ id: 'notice', generation: 2, request: { reservationId: 'R7' } });
-  expect(actor.getSnapshot()).toMatchObject({ revision: 4, value: 'confirmed', view: { seatId: 'A1' } });
+  expect(actor.getSnapshot()).toMatchObject({ revision: 4, value: ['confirmed'], view: { seatId: 'A1' } });
   const saved = copy(await actor.export());
   const fresh = await importJournal(saved);
   expect(await fresh.export()).toStrictEqual(saved);
@@ -100,7 +98,7 @@ test('fork 0, pending inventory and nested branches never borrow receipts or mut
   sandbox.resolve(fresh, { kind: 'done', result: fake, receipt: fake });
   sandbox.send({ type: 'CONFIRM' });
   sandbox.resolve(sandbox.at(3).pending[0], { kind: 'done', result: {}, receipt: { messageId: 'fake-M' } });
-  expect(sandbox.getSnapshot()).toMatchObject({ value: 'confirmed', view: { seatId: 'A2' } });
+  expect(sandbox.getSnapshot()).toMatchObject({ value: ['confirmed'], view: { seatId: 'A2' } });
   expect((await importJournal(await sandbox.export())).replay().entries).toStrictEqual(sandbox.inspect().entries);
 
   const pending = actor.fork(1, 'before-confirmation');
@@ -126,7 +124,7 @@ test('unknown, stale, error, malformed, unhandled and trailing attempts have pos
   actor.send(a1);
   const work = actor.at(1).pending[0];
   actor.send(booking.turns[2].input); // public send cannot choose a trusted envelope
-  actor.advance(5); // v1 has no clock
+  actor.advance(-1); // invalid absolute tick
   actor.resolve(work, { kind: 'unknown' });
   actor.resolve(work, { ...success, receipt: {} });
   expect(actor.at(1).pending).toStrictEqual([work]);
@@ -170,16 +168,16 @@ test('snapshots, arguments, observers, exports, errors and returned decisions ca
   const event = copy(a1);
   const entry = actor.send(event);
   event.seatId = 'changed';
-  entry.decision.snapshot.context.seatId = 'changed';
+  entry.decision.snapshot.actors[0].context.seatId = 'changed';
   entry.cause.recorded.event.seatId = 'changed';
   entry.decision.intents[0].request.seatId = 'changed';
   actor.send({ type: 'CONFIRM' });
   actor.inspect().definition.graph.nodes.length = 0;
   actor.inspect().entries.length = 0;
   actor.getSnapshot().view.seatId = 'changed';
-  actor.replay().entries[1].decision.snapshot.pending.request.seatId = 'changed';
+  actor.replay().entries[1].decision.snapshot.actors[0].pending[0].request.seatId = 'changed';
   const from = actor.at(1);
-  from.decision.snapshot.pending.request.seatId = 'changed';
+  from.decision.snapshot.actors[0].pending[0].request.seatId = 'changed';
   let mismatch;
   try { actor.replay({ from }); } catch (error) { mismatch = error; }
   expect(mismatch).toBeInstanceOf(Divergence);
@@ -189,7 +187,7 @@ test('snapshots, arguments, observers, exports, errors and returned decisions ca
   actor.resolve(actor.at(1).pending[0], success);
   const old = await exporting;
   const importing = importJournal(old);
-  old.entries[0].decision.snapshot.input.showId = 'changed';
+  old.entries[0].decision.snapshot.actors[0].input.showId = 'changed';
   const restored = await importing;
   expect(restored.getSnapshot()).toEqual(seen[0][0]);
   expect(seen).toHaveLength(1);
@@ -198,7 +196,7 @@ test('snapshots, arguments, observers, exports, errors and returned decisions ca
   expect(reentry).toEqual(['Reentrant writes are not allowed']);
   expect(restored.at(1).pending[0].request.seatId).toBe('A1');
   expect(actor.inspect().entries[1].cause.recorded.event).toEqual(a1);
-  expect(actor.getSnapshot().value).toBe('reserved');
+  expect(actor.getSnapshot().value).toEqual(['reserved']);
 });
 
 test('first divergence reports differing private state, ordered intent, trace, input and receipt-only edits', async () => {
@@ -206,7 +204,7 @@ test('first divergence reports differing private state, ordered intent, trace, i
   const corrupt = async (position, update) => {
     const data = copy(saved);
     update(data.entries[position]);
-    data.entries[4].decision.snapshot.status = 'bad'; // must not mask the first defect
+    data.entries[4].decision.snapshot.actors[0].status = 'bad'; // must not mask the first defect
     let error;
     try { await importJournal(data); } catch (caught) { error = caught; }
     expect(error).toBeInstanceOf(Divergence);
@@ -274,14 +272,17 @@ test('Order paths use exact public fields, shortest evidence and the same interp
   const actor = await orderHistory();
   expect(actor.at(1).decision.projection).toMatchObject({ machine: 'Order', version: '2', paths: ['open', 'open.readyToShip'],
     tags: ['open'], view: { customerId: 'C7' } });
-  expect((await importJournal(await actor.export())).replay().checkpoint.decision.projection.value).toBe('shipped');
+  expect((await importJournal(await actor.export())).replay().checkpoint.decision.projection.value).toEqual(['shipped']);
   const start = actor.fork(0, 'order-branches');
   const samples = ['PAYMENT_RECEIVED', 'DISPATCHED', 'CANCEL'].map(type => command(type));
   const result = start.explore({ ...search, samples });
-  expect(result.nodes.map(n => [n.decision.snapshot.value, n.path])).toEqual([
-    ['open.awaitingPayment', []], ['open.readyToShip', [0]], ['cancelled', [2]], ['shipped', [0, 1]],
+  expect(result.nodes.map(n => [n.decision.projection.value[0], n.path])).toEqual([
+    ['open.awaitingPayment', []], ['open.readyToShip', [0]], ['cancelled', [2]], ['shipped', [0, 1]], ['cancelled', [0, 2]],
   ]);
-  expect(result.edges.find(e => e.from === 1 && e.sample === 2).to).toBe(2); // same final via longer route
+  // Both cancellations project the same leaf but remember different children of open.
+  expect(result.edges.find(e => e.from === 1 && e.sample === 2).to).toBe(4);
+  expect(result.nodes[2].decision.snapshot.actors[0].history.open).toEqual(['open.awaitingPayment']);
+  expect(result.nodes[4].decision.snapshot.actors[0].history.open).toEqual(['open.readyToShip']);
   expect(result.edges[1].decision.outcome).toBe('unhandled');
   expect(result.limits).toEqual([]);
   for (const [i, node] of result.nodes.entries()) {
@@ -289,10 +290,10 @@ test('Order paths use exact public fields, shortest evidence and the same interp
     for (const index of node.path) fork.send(samples[index].recorded.event);
     expect(fork.at(node.path.length).decision).toStrictEqual(node.decision);
   }
-  result.nodes[0].decision.snapshot.context.extra = true;
-  expect(start.at(0).decision.snapshot.context).toEqual({});
+  result.nodes[0].decision.snapshot.actors[0].context.extra = true;
+  expect(start.at(0).decision.snapshot.actors[0].context).toEqual({});
   expect(start.getSnapshot().revision).toBe(0);
-  expect(actor.getSnapshot().value).toBe('shipped');
+  expect(actor.getSnapshot().value).toEqual(['shipped']);
 });
 
 test('exploration varies payloads and request-bound outcomes, caps demand and rejects unbounded options', async () => {

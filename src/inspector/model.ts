@@ -3,24 +3,20 @@ import { canonical } from '../compiler/data.ts';
 import { Chart } from '../core/chart.ts';
 import { readInput, record } from '../core/ingress.ts';
 import { Divergence, type Definition, type Effect, type Entry, type LocalActor, type Outcome } from '../runtime.ts';
-import type { Actor, Definition as Tree } from '../extended-contract.ts';
+import type { Actor } from '../contract.ts';
 
 function actors(entry?: Entry) {
-  const snapshot = entry?.decision.snapshot;
-  return snapshot && 'actors' in snapshot ? snapshot.actors : [];
+  return entry?.decision.snapshot?.actors ?? [];
 }
 
 // Include lifetimes that ended in this turn, so their last transitions remain inspectable.
 function charts(definition: Definition, entry: Entry, previous?: Entry) {
-  if (!('children' in definition)) {
-    return [{ definition, incarnation: 0, lifetime: 'Root', leaves: entry.decision.projection?.paths ?? [] }];
-  }
   const current = actors(entry);
   const byId = new Map([...actors(previous), ...current].map(actor => [actor.incarnation, actor]));
-  function pinned(actor: Actor): Tree {
+  function pinned(actor: Actor): Definition {
     const parent = actor.parent === null ? null : byId.get(actor.parent);
     const chart = actor.incarnation === 0 ? definition : parent && actor.slot && pinned(parent).children[actor.slot];
-    if (!chart || !('children' in chart) || chart.fingerprint !== actor.fingerprint) {
+    if (!chart || chart.fingerprint !== actor.fingerprint) {
       throw new Error(`Missing pinned definition for actor #${actor.incarnation}`);
     }
     return chart;
@@ -72,7 +68,7 @@ export function createInspector(sources: LocalActor[]) {
     const point = entry.revision === null ? null : actor.at(entry.revision);
     const snapshot = point?.decision.snapshot;
     const projection = point?.decision.projection;
-    const leaves = projection ? (Array.isArray(projection.value) ? projection.value : [projection.value]) : [];
+    const leaves = projection?.value ?? [];
     const eventTypes = projection?.status === 'active' ? new Chart(definition).eventTypes(leaves) : [];
     const events = Object.fromEntries(eventTypes.map(type => [type, definition.public.events[type]]));
     return {
@@ -81,7 +77,7 @@ export function createInspector(sources: LocalActor[]) {
       entries, entry, definition, lineage, point, events,
       writable: !!point && actor.sandbox && entry.position === last,
       charts: charts(definition, entry, entries[entry.position - 1]),
-      clock: snapshot && 'actors' in snapshot ? { time: snapshot.time, timers: snapshot.timers } : null,
+      clock: snapshot ? { time: snapshot.time, timers: snapshot.timers } : null,
     };
   }
 
@@ -126,10 +122,7 @@ export function createInspector(sources: LocalActor[]) {
       // The runtime checks the outcome against this exact worker’s schemas, recording invalid attempts.
       return actor.resolve(current, outcome);
     }),
-    advance: (to: number) => write(({ clock }) => {
-      if (!clock) throw new Error('This profile has no virtual clock');
-      return actor.advance(to);
-    }),
+    advance: (to: number) => write(() => actor.advance(to)),
   };
 }
 

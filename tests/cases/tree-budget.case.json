@@ -2,7 +2,7 @@
   "format": "statechart-case/1",
   "name": "Virtual recurring re-entry commits exactly 100 units, rolls back 101st including timer queue",
   "machine": { "inline": {
-    "format": "statechart/2", "id": "Pulse", "version": "1", "initial": "a",
+    "format": "statechart/1", "id": "Pulse", "version": "1", "initial": "a",
     "states": { "a": { "after": [{ "delay": 1, "target": "a" }] } }
   } },
   "compile": { "ok": true },

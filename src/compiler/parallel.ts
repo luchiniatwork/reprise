@@ -1,5 +1,4 @@
-import type { Schema } from '../contract.ts';
-import type { Actions, Edge, State } from '../extended-contract.ts';
+import type { Actions, Edge, Schema, State } from '../contract.ts';
 import { fail } from './data.ts';
 
 const within = (root: string, id: string) => root === id || id.startsWith(`${root}.`);

@@ -7,12 +7,12 @@ import { initialize, step } from '../src/core.ts';
 
 const roundTrip = value => JSON.parse(JSON.stringify(value));
 const event = (type, fields = {}) => ({ kind: 'event', event: { type, ...fields } });
-const enter = node => ({ kind: 'enter', node });
-const exit = node => ({ kind: 'exit', node });
-const guard = (transition, pass) => ({ kind: 'guard', transition, pass });
-const take = transition => ({ kind: 'take', transition });
-const deny = transition => ({ kind: 'deny', transition });
-const dequeue = event => ({ kind: 'dequeue', event });
+const enter = node => ({ actor: 0, kind: 'enter', node });
+const exit = node => ({ actor: 0, kind: 'exit', node });
+const guard = (transition, pass) => ({ actor: 0, kind: 'guard', transition, pass });
+const take = transition => ({ actor: 0, kind: 'take', transition });
+const deny = transition => ({ actor: 0, kind: 'deny', transition });
+const dequeue = event => ({ actor: 0, kind: 'dequeue', event });
 const base = { format: 'statechart/1', id: 'Test', version: '1', initial: 'a' };
 
 function freeze(value) {
@@ -41,8 +41,13 @@ test('booking requests work, waits for recorded success and replays from frozen 
   const def = await compiled(booking, bindings);
   const start = initialize(def, freeze({ ...customer }));
   expect(start.snapshot).toEqual({
-    fingerprint: def.fingerprint, revision: 0, status: 'active', value: 'draft', input: customer,
-    context: { seatId: null, reservationId: null }, generation: 0, pending: null,
+    profile: 'reprise-core/1', fingerprint: def.fingerprint, revision: 0, time: 0,
+    generation: 0, occurrence: 0, incarnation: 0, timers: [], mail: [],
+    actors: [{
+      incarnation: 0, parent: null, slot: null, owner: null, fingerprint: def.fingerprint,
+      status: 'active', value: ['draft'], input: customer, history: {}, queue: [],
+      context: { seatId: null, reservationId: null }, pending: [],
+    }],
   });
   expect(initialize(roundTrip(def), roundTrip(customer))).toEqual(start);
   let previous = start;
@@ -63,13 +68,13 @@ test('booking requests work, waits for recorded success and replays from frozen 
     expect(result).toEqual(roundTrip(result));
     expect(step(roundTrip(def), roundTrip(before), roundTrip(recorded))).toEqual(result);
     const pending = work ? { id: work[0], src: work[1], generation, request: work[2] } : null;
-    expect(result.intents).toEqual(pending ? [{ kind: 'invoke', ...pending }] : []);
-    expect(result.snapshot.pending).toEqual(pending);
+    expect(result.intents).toEqual(pending ? [{ actor: 0, kind: 'invoke', ...pending }] : []);
+    expect(result.snapshot.actors[0].pending).toEqual(pending ? [pending] : []);
     expect(result.snapshot.generation).toBe(generation);
-    expect(result.snapshot.context).toEqual({ seatId: 'A1', reservationId: index ? 'R7' : null });
+    expect(result.snapshot.actors[0].context).toEqual({ seatId: 'A1', reservationId: index ? 'R7' : null });
     expect(result.projection).toEqual({
       machine: 'booking', version: '1', revision, status: value === 'admitted' ? 'done' : 'active',
-      value, paths: [value], tags, view: { showId: 'S9', seatId: 'A1' },
+      value: [value], paths: [value], tags, view: { showId: 'S9', seatId: 'A1' },
     });
     previous = result;
   }
@@ -102,11 +107,11 @@ test('envelope shape precedes correlation; worker schemas follow it; unknown lea
   expect(step(def, snapshot, done).trace).toEqual([take('reserving:onDone:0'), exit('reserving'), enter('reserved')]);
   const failure = step(def, snapshot, refused);
   expect(failure.trace).toEqual([take('reserving:onError:0'), exit('reserving'), enter('draft')]);
-  expect(failure.snapshot.context.seatId).toBeNull();
+  expect(failure.snapshot.actors[0].context.seatId).toBeNull();
   expect(failure.intents).toEqual([]);
   expect(step(def, failure.snapshot, refused).outcome).toBe('stale');
   const retry = step(def, failure.snapshot, reserve);
-  expect(retry.snapshot.pending.generation).toBe(2);
+  expect(retry.snapshot.actors[0].pending[0].generation).toBe(2);
   expect(step(def, retry.snapshot, done).outcome).toBe('stale');
 });
 
@@ -125,7 +130,7 @@ test('Order descends initially, keeps the shared parent, and leaves it for eithe
     const end = step(def, paid.snapshot, event(name));
     expect(end.trace).toEqual([take(`${source}:on:${name}:0`), exit('open.readyToShip'), exit('open'), enter(value)]);
     expect(end.projection).toEqual({
-      machine: 'Order', version: '2', revision: 2, status: 'done', value, paths: [value], tags: [], view: { customerId: 'C7' },
+      machine: 'Order', version: '2', revision: 2, status: 'done', value: [value], paths: [value], tags: [], view: { customerId: 'C7' },
     });
   }
   const other = await compiled({ ...base, states: { a: { type: 'final', tags: ['closed'] } } });
@@ -154,8 +159,8 @@ test('unknown records require own enumerable data properties and exact scalar sc
   const raw = Object.assign(Object.create(null), valid);
   const { snapshot, projection } = initialize(def, raw);
   raw.toString = 'changed';
-  expect(snapshot.input.toString).toBe('C7');
-  expect(snapshot.input.n).toBe(0);
+  expect(snapshot.actors[0].input.toString).toBe('C7');
+  expect(snapshot.actors[0].input.n).toBe(0);
   expect(projection.view).toEqual({ hasOwnProperty: 'C7', n: 0 });
   const command = event('toString', { ...valid, n: -Number.MAX_SAFE_INTEGER, ok: false, text: '' });
   expect(step(def, snapshot, command).outcome).toBe('denied');
@@ -214,7 +219,7 @@ test('guards compare typed values, assignments read a pre-map context, dollars e
   for (const n of [null, 1]) {
     const result = step(def, snapshot, event('SET', { n }));
     expect(result.trace).toEqual([guard('a.b:on:SET:0', false), guard('a.b:on:SET:1', true), take('a.b:on:SET:1')]);
-    expect(result.snapshot.context).toEqual({ x: 2, y: 1, copy: 2, text: '$context.x', literal: '$$event.n' });
+    expect(result.snapshot.actors[0].context).toEqual({ x: 2, y: 1, copy: 2, text: '$context.x', literal: '$$event.n' });
   }
   expect(step(def, snapshot, event('SET', { n: 2 })).outcome).toBe('denied');
   expect(step(def, snapshot, event('SET', { n: 0 })).outcome).toBe('unhandled');
@@ -245,8 +250,8 @@ const job = {
     }, on: { EDIT: { assign: { item: 'second' } }, DOWN: { target: 'inner.busy' } } },
   } } },
 };
-const work = (generation, item) => ({ kind: 'invoke', id: 'job', src: 'work@1', generation, request: { item } });
-const stop = generation => ({ kind: 'stop', id: 'job', generation });
+const work = (generation, item) => ({ actor: 0, kind: 'invoke', id: 'job', src: 'work@1', generation, request: { item } });
+const stop = generation => ({ actor: 0, kind: 'stop', id: 'job', generation });
 
 test('targetless actions keep a captured request; explicit targets re-enter both endpoints', async () => {
   const def = await compiled(job, manifest);
@@ -256,7 +261,9 @@ test('targetless actions keep a captured request; explicit targets re-enter both
   const edit = step(def, roundTrip(start.snapshot), event('EDIT'));
   expect(edit.trace).toEqual([take('a.inner:on:EDIT:0')]);
   expect(edit.intents).toEqual([]);
-  expect(edit.snapshot).toEqual({ ...start.snapshot, context: { item: 'second' }, revision: 1 });
+  expect(edit.snapshot).toEqual({
+    ...start.snapshot, actors: [{ ...start.snapshot.actors[0], context: { item: 'second' } }], revision: 1,
+  });
   for (const type of ['UP', 'DOWN', 'SELF']) {
     const result = step(def, freeze(edit.snapshot), event(type));
     const leaf = 'a.inner.busy';
@@ -291,7 +298,7 @@ test('always precedes every FIFO dequeue; denied and missed internal events are 
     check, dequeue('END'), take('ready:on:END:0'), exit('ready'), enter('end'),
   ]);
   expect(result.intents).toEqual([work(1, 'first'), stop(1)]);
-  expect(result.snapshot).toMatchObject({ revision: 1, generation: 1, pending: null, status: 'done', context: { item: 'NEXT' } });
+  expect(result.snapshot).toMatchObject({ revision: 1, generation: 1, actors: [{ pending: [], status: 'done', context: { item: 'NEXT' } }] });
 });
 
 test('rechecks ancestor always after an internal action and checks revision only after settling', async () => {
@@ -360,7 +367,10 @@ test('safe counter boundaries: allocate on entry, increment revision only after 
   const def = await compiled(job, manifest);
   const { snapshot, projection } = initialize(def, {});
   const max = Number.MAX_SAFE_INTEGER;
-  const before = { ...snapshot, revision: max - 1, generation: max - 1, pending: { ...snapshot.pending, generation: max - 1 } };
+  const before = roundTrip(snapshot);
+  before.revision = max - 1;
+  before.generation = max - 1;
+  before.actors[0].pending[0].generation = max - 1;
   const last = step(def, freeze(before), event('SELF'));
   expect(last.snapshot.revision).toBe(max);
   expect(last.intents).toEqual([stop(max - 1), work(max, 'first')]);

@@ -1,4 +1,4 @@
-import type { Definition, Fields, Invocation, Recorded, Schema } from '../contract.ts';
+import type { Definition, Fields, Invocation, Envelope, Schema } from '../contract.ts';
 import { isName, type Raw } from '../compiler/data.ts';
 import { fits } from '../compiler/expressions.ts';
 
@@ -43,7 +43,7 @@ export function readInput(value: unknown, schema: Schema): Fields | null {
   return input && matches(input, schema) ? input : null;
 }
 
-export type Delivery = Exclude<Recorded, { kind: 'unknown' }> | 'invalid' | 'stale' | 'unknown';
+export type Delivery = Exclude<Envelope, { kind: 'unknown' }> | 'invalid' | 'stale' | 'unknown';
 
 export function readRecorded(
   value: unknown, definition: Pick<Definition, 'public' | 'bindings'>, invocations: Invocation[],

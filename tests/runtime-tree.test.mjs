@@ -155,7 +155,7 @@ test('parallel worker delivery orders converge: keep the shortest witness and bo
     } }, end: {} } };
     policies[id] = { mode: 'boundary', reason: 'manual' };
   }
-  const machine = { format: 'statechart/2', id: 'Both', version: '1', initial: 'p', recovery: { policies },
+  const machine = { format: 'statechart/1', id: 'Both', version: '1', initial: 'p', recovery: { policies },
     states: { p: { type: 'parallel', regions: ['left', 'right'], states } } };
   const actor = await createActor({ timeline: 'parallel', machine, bindings: workers.bindings.inline, input: {} });
   const samples = actor.at(0).pending.map(({ id, src, request, generation }) => ({

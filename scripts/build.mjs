@@ -5,7 +5,7 @@ import { join } from 'node:path';
 const source = 'examples';
 const output = 'build/examples';
 const files = readdirSync(source).sort();
-const charts = files.filter(file => file.endsWith('.machine.json') || file.endsWith('.tree.json'));
+const charts = files.filter(file => file.endsWith('.machine.json'));
 const machines = charts.map(file => {
   const { id, version, format } = JSON.parse(readFileSync(join(source, file), 'utf8'));
   return { id, version, format, file };

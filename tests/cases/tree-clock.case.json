@@ -2,7 +2,7 @@
   "format": "statechart-case/1",
   "name": "Occurrence cancellation, re-entry, equal deadline insertion order and timer-before-command",
   "machine": { "inline": {
-    "format": "statechart/2", "id": "Clock", "version": "1", "initial": "idle",
+    "format": "statechart/1", "id": "Clock", "version": "1", "initial": "idle",
     "events": { "RENEW": {}, "BUY": {} }, "context": { "ready": false }, "contextSchema": { "ready": "boolean" },
     "states": {
       "idle": { "after": [

@@ -6,12 +6,12 @@
   "turns": [
     {
       "input": { "customerId": "C7" },
-      "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/value": "open.awaitingPayment" }
+      "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/actors/0/value": ["open.awaitingPayment"] }
     },
     {
       "input": { "kind": "event", "event": { "type": "PAYMENT_RECEIVED" } },
       "expect": {
-        "/outcome": "accepted", "/intents": [], "/snapshot/value": "open.readyToShip",
+        "/outcome": "accepted", "/intents": [], "/snapshot/actors/0/value": ["open.readyToShip"],
         "/projection/paths": ["open", "open.readyToShip"], "/projection/tags": ["open"]
       }
     },
@@ -19,16 +19,16 @@
       "input": { "kind": "event", "event": { "type": "CANCEL" } },
       "expect": {
         "/outcome": "accepted", "/intents": [],
-        "/snapshot/value": "cancelled", "/snapshot/status": "done", "/snapshot/revision": 2,
+        "/snapshot/actors/0/value": ["cancelled"], "/snapshot/actors/0/status": "done", "/snapshot/revision": 2,
         "/projection": {
           "machine": "Order", "version": "2", "revision": 2, "status": "done",
-          "value": "cancelled", "paths": ["cancelled"], "tags": [], "view": { "customerId": "C7" }
+          "value": ["cancelled"], "paths": ["cancelled"], "tags": [], "view": { "customerId": "C7" }
         },
         "/trace": [
-          { "kind": "take", "transition": "open:on:CANCEL:0" },
-          { "kind": "exit", "node": "open.readyToShip" },
-          { "kind": "exit", "node": "open" },
-          { "kind": "enter", "node": "cancelled" }
+          { "actor": 0, "kind": "take", "transition": "open:on:CANCEL:0" },
+          { "actor": 0, "kind": "exit", "node": "open.readyToShip" },
+          { "actor": 0, "kind": "exit", "node": "open" },
+          { "actor": 0, "kind": "enter", "node": "cancelled" }
         ]
       }
     }

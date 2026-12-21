@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'bun:test';
 
-const docs = ['README.md'];
+const docs = ['README.md', 'AGENTS.md'];
 for (const dir of ['docs', 'specs', 'src', 'research']) {
   for (const file of readdirSync(dir, { recursive: true })) {
     if (file.endsWith('.md')) docs.push(join(dir, file));

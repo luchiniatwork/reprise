@@ -73,7 +73,7 @@ test('native journal, graph and schema controls operate on actual heads and rest
     expect(headings).toHaveLength(1);
     expect(headings[0].textContent).toBe('Sandbox controls · sandbox/1');
     expect(focused().all('h2')).toContain(headings[0]);
-    expect(main.textContent).not.toContain('Advance clock');
+    expect(main.textContent).toContain('Advance clock');
     const events = () => main.all('button').filter(b => b.textContent.startsWith('Send ')).map(b => b.textContent);
     expect(events()).toEqual(['Send RESERVE']);
     submit('Send RESERVE', { 'RESERVE.seatId': 'A2' });
@@ -82,7 +82,7 @@ test('native journal, graph and schema controls operate on actual heads and rest
     click('Record unknown');
     expect(status.textContent).toContain('unknown · r1');
     submit('Simulate success', { 'Result.reservationId': 'fake-R', 'Receipt.reservationId': 'fake-R' });
-    expect(app.view().head.value).toBe('reserved');
+    expect(app.view().head.value).toEqual(['reserved']);
     expect(status.textContent).toContain('State: reserved');
     expect(main.all('button').find(b => b.attributes['aria-current'] === 'true').textContent).toContain('State: reserved');
     expect(events()).toEqual(['Send CONFIRM']);
@@ -92,7 +92,7 @@ test('native journal, graph and schema controls operate on actual heads and rest
     expect(status.textContent).toContain('State: confirmed');
     expect(events()).toEqual(['Send ADMIT']);
     submit('Send ADMIT', {});
-    expect(app.view().head.value).toBe('admitting');
+    expect(app.view().head.value).toEqual(['admitting']);
     expect(events()).toEqual([]);
     submit('Simulate success', { 'Receipt.admissionId': 'fake-A' });
     expect(status.textContent).toContain('State: admitted');

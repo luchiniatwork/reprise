@@ -9,7 +9,7 @@ Two design decisions shape this proposal:
 - **Independent format and interpreter.** Keep XState's mental model, not its package API. No XState runtime dependency. Use XState as a reference for behavior tests, with intentional differences documented.
 - **The machine author defines what undo means.** An inventory reservation can be released. A sent confirmation can be corrected, not erased. A person who has entered a venue cannot be made to have never entered. These are three different outcomes and the API must say which happened.
 
-For implemented semantics and limits see the [single-actor](core.md), [owned-tree](extended.md) and [local journal](runtime.md) contracts. The inspector can reproduce revisions 0–4 below with simulated receipts, verify replay and fork. Shared clients, live rewind and the hosted controls described here are future work.
+Every machine uses `format: "statechart/1"`. `/1` is the JSON format version. A simple chart is an actor tree with just a root. Adding parallel regions, children or delays does not change the format or API. `version` identifies a business definition such as Order 2, not an interpreter release. See the [core](core.md), [tree semantics](extended.md) and [local journal](runtime.md) contracts. The inspector can reproduce revisions 0–4 below with simulated receipts, verify replay and fork. Shared clients, live rewind and the hosted controls described here are future work.
 
 ## Start with one booking
 

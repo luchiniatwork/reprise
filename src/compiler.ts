@@ -1,15 +1,12 @@
-import { PROFILE, type CompileResult } from './contract.ts';
+import { type CompileResult } from './contract.ts';
 import { Invalid, canonical, compare, manifest } from './compiler/data.ts';
-import { definition, fingerprint } from './compiler/definition.ts';
+import { definition } from './compiler/definition.ts';
 
 export async function compile(machine: unknown, bindings: unknown = { format: 'bindings/1', workers: {} }): Promise<CompileResult> {
   try {
-    // Snapshot the authored tree before applying defaults. Parsing the same bytes we hash
-    // also normalizes negative zero and detaches every result from the caller's objects.
-    const json = canonical({ profile: PROFILE, machine, bindings });
-    const source: { machine: unknown; bindings: unknown } = JSON.parse(json);
-    const data = definition(source.machine, manifest(source.bindings));
-    return { ok: true, definition: { ...data, fingerprint: await fingerprint(json) } };
+    // Capture the entire authored tree before compilation yields or applies defaults.
+    const source = JSON.parse(canonical({ machine, bindings }));
+    return { ok: true, definition: await definition(source.machine, manifest(source.bindings)) };
   } catch (error) {
     if (!(error instanceof Invalid)) throw error;
     const diagnostics = error.diagnostics.sort((a, b) => compare(a.path, b.path) || compare(a.code, b.code));

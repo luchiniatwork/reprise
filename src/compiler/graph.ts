@@ -1,5 +1,4 @@
-import type { Bindings, Schema, Worker } from '../contract.ts';
-import type { State as Node, Edge as Transition } from '../extended-contract.ts';
+import type { Bindings, Edge as Transition, Schema, State as Node, Worker } from '../contract.ts';
 import { actionKeys, actions, alternatives, child as readChild, type Relations, type Slots } from './actions.ts';
 import { checkParallel } from './parallel.ts';
 import {
@@ -15,10 +14,10 @@ type Symbols = {
   invocations: Map<string, Worker>;
   events: Record<string, Schema>;
   scopes: Scopes;
-  slots?: Slots;
+  slots: Slots;
 };
 
-function tree(machine: Raw, bindings: Bindings, scopes: Scopes, slots?: Slots) {
+function tree(machine: Raw, bindings: Bindings, scopes: Scopes, slots: Slots) {
   const pending: Source[] = [];
   function children(raw: Raw, path: string, parent: string | null): string | null {
     const states = record(raw.states, `${path}/states`);
@@ -43,19 +42,17 @@ function tree(machine: Raw, bindings: Bindings, scopes: Scopes, slots?: Slots) {
   for (const source of pending) {
     const { id, parent, raw, path } = source;
     const final = raw.type === 'final';
-    const parallel = !!slots && raw.type === 'parallel';
-    if (raw.type !== undefined && !parallel && (!final || (!slots && parent !== null))) {
+    const parallel = raw.type === 'parallel';
+    if (raw.type !== undefined && !parallel && !final) {
       fail('unsupported', `${path}/type`, 'Unsupported node type');
     }
     const compound = parallel || raw.initial !== undefined || raw.states !== undefined;
-    const allowed = ['id', 'tags'];
-    if (slots) allowed.push('entry', 'exit');
+    const allowed = ['id', 'tags', 'entry', 'exit'];
     if (final) allowed.push('type');
     else {
       allowed.push('on', 'always');
       if (compound) allowed.push('states', ...(parallel ? ['regions', 'type'] : ['initial']));
-      if (!compound || slots) allowed.push('invoke');
-      if (slots) allowed.push('after', ...(compound ? ['onDone'] : []));
+      allowed.push('invoke', 'after', ...(compound ? ['onDone'] : []));
     }
     members(raw, path, allowed);
     const child = compound ? children(raw, path, id) : null;
@@ -75,7 +72,7 @@ function tree(machine: Raw, bindings: Bindings, scopes: Scopes, slots?: Slots) {
     if (raw.invoke !== undefined) {
       const at = `${path}/invoke`;
       invoke = record(raw.invoke, at);
-      if (slots && Object.hasOwn(invoke, 'child')) {
+      if (Object.hasOwn(invoke, 'child')) {
         node.child = readChild(invoke, at, scopes, slots, false);
       } else {
         if (compound) fail('shape', at, 'Workers require an ordinary leaf');
@@ -109,7 +106,7 @@ type Group = { node: Node; trigger: Transition['trigger']; event: string | null;
 function branch(value: unknown, path: string, group: Group, index: number, symbols: Symbols): Transition {
   const { node, trigger, event, scopes } = group;
   const raw = record(value, path);
-  const keys = symbols.slots ? [...actionKeys, 'history'] : ['assign', 'raise'];
+  const keys = [...actionKeys, 'history'];
   if (trigger === 'after') keys.push('delay');
   members(raw, path, ['guard', 'deny', 'target', ...keys]);
   if (completion(trigger)) {
@@ -183,29 +180,27 @@ function transitions(entry: Entry, symbols: Symbols, pointers: Map<string, strin
     append(invoke.onDone, `${path}/invoke/onDone`, { node, trigger: 'onDone', event: null, scopes: { ...scopes, result } });
     append(invoke.onError, `${path}/invoke/onError`, { node, trigger: 'onError', event: null, scopes: { ...scopes, error } });
   }
-  if (symbols.slots) {
-    for (const key of ['entry', 'exit'] as const) {
-      if (raw[key] === undefined) continue;
-      const at = `${path}/${key}`;
-      const data = record(raw[key], at);
-      members(data, at, actionKeys);
-      if (!Object.keys(data).length) fail('shape', at, 'Expected at least one action');
-      node[key] = actions(data, at, scopes, events, symbols.slots);
-    }
-    if (invoke && node.child && invoke.onDone !== undefined) {
-      append(invoke.onDone, `${path}/invoke/onDone`, { node, trigger: 'childDone', event: null, scopes });
-    }
-    if (raw.onDone !== undefined) append(raw.onDone, `${path}/onDone`, { node, trigger: 'complete', event: null, scopes });
-    if (raw.after !== undefined) {
-      const at = `${path}/after`;
-      append(list(raw.after, at, true), at, { node, trigger: 'after', event: null, scopes });
-    }
+  for (const key of ['entry', 'exit'] as const) {
+    if (raw[key] === undefined) continue;
+    const at = `${path}/${key}`;
+    const data = record(raw[key], at);
+    members(data, at, actionKeys);
+    if (!Object.keys(data).length) fail('shape', at, 'Expected at least one action');
+    node[key] = actions(data, at, scopes, events, symbols.slots);
+  }
+  if (invoke && node.child && invoke.onDone !== undefined) {
+    append(invoke.onDone, `${path}/invoke/onDone`, { node, trigger: 'childDone', event: null, scopes });
+  }
+  if (raw.onDone !== undefined) append(raw.onDone, `${path}/onDone`, { node, trigger: 'complete', event: null, scopes });
+  if (raw.after !== undefined) {
+    const at = `${path}/after`;
+    append(list(raw.after, at, true), at, { node, trigger: 'after', event: null, scopes });
   }
   return edges;
 }
 
-export function graph(machine: Raw, bindings: Bindings, scopes: Scopes, events: Record<string, Schema>, relations?: Relations) {
-  const slots = relations && { ...relations, invoked: new Set<string>() };
+export function graph(machine: Raw, bindings: Bindings, scopes: Scopes, events: Record<string, Schema>, relations: Relations) {
+  const slots = { ...relations, invoked: new Set<string>() };
   const { initial, entries } = tree(machine, bindings, scopes, slots);
   const pointers = new Map<string, string>();
   const aliases = new Map<string, string>();
@@ -225,9 +220,12 @@ export function graph(machine: Raw, bindings: Bindings, scopes: Scopes, events: 
   const byId = new Map(nodes.map(node => [node.id, node]));
   const symbols = { nodes: byId, aliases, invocations, events, scopes, slots };
   const edges = checked(entries, entry => transitions(entry, symbols, pointers)).flat();
-  if (slots) checkParallel(byId, edges, pointers, events);
-  const idle = analyze(byId, edges, pointers);
-  const quiescent = slots ? new Set<string>() : idle;
+  checkParallel(byId, edges, pointers, events);
+  const quiescent = analyze(byId, edges, pointers);
+  // A spawned child can survive a transition to an otherwise idle leaf.
+  if (relations.parent || nodes.some(n => n.entry?.spawn || n.exit?.spawn) || edges.some(e => e.spawn)) {
+    quiescent.clear();
+  }
   return { initial, graph: { nodes, transitions: edges }, sourceMap: Object.fromEntries(pointers), invocations, quiescent };
 }
 
@@ -238,13 +236,15 @@ function analyze(byId: Map<string, Node>, edges: Transition[], pointers: Map<str
   for (const edge of edges) {
     if (edge.trigger === 'always' && !nearest.has(edge.source)) nearest.set(edge.source, edge);
   }
+  const busy = new Set(edges.filter(edge => edge.trigger === 'after').map(edge => edge.source));
   const forced = new Map<string, { to: string; id: string }>();
   const quiescent = new Set<string>();
   for (const node of byId.values()) {
     const edge = nearest.get(node.id) ?? (node.parent && nearest.get(node.parent));
     if (edge) nearest.set(node.id, edge);
+    if (node.regions || node.child || node.invoke || (node.parent && busy.has(node.parent))) busy.add(node.id);
     if ((node.final && !node.parent) || node.initial || node.regions) continue;
-    if (!edge && !node.invoke) quiescent.add(node.id);
+    if (!edge && !node.final && !busy.has(node.id)) quiescent.add(node.id);
     if (!edge || edge.guard !== null || edge.history) continue;
     let target = edge.target ? byId.get(edge.target)! : node;
     while (target.initial) target = byId.get(target.initial)!;

@@ -1,8 +1,6 @@
-import type { Definition as Single, PublicEvent } from '../contract.ts';
-import type { Actor, Definition, Edge, Projection, State, Trace } from '../extended-contract.ts';
+import type { Actor, Definition, Edge, Projection, PublicEvent, State, Trace } from '../contract.ts';
 import { evaluate, passes } from './evaluate.ts';
 
-export type Machine = Definition | Single;
 export const within = (root: string, path: string) => root === path || path.startsWith(`${root}.`);
 
 function descriptors(type: string): string[] {
@@ -21,7 +19,7 @@ export class Chart {
   private readonly rank = new Map<string, number>();
   private readonly depth = new Map<string, number>();
 
-  constructor(readonly definition: Machine) {
+  constructor(readonly definition: Definition) {
     const children = new Map<string | null, string[]>();
     for (const node of definition.graph.nodes) {
       this.nodes.set(node.id, node);
@@ -38,7 +36,7 @@ export class Chart {
       for (let i = next.length - 1; i >= 0; i--) pending.push(next[i]);
     }
     for (const edge of definition.graph.transitions) {
-      const key = `${edge.source}:${edge.trigger}` + (edge.event === null ? '' : `:${edge.event}`);
+      const key = `${edge.source}:${edge.trigger}${edge.event === null ? '' : `:${edge.event}`}`;
       const group = this.groups.get(key) ?? [];
       group.push(edge);
       this.groups.set(key, group);

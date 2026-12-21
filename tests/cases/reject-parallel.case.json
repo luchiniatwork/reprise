@@ -1,14 +1,17 @@
 {
   "format": "statechart-case/1",
-  "name": "Compile: reject unsupported parallel even in an unreachable node",
+  "name": "Compile: reject initial on an unreachable parallel node",
   "machine": {
     "inline": {
       "format": "statechart/1", "id": "Unsupported", "version": "1", "initial": "idle",
-      "states": { "idle": {}, "other": { "type": "parallel" } }
+      "states": { "idle": {}, "other": {
+        "type": "parallel", "initial": "region", "regions": ["region"],
+        "states": { "region": { "initial": "a", "states": { "a": {} } } }
+      } }
     }
   },
   "compile": {
     "ok": false,
-    "diagnostics": [{ "code": "unsupported", "path": "/machine/states/other/type" }]
+    "diagnostics": [{ "code": "unsupported", "path": "/machine/states/other/initial" }]
   }
 }

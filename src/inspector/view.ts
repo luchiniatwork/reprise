@@ -34,7 +34,7 @@ function more(title: string, value: unknown) {
 function projection(title: string, value: Projection | null) {
   if (!value) return el('article', el('h3', title), 'No accepted initialization');
   const panel = el('article', el('h3', title));
-  const leaves = Array.isArray(value.value) ? value.value.join(' + ') : value.value;
+  const leaves = value.value.join(' + ');
   panel.append(el('strong', `r${value.revision} · ${leaves}`), el('code', JSON.stringify(value.view)),
     more('Public projection', value));
   return panel;
@@ -65,7 +65,7 @@ function graph({ definition, incarnation, lifetime, leaves }: View['charts'][num
   for (const edge of transitions) {
     const marks: string[] = [];
     for (const step of decision.trace) {
-      if (('actor' in step ? step.actor : 0) !== incarnation || !('transition' in step) || step.transition !== edge.id) continue;
+      if (step.actor !== incarnation || !('transition' in step) || step.transition !== edge.id) continue;
       if (step.kind === 'guard') marks.push(step.pass ? 'guard passed' : 'guard failed');
       if (step.kind === 'take') marks.push('selected');
       if (step.kind === 'deny') marks.push('denied');
@@ -190,8 +190,7 @@ function details(state: View) {
 
 function outcome({ decision, revision }: Entry) {
   const result = decision.outcome === 'failed' ? `failed: ${decision.error}` : decision.outcome;
-  const value = decision.projection?.value;
-  const name = Array.isArray(value) ? value.join(' + ') : value;
+  const name = decision.projection?.value.join(' + ');
   const state = name === undefined ? '' : ` · State: ${name}`;
   return `${result} · ${revision === null ? 'no checkpoint' : `r${revision}`}${state}`;
 }

@@ -1,5 +1,5 @@
 {
-  "format": "statechart/2",
+  "format": "statechart/1",
   "id": "Proof",
   "version": "1",
   "input": { "issue": "id" },
@@ -46,7 +46,7 @@
   },
   "children": {
     "renderer": {
-      "format": "statechart/2",
+      "format": "statechart/1",
       "id": "Renderer",
       "version": "1",
       "input": { "issue": "id" },

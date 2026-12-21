@@ -2,7 +2,7 @@
   "format": "statechart-case/1",
   "name": "Parallel guards share the old state; explicit region order, entry, exits, raises, completion",
   "machine": { "inline": {
-    "format": "statechart/2", "id": "Gate", "version": "1", "initial": "p",
+    "format": "statechart/1", "id": "Gate", "version": "1", "initial": "p",
     "events": { "GO": {}, "NOTE": {} },
     "context": { "first": false, "second": false, "seen": false },
     "contextSchema": { "first": "boolean", "second": "boolean", "seen": "boolean" },
@@ -29,7 +29,7 @@
     }
   } },
   "compile": { "ok": true, "checks": {
-    "/profile": "reprise-core/2", "/sourceMap/p:complete:0": "/machine/states/p/onDone",
+    "/profile": "reprise-core/1", "/sourceMap/p:complete:0": "/machine/states/p/onDone",
     "/graph/nodes/1/regions": ["p.z", "p.a"]
   } },
   "turns": [

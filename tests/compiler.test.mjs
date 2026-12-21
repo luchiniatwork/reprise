@@ -147,7 +147,7 @@ test('rejects invalid names, syntax, unsafe data, records, private indexes and b
     [{ publicView: { x: '$$input.x' } }, 'reference', 'publicView/x'],
     [{ publicView: { x: '$context.toString' } }, 'reference', 'publicView/x'],
     [{ states: { a: { type: 'final', on: {} } } }, 'unsupported', 'states/a/on'],
-    [{ states: { a: { initial: 'b', states: { b: { type: 'final' } } } } }, 'unsupported', 'states/a/states/b/type'],
+    [{ states: { a: { initial: 'b', states: { b: { type: 'final', after: [] } } } } }, 'unsupported', 'states/a/states/b/after'],
   ]) await invalid({ ...base, ...changes }, code, `/machine/${path}`);
   for (const n of [null, true, '1', 0.1, NaN, Infinity, 2 ** 53, '\uD800']) {
     await invalid({ ...base, context: { n }, contextSchema: { n: 'integer' } }, 'type', '/machine/context/n');
@@ -177,9 +177,12 @@ test('validates unreachable alternatives, unsupported features, escaped pointers
     ['unsupported', '/machine/states/z/on/cart/1/spawn~0~1'],
     ['unsupported', '/machine/states/z/on/cart/2/guard/or/1/a~1b~0'],
   ]);
-  for (const node of [{ type: 'parallel' }, { type: 'history' }, { entry: [] }, { exit: [] }, { after: {} }, { invoke: { spawn: 'x' } }]) {
-    const part = node.invoke ? 'invoke/spawn' : Object.keys(node)[0];
-    await invalid({ ...base, states: { a: {}, z: node } }, 'unsupported', `/machine/states/z/${part}`);
+  for (const [node, code, part] of [
+    [{ type: 'parallel' }, 'shape', 'states'], [{ type: 'history' }, 'unsupported', 'type'],
+    [{ entry: [] }, 'shape', 'entry'], [{ exit: [] }, 'shape', 'exit'], [{ after: {} }, 'shape', 'after'],
+    [{ invoke: { spawn: 'x' } }, 'unsupported', 'invoke/spawn'],
+  ]) {
+    await invalid({ ...base, states: { a: {}, z: node } }, code, `/machine/states/z/${part}`);
   }
   let guard = { unsupported: [] };
   for (let i = 0; i < 3000; i++) guard = { not: guard };
@@ -311,4 +314,21 @@ test('landing rules require nonfinal idle leaves and no always on any ancestor',
   const parent = { initial: 'b', states: { b: {} }, always: { guard: false, target: 'a' } };
   const recovery = { landing: { a: { ...rule, from: ['parent.b'] } } };
   await invalid({ ...base, states: { a: {}, parent }, recovery }, 'landing', `${root}/a/from/0`);
+});
+
+test('landings require an unambiguous idle root even with children, regions and timers', async () => {
+  const rule = { from: ['a'], restore: 'checkpoint' };
+  const child = { child: 'task', input: {} };
+  const children = { task: base };
+  const idle = { initial: 'b', states: { b: {} } };
+  const landing = { 'p.b': rule };
+  const root = { ...base, children, states: { a: {}, p: idle }, recovery: { landing } };
+  expect((await valid(root)).recovery.landing).toEqual(landing);
+  for (const extra of [{ invoke: child }, { after: [{ delay: 1, target: 'a' }] }, { entry: { spawn: child } }]) {
+    await invalid({ ...root, states: { a: {}, p: { ...idle, ...extra } } }, 'landing', '/machine/recovery/landing/p.b');
+  }
+  const parallel = { type: 'parallel', regions: ['x', 'y'], states: { x: idle, y: idle } };
+  await invalid({ ...base, states: { a: {}, p: parallel }, recovery: { landing: { 'p.x.b': rule } } },
+    'landing', '/machine/recovery/landing/p.x.b');
+  await invalid({ ...base, children: { task: root } }, 'landing', '/machine/children/task/recovery/landing/p.b');
 });

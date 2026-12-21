@@ -39,15 +39,15 @@
       "input": { "customerId": "C7" },
       "expect": {
         "/outcome": "accepted", "/intents": [],
-        "/snapshot/context": {}, "/snapshot/generation": 0, "/snapshot/pending": null,
+        "/snapshot/actors/0/context": {}, "/snapshot/generation": 0, "/snapshot/actors/0/pending": [],
         "/projection": {
           "machine": "Order", "version": "2", "revision": 0, "status": "active",
-          "value": "open.awaitingPayment", "paths": ["open", "open.awaitingPayment"],
+          "value": ["open.awaitingPayment"], "paths": ["open", "open.awaitingPayment"],
           "tags": ["open"], "view": { "customerId": "C7" }
         },
         "/trace": [
-          { "kind": "enter", "node": "open" },
-          { "kind": "enter", "node": "open.awaitingPayment" }
+          { "actor": 0, "kind": "enter", "node": "open" },
+          { "actor": 0, "kind": "enter", "node": "open.awaitingPayment" }
         ]
       }
     },
@@ -55,23 +55,23 @@
       "input": { "kind": "event", "event": { "type": "DISPATCHED" } },
       "expect": {
         "/outcome": "unhandled", "/intents": [], "/trace": [],
-        "/snapshot/revision": 0, "/snapshot/value": "open.awaitingPayment"
+        "/snapshot/revision": 0, "/snapshot/actors/0/value": ["open.awaitingPayment"]
       }
     },
     {
       "input": { "kind": "event", "event": { "type": "PAYMENT_RECEIVED" } },
       "expect": {
         "/outcome": "accepted", "/intents": [],
-        "/snapshot/revision": 1, "/snapshot/value": "open.readyToShip",
+        "/snapshot/revision": 1, "/snapshot/actors/0/value": ["open.readyToShip"],
         "/projection": {
           "machine": "Order", "version": "2", "revision": 1, "status": "active",
-          "value": "open.readyToShip", "paths": ["open", "open.readyToShip"],
+          "value": ["open.readyToShip"], "paths": ["open", "open.readyToShip"],
           "tags": ["open"], "view": { "customerId": "C7" }
         },
         "/trace": [
-          { "kind": "take", "transition": "open.awaitingPayment:on:PAYMENT_RECEIVED:0" },
-          { "kind": "exit", "node": "open.awaitingPayment" },
-          { "kind": "enter", "node": "open.readyToShip" }
+          { "actor": 0, "kind": "take", "transition": "open.awaitingPayment:on:PAYMENT_RECEIVED:0" },
+          { "actor": 0, "kind": "exit", "node": "open.awaitingPayment" },
+          { "actor": 0, "kind": "enter", "node": "open.readyToShip" }
         ]
       }
     },
@@ -79,16 +79,16 @@
       "input": { "kind": "event", "event": { "type": "DISPATCHED" } },
       "expect": {
         "/outcome": "accepted", "/intents": [],
-        "/snapshot/revision": 2, "/snapshot/value": "shipped", "/snapshot/status": "done",
+        "/snapshot/revision": 2, "/snapshot/actors/0/value": ["shipped"], "/snapshot/actors/0/status": "done",
         "/projection": {
           "machine": "Order", "version": "2", "revision": 2, "status": "done",
-          "value": "shipped", "paths": ["shipped"], "tags": [], "view": { "customerId": "C7" }
+          "value": ["shipped"], "paths": ["shipped"], "tags": [], "view": { "customerId": "C7" }
         },
         "/trace": [
-          { "kind": "take", "transition": "open.readyToShip:on:DISPATCHED:0" },
-          { "kind": "exit", "node": "open.readyToShip" },
-          { "kind": "exit", "node": "open" },
-          { "kind": "enter", "node": "shipped" }
+          { "actor": 0, "kind": "take", "transition": "open.readyToShip:on:DISPATCHED:0" },
+          { "actor": 0, "kind": "exit", "node": "open.readyToShip" },
+          { "actor": 0, "kind": "exit", "node": "open" },
+          { "actor": 0, "kind": "enter", "node": "shipped" }
         ]
       }
     },
@@ -96,7 +96,7 @@
       "input": { "kind": "event", "event": { "type": "CANCEL" } },
       "expect": {
         "/outcome": "unhandled", "/intents": [], "/trace": [],
-        "/snapshot/revision": 2, "/snapshot/status": "done", "/projection/paths": ["shipped"]
+        "/snapshot/revision": 2, "/snapshot/actors/0/status": "done", "/projection/paths": ["shipped"]
       }
     },
     {

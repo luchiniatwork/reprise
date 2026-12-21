@@ -1,6 +1,8 @@
 # Rewindable statecharts
 
-Compile a JSON statechart, record a run, then replay or fork it locally. The TypeScript interpreter supports the [single-actor profile](specs/core.md) and [opt-in owned trees](specs/extended.md). The [in-memory journal](specs/runtime.md) pins definitions and checks complete decisions, including ordered work requests. It cannot execute them.
+Compile a JSON statechart, record a run, then replay or fork it locally. The [in-memory journal](specs/runtime.md) pins definitions and checks complete decisions, including ordered work requests. It cannot execute them.
+
+**One format, one interpreter.** In `statechart/1`, `/1` identifies the JSON format version. [Booking](examples/booking.machine.json) has just a root actor. [Proof](examples/proof.machine.json) adds parallel regions, children and timers without changing the format or API. A machine’s own `version` identifies its business definition: [Order](examples/order.machine.json) is version 2 and still uses `statechart/1`.
 
 Durable hosting, production workers, shared clients, live recovery and SDKs are [roadmap work](docs/roadmap.md).
 
@@ -17,8 +19,8 @@ Open `build/examples/inspector.html` in a current browser. Keep `inspector.js` n
 
 - **Booking:** `booking/b42` ends confirmed at r4 with seat A1. Select p1 and p3 to inspect pending inventory and mail; p2 and p4 show the simulated R7 and M8 receipts. Verify from genesis, or select p1 and verify from r1 to recompute the last three decisions.
 - **Try A2:** select p0 → **Fork r0 into sandbox**. Enter `A2` for `seatId`, then **Send RESERVE**. Enter `fake-R` in both reservation fields and **Simulate success**. Send `CONFIRM`, then simulate success with message ID `fake-M`. Switch Timeline back to `booking/b42`: it still shows A1 at r4.
-- **[Order](examples/order.machine.json):** on `order/o1`, fork p1 and send `CANCEL` from `open.readyToShip` instead of shipping. Order's business version is 2, but it and booking both use `statechart/1` and have no clock.
-- **[Proof](examples/proof.tree.json):** `proof/p1` uses `statechart/2`. At p1, tick 5 replaces the renderer child and its pending request. At p2 a failed guard denies review without moving r1; p3 accepts it at r2. Fork p3 and simulate success with a proof ID to reach `ready`, or advance to absolute tick 10 first to restart both regions. Advances are separate inputs; send commands at a tick **after** advancing.
+- **[Order](examples/order.machine.json):** on `order/o1`, fork p1 and send `CANCEL` from `open.readyToShip` instead of shipping.
+- **[Proof](examples/proof.machine.json):** on `proof/p1` at p1, tick 5 replaces the renderer child and its pending request. At p2 a failed guard denies review without moving r1; p3 accepts it at r2. Fork p3 and simulate success with a proof ID to reach `ready`, or advance to absolute tick 10 first to restart both regions. Advances are separate inputs; send commands at a tick **after** advancing.
 
 Event controls show only event types with a matching transition from an active state or its ancestors. Events blocked by an unconditional denial are hidden unless another parallel region can handle them. Payload-dependent guards are checked when you submit; a visible event is not a promise that every payload will pass. While a booking waits for inventory or mail, use the simulated worker response controls instead of sending another business event. Each history entry shows its resulting state: inventory success reaches **reserved**, then `CONFIRM` and mail success reach **confirmed**, where `ADMIT` becomes available.
 
@@ -43,19 +45,19 @@ if (start.outcome !== 'accepted') throw new Error(start.outcome);
 
 const command = { type: 'RESERVE', seatId: 'A1' };
 const next = step(definition, start.snapshot, { kind: 'event', event: command });
-console.log(next.outcome, next.projection?.value, next.intents[0]?.src);
+console.log(next.outcome, next.projection?.value[0], next.intents[0]?.src);
 JS
 ```
 
-This prints `accepted reserving inventory.reserve@1`. The chart requested work; it did **not** contact inventory or reserve a seat. The [binding manifest](examples/booking.bindings.json) supplies schemas, not workers.
+This prints `accepted reserving inventory.reserve@1`. `value` always lists the active leaves, here `["reserving"]`. The chart requested work; it did **not** contact inventory or reserve a seat. The [binding manifest](examples/booking.bindings.json) supplies schemas, not workers.
 
 When calling the core directly, wrap public commands in `kind: 'event'` yourself. The local actor's `send` does this for you. Only trusted code may supply `done`, `error` or `unknown` envelopes. See the [booking case](tests/cases/booking-admission.case.json) for recorded results and the [source guide](src/README.md) for the checkpoint boundary.
 
 ## Guides
 
 - [Framework proposal](specs/framework.md) — design goals, including future live recovery.
-- [Local statechart/1 profile](specs/core.md) — the first compiler and core contract, binding schemas and JSON case format.
-- [Opt-in statechart/2 profile](specs/extended.md) — parallel regions, history targets, deterministic owned children and virtual time.
+- [Statechart contract](specs/core.md) — compiler, interpreter, binding schemas and JSON case format.
+- [Tree semantics](specs/extended.md) — parallel regions, history targets, deterministic owned children and virtual time.
 - [Local runtime](specs/runtime.md) — journal, verified replay, sandbox forks and bounded exploration.
 - [Proposed actor protocol](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
 - [Roadmap](docs/roadmap.md) — build order and acceptance scenarios.
@@ -68,11 +70,11 @@ Use [Bun](https://bun.sh/) for dependency management, scripts and tests. The ver
 ```sh
 bun test tests/conformance.test.mjs  # Execute the hand-authored JSON cases
 bun test                             # All tests, including runtime, inspector and docs
-bun check --strict --target=esnext --module=preserve --allowImportingTsExtensions --resolveJsonModule --lib esnext,dom src/compiler.ts src/core.ts src/extended.ts src/runtime.ts examples/inspector.ts
+bun check --strict --target=esnext --module=preserve --allowImportingTsExtensions --resolveJsonModule --lib esnext,dom src/compiler.ts src/core.ts src/runtime.ts examples/inspector.ts
 bun run build                        # Run tests, then assemble static build/examples/
 ```
 
-The build bundles the compiler, both interpreters, runtime, inspector and example data in one classic script. It also copies the authored machines and binding schemas and writes a machine manifest. Rebuild after editing sources.
+The build bundles the compiler, interpreter, runtime, inspector and example data in one classic script. It also copies the authored machines and binding schemas and writes a machine manifest. Rebuild after editing sources.
 
 To reproduce the optional XState experiment:
 
@@ -87,7 +89,7 @@ The two pinned XState versions are development dependencies for research only. T
 
 | Path | Purpose |
 | --- | --- |
-| `specs/` | Local profile, proposed framework and draft wire protocol. |
+| `specs/` | Local contract, proposed framework and draft wire protocol. |
 | [`src/`](src/README.md) | Local contracts, compiler, interpreter, journal and inspector. |
 | `examples/` | Authored machines, binding schemas, demo inputs and inspector entry point. |
 | `tests/` | Conformance runner and JSON cases, unit tests and repository checks. |

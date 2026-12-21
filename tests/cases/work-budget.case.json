@@ -33,19 +33,19 @@
     {
       "input": { "kind": "event", "event": { "type": "FIT" } },
       "expect": {
-        "/outcome": "accepted", "/intents": [], "/snapshot/revision": 1, "/snapshot/context": { "last": "FIT" },
-        "/trace/18": { "kind": "take", "transition": "counting:on:GROUP:0" },
-        "/trace/19": { "kind": "dequeue", "event": "SKIP" },
-        "/trace/99": { "kind": "dequeue", "event": "SKIP" }
+        "/outcome": "accepted", "/intents": [], "/snapshot/revision": 1, "/snapshot/actors/0/context": { "last": "FIT" },
+        "/trace/18": { "actor": 0, "kind": "take", "transition": "counting:on:GROUP:0" },
+        "/trace/19": { "actor": 0, "kind": "dequeue", "event": "SKIP" },
+        "/trace/99": { "actor": 0, "kind": "dequeue", "event": "SKIP" }
       }
     },
     {
       "input": { "kind": "event", "event": { "type": "OVER" } },
       "expect": {
         "/outcome": "failed", "/error": "limit", "/intents": [],
-        "/snapshot/revision": 1, "/snapshot/context": { "last": "FIT" },
-        "/trace/0": { "kind": "take", "transition": "counting:on:OVER:0" },
-        "/trace/99": { "kind": "dequeue", "event": "SKIP" }
+        "/snapshot/revision": 1, "/snapshot/actors/0/context": { "last": "FIT" },
+        "/trace/0": { "actor": 0, "kind": "take", "transition": "counting:on:OVER:0" },
+        "/trace/99": { "actor": 0, "kind": "dequeue", "event": "SKIP" }
       }
     }
   ]

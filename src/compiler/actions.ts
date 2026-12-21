@@ -1,5 +1,4 @@
-import type { Schema } from '../contract.ts';
-import type { Actions, Child, Definition } from '../extended-contract.ts';
+import type { Actions, Child, Definition, Schema } from '../contract.ts';
 import { checked, fail, list, members, name, record, type Raw } from './data.ts';
 import { fields, type Scopes } from './expressions.ts';
 
@@ -33,7 +32,7 @@ export function child(raw: Raw, path: string, scopes: Scopes, slots: Slots, dyna
   return { child: id, input: fields(raw.input, `${path}/input`, slots.children[id].input, 'request', scopes) };
 }
 
-export function actions(raw: Raw, path: string, scopes: Scopes, events: Record<string, Schema>, slots?: Slots): Actions {
+export function actions(raw: Raw, path: string, scopes: Scopes, events: Record<string, Schema>, slots: Slots): Actions {
   const assign = raw.assign === undefined ? [] : alternatives(raw.assign, `${path}/assign`, (item, at) =>
     fields(item, at, scopes.context, 'assign', scopes));
   const raise = raw.raise === undefined ? [] : checked(list(raw.raise, `${path}/raise`, true), (item, i) => {
@@ -43,7 +42,6 @@ export function actions(raw: Raw, path: string, scopes: Scopes, events: Record<s
     return item;
   });
   const result: Actions = { assign, raise };
-  if (!slots) return result;
   if (raw.stop !== undefined) result.stop = slot(raw.stop, `${path}/stop`, slots, true);
   if (raw.spawn !== undefined) {
     const at = `${path}/spawn`;

@@ -2,7 +2,7 @@
   "format": "statechart-case/1",
   "name": "Pinned child worker generation survives serialization and never accepts a stopped lifetime's receipt",
   "machine": { "inline": {
-    "format": "statechart/2", "id": "Root", "version": "1", "initial": "run",
+    "format": "statechart/1", "id": "Root", "version": "1", "initial": "run",
     "events": { "RESET": {} },
     "states": {
       "run": { "invoke": { "child": "job", "input": { "key": "K" }, "onDone": { "target": "done" } },
@@ -10,7 +10,7 @@
       "done": { "type": "final" }
     },
     "children": { "job": {
-      "format": "statechart/2", "id": "Job", "version": "9", "initial": "busy", "input": { "key": "id" },
+      "format": "statechart/1", "id": "Job", "version": "9", "initial": "busy", "input": { "key": "id" },
       "recovery": { "policies": { "write": { "mode": "boundary", "reason": "irreversible" } } },
       "states": {
         "busy": { "invoke": { "id": "write", "src": "work@1", "input": { "key": "$input.key" },

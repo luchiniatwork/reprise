@@ -15,7 +15,7 @@ test('read-only cursor inspects pending work and verifies both suffixes against 
   expect(entries).toEqual(before.entries);
   expect(entries[2].cause.recorded.receipt).toEqual({ reservationId: 'R7' });
   expect(entries[4].cause.recorded.receipt).toEqual({ messageId: 'M8' });
-  expect(checkpoint.decision.projection).toMatchObject({ revision: 4, value: 'confirmed', view: { seatId: 'A1' } });
+  expect(checkpoint.decision.projection).toMatchObject({ revision: 4, value: ['confirmed'], view: { seatId: 'A1' } });
   expect(() => app.send('ADMIT', {})).toThrow('sandbox');
   for (const [revision, id] of [[1, 'reserve'], [3, 'notice']]) {
     app.seek(revision);
@@ -24,7 +24,7 @@ test('read-only cursor inspects pending work and verifies both suffixes against 
     expect(head).not.toHaveProperty('context');
     expect(point.pending[0]).toMatchObject({ timeline: source.timeline, actor: 0, id });
     expect(writable).toBe(false);
-    expect(clock).toBeNull();
+    expect(clock).toEqual({ time: 0, timers: [] });
     expect(() => app.resolve(point.pending[0], reserve)).toThrow('sandbox');
     expect(app.verify('checkpoint')).toEqual({ entries: entries.slice(revision + 1), checkpoint });
     expect(app.view().entry.position).toBe(revision);
@@ -45,7 +45,7 @@ test('A2 uses its own pending refs and manual outcomes; attempts are not accepte
     expect(() => app.send('RESERVE', bad)).toThrow('Invalid event');
   }
   expect(() => app.send('done', reserve)).toThrow('Invalid event');
-  expect(() => app.advance(5)).toThrow('no virtual clock');
+  expect(app.view().clock).toEqual({ time: 0, timers: [] });
   expect(app.send('CONFIRM', {})).toMatchObject({ position: 1, revision: 0, decision: { outcome: 'unhandled' } });
   expect(() => app.fork()).toThrow('accepted');
   app.send('RESERVE', { seatId: 'A2' });
@@ -66,7 +66,7 @@ test('A2 uses its own pending refs and manual outcomes; attempts are not accepte
   expect(() => app.resolve(work, reserve)).toThrow('current pending');
   app.send('CONFIRM', {});
   app.resolve(app.view().point.pending[0], { kind: 'done', result: {}, receipt: { messageId: 'fake-M' } });
-  expect(app.verify('genesis').checkpoint.decision.projection).toMatchObject({ value: 'confirmed', view: { seatId: 'A2' } });
+  expect(app.verify('genesis').checkpoint.decision.projection).toMatchObject({ value: ['confirmed'], view: { seatId: 'A2' } });
   app.select(source.timeline);
   expect(app.view().head.view.seatId).toBe('A1');
   expect(await source.export()).toEqual(before);
@@ -79,8 +79,8 @@ test('nested Order and parallel Proof use their pinned graphs, not machine versi
   app.seek(1);
   expect(app.view().point.decision.projection.paths).toEqual(['open', 'open.readyToShip']);
   app.fork();
-  expect(() => app.advance(2)).toThrow('clock');
-  expect(app.send('CANCEL', {}).decision.projection.value).toBe('cancelled');
+  expect(app.advance(2).decision.snapshot.time).toBe(2);
+  expect(app.send('CANCEL', {}).decision.projection.value).toEqual(['cancelled']);
   app.select(source.timeline);
   app.seek(2);
   expect(app.view().entry).toMatchObject({ revision: 1, decision: { outcome: 'denied' } });
@@ -116,12 +116,12 @@ test('event controls follow the selected booking checkpoint and ADMIT is offered
     expect(Object.keys(app.view().events)).toEqual(expected);
   }
   app.fork();
-  expect(app.send('ADMIT', {}).decision.projection.value).toBe('admitting');
+  expect(app.send('ADMIT', {}).decision.projection.value).toEqual(['admitting']);
   expect(Object.keys(app.view().events)).toEqual([]);
   app.resolve(app.view().point.pending[0], { kind: 'unknown' });
   expect(Object.keys(app.view().events)).toEqual([]);
   app.resolve(app.view().point.pending[0], { kind: 'done', result: {}, receipt: { admissionId: 'fake-A' } });
-  expect(app.view().head.value).toBe('admitted');
+  expect(app.view().head.value).toEqual(['admitted']);
   expect(Object.keys(app.view().events)).toEqual([]);
   expect(await source.export()).toEqual(before);
 });
@@ -156,10 +156,10 @@ test('event controls include inherited and wildcard edges, respect blocking deni
 
 test('event controls include any active parallel region, but not inactive siblings or child-only events', async () => {
   const source = await createActor({ timeline: 'parallel-availability', input: {}, machine: {
-    format: 'statechart/2', id: 'ParallelAvailability', version: '1', initial: 'p',
+    format: 'statechart/1', id: 'ParallelAvailability', version: '1', initial: 'p',
     events: { GO: {}, LEFT: {}, RIGHT: {}, INACTIVE: {}, CHILD_ONLY: {} },
     children: { task: {
-      format: 'statechart/2', id: 'Task', version: '1', initial: 'busy', events: { CHILD_ONLY: {} },
+      format: 'statechart/1', id: 'Task', version: '1', initial: 'busy', events: { CHILD_ONLY: {} },
       states: { busy: { on: { CHILD_ONLY: { target: 'busy' } } } },
     } },
     states: {
