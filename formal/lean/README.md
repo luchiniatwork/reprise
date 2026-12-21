@@ -2,6 +2,8 @@
 
 The Lake library and private native process implement the [local compiler and interpreter contract](../../specs/core.md), [tree semantics](../../specs/extended.md) and [JSON shapes](../../src/contract.ts) alongside TypeScript. There is no HTTP server, worker dispatcher, TypeScript fallback or change to the public actor protocol.
 
+The [local journal](Runtime.md) is a Lean library, not a public endpoint. See [decision proofs](KernelProofs.md), [replay, fork and timer proofs](Evolution.md) and [paired benchmarks](bench/README.md) for evidence and limits.
+
 ## Build and check
 
 From the repository root with Nix flakes enabled:

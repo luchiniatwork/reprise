@@ -1,12 +1,18 @@
 # Lean verification plan
 
-**Proposed work.** No Lean model or proofs exist yet. Use Lean 4 for one executable reference model of the [framework](../specs/framework.md) and [actor protocol](../specs/protocol.md). Start with the [booking chart](../examples/booking.machine.json), not the full statechart language. Machine authors still write `statechart/1`; neither clients nor production workers need Lean. No second formal specification is required.
+**Local implementation available.** The [Lean 4 kernel](../formal/lean/README.md) compiles and runs the same `statechart/1` definitions as TypeScript. The [Lean journal](../formal/lean/Runtime.md) supports replay, archives, forks and bounded exploration. The [actor protocol](../specs/protocol.md) and live recovery remain proposals.
+
+Run `nix develop --command bash formal/lean/check.sh` from the repository root. This builds the native executable, checks proofs and their axiom dependencies, and compares implementations. See the [paired benchmarks](../formal/lean/bench/README.md) for separate kernel, replay and host timings.
+
+- **Proved:** the [decision rules](../formal/lean/KernelProofs.md) determine a unique complete result given their lower-level operations. They cover worker correlation, rollback and revision safety. The [recovery order](../formal/lean/Reprise/Compiler/Policies.lean) includes each non-boundary once, after its prerequisites.
+- **Proved under recording and checkpoint assumptions:** [replay from a checked boundary](../formal/lean/Evolution.md) preserves the complete suffix, including refused attempts. Forks reject source-timeline references. The clock proof refines bounded advancement, not all timer scheduling.
+- **Tested, not proved:** agreement with TypeScript, JSON parsing and archive exchange. The proofs do not cover every microstep, the entire compiler, native code generation or external services.
 
 Target server-side execution first. Keep Lean's native interface private behind a versioned Reprise boundary. Remote clients exchange commands, receipts and authorized updates with a host, not private checkpoints. Running Lean directly in a browser or mobile app is a secondary objective. Neither the current TypeScript implementation nor its local inspector needs to change for this experiment.
 
 ## First deliverable: one booking through confirmation
 
-Start with the [local interpreter contract](../specs/core.md) from [roadmap milestone 1](roadmap.md#build-order-and-exit-tests). Use the existing [TypeScript interpreter](../src/core.ts) for comparison.
+The original acceptance criteria below use the [booking chart](../examples/booking.machine.json) and [local interpreter contract](../specs/core.md). The [comparison runner](../formal/lean/harness/README.md) now checks both TypeScript-compiled input and independent Lean compilation.
 
 1. Create a standalone Lake project in `formal/lean/`. Pin the Lean toolchain and add a separate CI job that runs `lake build` and the reference examples. Keep the existing Bun checks independent.
 2. Define a typed subset of compiled machines: flat states, ordered event handlers, field assignments, invocations and correlated outcomes. Use the same `reprise-core/1` tree checkpoint even for one actor. Reject unsupported constructs explicitly. Start at the compiled definition boundary; the JSON compiler is not yet covered by proofs.
@@ -20,13 +26,13 @@ Start with the [local interpreter contract](../specs/core.md) from [roadmap mile
 
 ### 1. Complete the interpreter incrementally
 
-Extend the model to cover hierarchy, guards and internal queues, then parallel selection, history, timers and child lifetimes under the same [tree semantics](../specs/extended.md). Extend the decision proof for each new construct. Model microstep and message limits as explicit budgets. Prove that exhaustion leaves the committed tree unchanged and publishes no intents. Exercise the failure path with a cycle that stages work before exhausting its budget.
+The executable covers hierarchy, guards, internal queues, parallel selection, history, timers and child lifetimes under the same [tree semantics](../specs/extended.md). Extend the decision proof to cover the remaining primitive operations. Model microstep and message limits as explicit budgets. Prove that exhaustion leaves the committed tree unchanged and publishes no intents. Exercise the failure path with a cycle that stages work before exhausting its budget.
 
 Target parity with the [local compiler and interpreter](../src/README.md), including negative compilation cases, not just successful booking traces. Reuse the [portable cases](../tests/cases) (currently 31 cases and 112 turns) and test additional inputs, counter bounds and malformed checkpoints separately. Check that the compiled recovery order respects prerequisites and excludes boundaries. This does not authorize live recovery.
 
 ### 2. Replay and forks
 
-Start these proofs alongside interpreter work. State the laws required of a deterministic decision function, then prove that the executable model satisfies them. Keep journal proofs independent of individual transition features.
+The [journal proofs](../formal/lean/Reprise/Proofs/Journal.lean) use the executable decision function without depending on individual transition features. The following goals include the remaining serialization and adapter work.
 
 Prove that restoring a compatible checkpoint produced after any retained prefix and replaying the suffix yields the same complete entries **at every remaining journal position** as replay from genesis. Include refused attempts, which the [local journal](../specs/runtime.md) records without advancing the revision. Include a checkpoint round-trip proof: splitting a list of inputs alone does not show that serialization preserved pending invocations, timer occurrences or allocation counters.
 

@@ -14,7 +14,7 @@ Milestones 1–2 run locally. Follow the [inspector walkthrough](../README.md#op
 
 ## Lean verification track
 
-Build a server-first Lean 4 kernel alongside the unchanged TypeScript implementation. Start with [booking through confirmation](lean.md#first-deliverable-one-booking-through-confirmation), then target parity with the local contracts. Browser and mobile execution are secondary. These are proposed proof goals for the model, not claims about the runtime. Keep the exit tests above.
+The [Lean 4 kernel](../formal/lean/README.md) runs alongside the unchanged TypeScript implementation. The [verification plan](lean.md) distinguishes checked theorems from differential tests and open goals. The private server-side interface does not implement the hosted actor protocol. Browser and mobile execution are secondary.
 
 | Milestone | Verification goal |
 | --- | --- |
@@ -24,7 +24,7 @@ Build a server-first Lean 4 kernel alongside the unchanged TypeScript implementa
 | 4. Recovery | Prove admission blocks rewind to draft and correction requires a confirmed release. Check partial failure and stale plans. |
 | 5. Release | Compare the runtime and SDKs with versioned reference traces, using only public projections for clients. |
 
-The [Lean plan](lean.md) defines the model boundaries, assumptions and evidence required for each claim.
+See the [decision proofs](../formal/lean/KernelProofs.md) and [replay, fork and timer proofs](../formal/lean/Evolution.md) for the current assumptions and limits.
 
 ## Discovery acceptance scenario
 

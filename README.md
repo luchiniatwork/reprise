@@ -61,12 +61,14 @@ When calling the core directly, wrap public commands in `kind: 'event'` yourself
 - [Local runtime](specs/runtime.md) — journal, verified replay, sandbox forks and bounded exploration.
 - [Proposed actor protocol](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
 - [Roadmap](docs/roadmap.md) — build order and acceptance scenarios.
-- [Lean verification plan](docs/lean.md) — proposed reference model, proof goals and runtime checks.
+- [Lean kernel](formal/lean/README.md) — native compiler, interpreter and private Node/Bun client. See the [verification plan](docs/lean.md) for proof coverage and open goals.
 - [XState research](research/XSTATE.md) — v4, v5 and v6 beta behavior and a reproducible experiment.
 
 ## Local commands
 
 With Nix flakes enabled, run `nix develop` at the repository root for Bun, Node.js 24 and Lean with Lake. No Elan installation is needed. For a single command, run `nix develop --command bun test`. The flake targets x86-64 and ARM64 Linux and Apple silicon macOS. `nix flake check` builds and runs a native Lake executable on the current platform.
+
+To build the parallel Lean implementation and check its proofs and agreement with TypeScript, run `nix develop --command bash formal/lean/check.sh`. The [paired benchmarks](formal/lean/bench/README.md) are separate from the test suite.
 
 Use [Bun](https://bun.sh/) for dependency management, scripts and tests. The version is pinned in `package.json`. The checks and example build need no installed dependencies.
 
@@ -93,7 +95,8 @@ The two pinned XState versions are development dependencies for research only. T
 | Path | Purpose |
 | --- | --- |
 | `specs/` | Local contract, proposed framework and draft wire protocol. |
-| [`src/`](src/README.md) | Local contracts, compiler, interpreter, journal and inspector. |
+| [`src/`](src/README.md) | TypeScript contracts, compiler, interpreter, journal and inspector. |
+| [`formal/lean/`](formal/lean/README.md) | Lean compiler, interpreter, journal, proofs and comparison tools. |
 | `examples/` | Authored machines, binding schemas, demo inputs and inspector entry point. |
 | `tests/` | Conformance runner and JSON cases, unit tests and repository checks. |
 | `scripts/` | Build and maintenance commands. |
