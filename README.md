@@ -66,6 +66,8 @@ When calling the core directly, wrap public commands in `kind: 'event'` yourself
 
 ## Local commands
 
+With Nix flakes enabled, run `nix develop` at the repository root for Bun, Node.js 24 and Lean with Lake. No Elan installation is needed. For a single command, run `nix develop --command bun test`. The flake targets x86-64 and ARM64 Linux and Apple silicon macOS. `nix flake check` builds and runs a native Lake executable on the current platform.
+
 Use [Bun](https://bun.sh/) for dependency management, scripts and tests. The version is pinned in `package.json`. The checks and example build need no installed dependencies.
 
 ```sh
