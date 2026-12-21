@@ -1,0 +1,206 @@
+import StoreFeed
+import StoreWork
+
+open Lean Reprise.Sqlite
+namespace Reprise.Host.Store
+
+/-- A private, already decided candidate. Only initialization supplies genesis. -/
+structure Genesis where
+  artifact : Artifact
+  clock : Clock
+
+structure Bundle where
+  root : Root
+  expected : Option Stamp
+  entry : Runtime.Entry
+  genesis : Option Genesis := none
+  inbox : Option Nat := none
+  adapterFor : String → String := id
+
+structure Written where
+  stamp : Stamp
+  change : Option Nat
+
+private def insertRecord (db : Connection) (root : Root) (stamp : Stamp) (kind outcome : String)
+    (evidence : Json) : IO Unit := do
+  exec db "INSERT INTO journal VALUES(?,?,?,?,?,?,?,?)" (root.params ++
+    #[← num stamp.position,← num stamp.revision,.text kind,.text outcome,← encode evidence])
+
+private def installHead (db : Connection) (root : Root) (old : Option Stamp) (h : Head) : IO Unit := do
+  let stamp ← h.stamp.params
+  let data := #[Value.text h.timeline,← encode h.snapshot,← encode h.projection]
+  match old with
+  | none =>
+    conditional db "INSERT INTO heads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(tenant,environment,ref) DO NOTHING RETURNING 1"
+      (root.params ++ stamp ++ data ++ #[← num h.clock.originMs,← num h.clock.tickMs])
+  | some expected =>
+    conditional db "UPDATE heads SET epoch=?,revision=?,position=?,profile=?,fingerprint=?,
+      timeline=?,snapshot=?,projection=? WHERE tenant=? AND environment=? AND ref=?
+      AND epoch=? AND revision=? AND position=? AND profile=? AND fingerprint=? RETURNING 1"
+      (stamp ++ data ++ root.params ++ (← expected.params))
+
+private def validate (db : Connection) (root : Root) (b : Bundle) (prior : Option Head) : IO Head := do
+  let e := b.entry
+  let some s := e.decision.snapshot | invalid
+  let some p := e.decision.projection | invalid
+  unless Runtime.settled e.decision && !e.timeline.isEmpty && e.revision == some s.revision &&
+      p.revision == s.revision && s.profile == Reprise.profile do invalid
+  let accepted := e.decision.outcome == .accepted
+  match prior, b.genesis with
+  | none, some g =>
+    let d := g.artifact.definition
+    unless accepted && e.position == 0 && s.revision == 0 && s.time == 0 && b.inbox.isNone &&
+        Runtime.field e.cause "kind" == .str "initialize" && s.fingerprint == d.fingerprint &&
+        p.machine == d.id && p.version == d.version do invalid
+    register db root.toScope g.artifact
+    return ⟨⟨1,0,0,d.profile,d.fingerprint⟩,e.timeline,s,p,g.clock⟩
+  | some h, none =>
+    let stamp := h.stamp
+    unless stamp.position + 1 == e.position && e.timeline == h.timeline &&
+        s.revision == stamp.revision + (if accepted then 1 else 0) &&
+        s.profile == stamp.profile && s.fingerprint == stamp.fingerprint &&
+        p.machine == h.projection.machine && p.version == h.projection.version &&
+        (Runtime.checkIngress e.cause).isOk do invalid
+    unless accepted || (e.decision.intents.isEmpty && s == h.snapshot && p == h.projection) do invalid
+    return ⟨{stamp with position := e.position, revision := s.revision},e.timeline,s,p,h.clock⟩
+  | _, _ => invalid
+
+/-- Trusted turns, including advances and inbox deliveries. Public commands must
+    use `applyCommand` so the receipt is checked first and saved in this transaction. -/
+def commit (db : Connection) (root : Root) (principal action : String) (b : Bundle) : IO Written := do
+  unless b.root == root do invalid
+  let prior ← head? db root
+  unless prior.map (·.stamp) == b.expected do lost
+  let h ← validate db root b prior
+  let e := b.entry
+  let accepted := e.decision.outcome == .accepted
+  if accepted then installHead db root b.expected h
+  else
+    let some expected := b.expected | invalid
+    conditional db "UPDATE heads SET position=? WHERE tenant=? AND environment=? AND ref=?
+      AND epoch=? AND revision=? AND position=? AND profile=? AND fingerprint=? RETURNING 1"
+      (#[← num e.position] ++ root.params ++ (← expected.params))
+  insertRecord db root h.stamp "entry" e.decision.outcome.name (toJson e)
+  audit db root principal action e.cause e.decision.outcome.name
+  if let some seq := b.inbox then consume db root h.stamp.epoch seq e
+  if !accepted then return ⟨h.stamp,none⟩
+  replaceWork db root prior h e.decision.intents b.adapterFor
+  let seq ← indexChange db root h.stamp.epoch (prior.map (·.projection)) h.projection
+  return ⟨h.stamp,some seq⟩
+
+/-- The request is the *whole*, strictly validated wire object. Do not pass a
+    reconstructed event or derive the principal from the request. -/
+structure Command where
+  principal : String
+  request : Json
+
+structure Reply where
+  status : Nat
+  response : Json
+  deriving BEq
+
+structure Result where
+  reply : Reply
+  written : Option Written := none
+
+private def Command.key (c : Command) (root : Root) : IO Params := do
+  let .str id := Runtime.field c.request "commandId" | invalid
+  unless Runtime.field c.request "ref" == .str root.ref do invalid
+  return root.params ++ #[.text c.principal,.text id]
+
+/-- Authorize before even reading this private result. No existence/head check. -/
+def receipt? (db : Connection) (root : Root) (c : Command) : IO (Option Reply) := do
+  match ← db.query "SELECT request,status,response FROM receipts WHERE tenant=? AND environment=?
+    AND ref=? AND principal=? AND command_id=?" (← c.key root) with
+  | #[] => return none
+  | #[#[request,status,response]] =>
+    if request != (← encode c.request) then
+      return some ⟨409,json% {"v":1,"op":"error","code":"idReused"}⟩
+    return some ⟨← nat status,← decode response⟩
+  | _ => invalid
+
+private def save (db : Connection) (root : Root) (c : Command) (r : Reply) : IO Unit := do
+  conditional db "INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?)
+    ON CONFLICT(tenant,environment,ref,principal,command_id) DO NOTHING RETURNING 1"
+    ((← c.key root) ++ #[← encode c.request,← num r.status,← encode r.response])
+
+private def commandReply (c : Command) (s : Stamp) (outcome : Outcome) : IO Reply := do
+  let accepted := outcome == .accepted
+  unless accepted || ["denied","failed","unhandled"].contains outcome.name do invalid
+  let response := json% {"v":1,"op":"receipt","commandId":$(Runtime.field c.request "commandId"),
+    "epoch":$(toString s.epoch),"revision":$(toString s.revision),
+    "outcome":$(if accepted then "committed" else "rejected")}
+  return ⟨200,if accepted then response else response.mergeObj (json% {"reason":$(outcome.name)})⟩
+
+/-- Call only for an authorized request, after any separate due advance. `build`
+    runs only on a fresh key and matching public head. It may supply a previously
+    computed bundle; its full expected stamp is independently checked by commit. -/
+def applyCommand (db : Connection) (root : Root) (c : Command)
+    (build : Option Stamp → IO Bundle) : IO Result := do
+  if let some r ← receipt? db root c then return {reply := r}
+  let .str op := Runtime.field c.request "op" | invalid
+  let expected ← stamp? db root
+  let conflict := fun code response => do
+    let r : Reply := ⟨409,response⟩
+    save db root c r
+    audit db root c.principal op c.request code
+    return Result.mk r none
+  match op, expected with
+  | "create", some _ => return ← conflict "exists" (json% {"v":1,"op":"error","code":"exists"})
+  | "send", none => return {reply := ⟨404,json% {"v":1,"op":"error","code":"notFound"}⟩}
+  | "send", some s =>
+    if Runtime.field c.request "epoch" != .str (toString s.epoch) ||
+        Runtime.field c.request "expectedRevision" != .str (toString s.revision) then
+      return ← conflict "conflict" (json% {"v":1,"op":"error","code":"conflict",
+        "epoch":$(toString s.epoch),"revision":$(toString s.revision)})
+  | "create", none => pure ()
+  | _,_ => invalid
+  let b ← build expected
+  unless b.expected == expected do lost
+  if b.inbox.isSome then invalid
+  if op == "send" then
+    unless b.entry.cause == Runtime.eventCause b.entry.timeline (Runtime.field c.request "event") do invalid
+  else
+    let some g := b.genesis | invalid
+    unless Runtime.field c.request "version" == .str g.artifact.definition.version &&
+        Runtime.field b.entry.cause "input" == Runtime.field c.request "input" do invalid
+  let w ← commit db root c.principal op b
+  let reply ← commandReply c w.stamp b.entry.decision.outcome
+  save db root c reply
+  return ⟨reply,some w⟩
+
+private def idleOrder (s : Snapshot) (p : Projection) (version leaf : String) : Bool :=
+  s.time == 0 && s.timers.isEmpty && s.mail.isEmpty && s.actors.size == 1 &&
+  (s.actor? 0).any (fun a => a.pending.isEmpty && a.queue.isEmpty && a.value == #[leaf]) &&
+  p.machine == "Order" && p.version == version && p.value == #[leaf]
+
+/-- The caller supplies the server-pinned v1 stamp and trusted v2 initialization
+    rebased to revision 1. This record is deliberately not a Runtime.Entry. -/
+def migrateOrder (db : Connection) (root : Root) (principal : String) (expected : Stamp)
+    (target : Artifact) (mapped : Decision) : IO Written := do
+  let some old ← head? db root | lost
+  unless old.stamp == expected do lost
+  let some s := mapped.snapshot | invalid
+  let some p := mapped.projection | invalid
+  let some source := old.snapshot.actor? 0 | invalid
+  let some dest := s.actor? 0 | invalid
+  let d := target.definition
+  unless expected.epoch == 1 && expected.revision == 0 && expected.profile == Reprise.profile &&
+      idleOrder old.snapshot old.projection "1" "pending" && idleOrder s p "2" "open.awaitingPayment" &&
+      mapped.outcome == .accepted && mapped.intents.isEmpty && s.profile == d.profile &&
+      d.id == "Order" && d.version == "2" && s.fingerprint == d.fingerprint &&
+      s.revision == 1 && p.revision == 1 && source.input == dest.input &&
+      old.projection.view == p.view do invalid
+  register db root.toScope target
+  let stamp := {expected with revision := 1, position := expected.position+1, fingerprint := d.fingerprint}
+  let h := {old with stamp, snapshot := s, projection := p}
+  let evidence := json% {"kind":"order-1-to-2","input":$(toJson source.input),
+    "before":$(toJson old),"after":$(toJson h)}
+  installHead db root (some expected) h
+  insertRecord db root stamp "order-1-to-2" "accepted" evidence
+  audit db root principal "order-1-to-2" (toJson source.input) "accepted"
+  let seq ← indexChange db root stamp.epoch (some old.projection) p
+  return ⟨stamp,some seq⟩
+
+end Reprise.Host.Store
