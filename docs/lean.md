@@ -42,6 +42,20 @@ Check evidence separately from decisions. Two bookings can reach the same `confi
 
 ### 3. Durable actors and real-time clients
 
+#### Experiment: long-running Lean execution service
+
+**Future work, not a deployed service.** The [private bridge](../formal/lean/README.md#private-server-integration) already reuses a process, but each step sends the whole definition and checkpoint. The [integrated benchmark](../formal/lean/bench/README.md#integrated-baseline) shows why this matters: native execution beat local TypeScript on all four flows, while calling Lean through the warm bridge was slower on every flow. Test whether keeping state in Lean closes that gap before changing the host runtime.
+
+- Keep compiled definitions by pinned profile and fingerprint. Keep a bounded cache of settled actor trees by tenant, environment and root reference. Check the epoch and revision before reuse. Eviction or a process restart must restore the committed head from durable storage, not from client data.
+- Route commands through the [host](../specs/protocol.md#one-process-first). Clients send an actor reference, epoch, command ID, expected revision and event, not a definition or checkpoint. Keep trusted worker outcomes and time advances separate. Return command receipts and stream authorized projections over resumable subscriptions. Never expose the private kernel interface.
+- Serialize turns per root. Deduplicate authorized retries before checking the expected revision. Keep candidate state private until the [host transaction](../specs/protocol.md#one-process-first) commits. Discard it on conflict. If the commit result is unknown, reload the durable head and check for the saved receipt before retrying. Publish only committed updates.
+
+**Exit test:** run Booking, Order, Proof and Booking retry through the service and the existing bridge with identical recorded inputs. Compare complete decisions and replay evidence internally, including refusals. Race two clients at one revision, evict the actor, and restart before and after commit. Verify one accepted command, no duplicate outbox work and correct subscriber resume. Replay must not dispatch; forks must remain isolated.
+
+Measure warm command bytes, p50/p95 latency, throughput and memory per active root. Report cold restoration and durable commit costs separately. Compare like-for-like against the existing bridge and local TypeScript on the same host. Retain the current bridge for conformance; adopt state retention only if it improves end-to-end performance without weakening the checks above.
+
+#### Host proof goals
+
 Model one serialized root, two remote clients, a durable inbox/outbox and an unreliable network. Let the environment choose delivery order, duplicates, lost replies and crash points. Assume atomic durable commits. Prove invariants by showing that initialization and every allowed transition preserve them:
 
 - Two distinct `CONFIRM` commands expecting revision 2 cannot both advance the head. An identical authorized retry within the retry window returns the saved decision without new work.
