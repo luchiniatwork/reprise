@@ -27,6 +27,7 @@ sha256sum --version | grep -F 'GNU coreutils'
   bun tests/runtime.mjs
   node tests/bridge.mjs
   bun tests/bridge.mjs
+  bun tests/audit.mjs
 )
 
 bun formal/lean/harness/self-check.mjs
