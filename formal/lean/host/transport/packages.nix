@@ -1,4 +1,4 @@
-# Append to toolsFor alongside pkgs.stdenv.cc. Only the headers are used by
+# Extra shell packages for the transport. Only the headers are used by
 # the service; OpenSSL and Python are for the loopback gate.
 pkgs: [
   pkgs.boost.dev

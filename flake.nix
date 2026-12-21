@@ -77,7 +77,7 @@
     in {
       devShells = eachSystem (system: {
         default = nixpkgs.legacyPackages.${system}.mkShell (sqliteEnv system // {
-          packages = toolsFor system;
+          packages = toolsFor system ++ (import ./formal/lean/host/transport/packages.nix nixpkgs.legacyPackages.${system});
         });
       });
 

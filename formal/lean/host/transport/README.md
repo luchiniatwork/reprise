@@ -4,29 +4,13 @@
 
 ## Reproduce from the repository root
 
-In `toolsFor`, include `pkgs.stdenv.cc` once (shared with SQLite) and append `++ (import ./formal/lean/host/transport/packages.nix pkgs)` to the package list. With those packages in the shell:
+The root [flake](../../../../flake.nix) supplies the system compiler, Boost headers and test clients alongside [SQLite](../sqlite/README.md).
 
 ```sh
 nix develop --no-update-lock-file --ignore-environment --command bash formal/lean/host/transport/check.sh
 ```
 
-Before shell integration, use a temporary copy of the base flake (`f6ba2f5`), not a new pin. These commands run the same script against the current sources, with no ambient compiler, libraries or client packages:
-
-```sh
-set -eu
-scratch=$(mktemp -d)
-d=formal/lean/host/transport
-mkdir -p "$scratch/$d"
-cp flake.lock package.json "$scratch/"
-cp formal/lean/lean-toolchain "$scratch/formal/lean/"
-cp "$d/packages.nix" "$scratch/$d/"
-awk '/\[ pkgs.bun pkgs.nodejs_24 lean \];/ {
-  print "        [ pkgs.bun pkgs.nodejs_24 lean pkgs.stdenv.cc ] ++ (import ./formal/lean/host/transport/packages.nix pkgs);"; next
-} { print }' flake.nix > "$scratch/flake.nix"
-nix develop --no-update-lock-file --ignore-environment "path:$scratch" --command bash "$d/check.sh"
-```
-
-`check.sh` builds into a disposable directory, creates a one-day EC test certificate with the OpenSSL CLI, runs [real clients](check.py) and removes its directory. Both listeners use 127.0.0.1 and port zero. The clean build and all seven groups passed; the client suite also passed three consecutive reruns. `nix eval --no-update-lock-file --raw "path:$scratch#devShells.$system.default.drvPath"` succeeded for all original systems: `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`. Only the first was built and run. No cross-platform runtime claim.
+`check.sh` builds into a disposable directory, creates a one-day EC test certificate with the OpenSSL CLI, runs [real clients](check.py) and removes its directory. Both listeners use 127.0.0.1 and port zero. The clean build and all seven groups passed; the client suite also passed three consecutive reruns. `nix flake check --no-update-lock-file --all-systems --no-build` succeeded for all original systems: `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`. Only the first was built and run. No cross-platform runtime claim.
 
 ## Dependency and maintenance check
 
