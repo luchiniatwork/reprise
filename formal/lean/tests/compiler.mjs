@@ -85,6 +85,12 @@ reject({ ...base, bad: max + 1 }, 'type', '/machine/bad');
 reject({ ...base, id: 'prototype' }, 'shape', '/machine/id');
 reject({ ...base, version: '01' }, 'shape', '/machine/version');
 reject({ ...base, initial: 'a.x', states: { a: idle } }, 'reference', '/machine/initial');
+// Object.keys visits array indices before ordinary keys, unlike canonical JSON.
+reject({ ...base, states: { '10': {}, '2': {}, a: {} } }, 'shape', '/machine/states/2');
+reject(chart({ initial: 'x', states: { '01': {}, '4294967294': {}, x: {} } }),
+  'shape', '/machine/states/a/states/4294967294');
+reject({ ...base, states: { '4294967295': {}, '01': {}, a: {} } }, 'shape', '/machine/states/01');
+reject({ ...base, states: { '!': {}, '0': {}, a: {} } }, 'shape', '/machine/states/0');
 reject({ ...base, events: { a: { type: 'id' } } }, 'shape', '/machine/events/a/type');
 reject({ ...base, contextSchema: {} }, 'shape', '/machine/context');
 reject({ ...base, publicView: { x: '$event.type' } }, 'reference', '/machine/publicView/x');

@@ -78,6 +78,18 @@ def utf16LE (a b : String) : Bool := (utf16Compare a b).isLE
 
 def sorted (o : Object) : Pairs := o.toList.mergeSort fun a b => utf16LE a.1 b.1
 
+/-- Object.keys on a parsed canonical object puts array indices first.
+    Use only for diagnostics, never for canonical encoding or hashing. -/
+def enumerated (o : Object) : Pairs :=
+  (sorted o).mergeSort fun a b => index a.1 ≤ index b.1
+where
+  index (key : String) : Nat :=
+    if key.utf8ByteSize ≤ 10 then
+      match key.toNat? with
+      | some n => if n < 4294967295 && toString n == key then n else 4294967295
+      | none => 4294967295
+    else 4294967295
+
 /-- ECMAScript JSON.stringify escaping on Unicode scalar strings. -/
 def quote (s : String) : String :=
   let body := s.foldl (fun acc c => match c with

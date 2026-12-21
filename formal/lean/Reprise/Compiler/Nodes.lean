@@ -34,7 +34,7 @@ private def readStates (raw : J.Object) (path : String) (parent : Option String)
   let states ← record (raw.getD "states" .null) loc
   if states.isEmpty then invalid .shape loc "Expected at least one state"
   let mut sources := #[]
-  for (key, value) in J.sorted states do
+  for (key, value) in J.enumerated states do
     let ptr := J.pointer loc key
     let _ ← name (.str key) ptr
     sources := sources.push ⟨relative parent key, parent, ptr, ← record value ptr⟩

@@ -3,17 +3,8 @@ import Reprise.Runtime.Decision
 open Lean
 namespace Reprise.Runtime
 
--- Object.keys after canonical JSON roundtrip: array-index names first,
--- otherwise UTF-16 order. Arrays themselves always use natural order.
-private def keyOrder (key : String) : Nat :=
-  if key.length ≤ 10 then
-    match key.toNat? with
-    | some n => if n < 4294967295 && toString n == key then n else 4294967295
-    | none => 4294967295
-  else 4294967295
-
 private def orderedKeys (o : J.Object) : List String :=
-  (J.sorted o).map Prod.fst |>.mergeSort fun a b => keyOrder a ≤ keyOrder b
+  (J.enumerated o).map Prod.fst
 
 -- A missing member comes after every recorded key. If several are missing,
 -- prefer constructor order for newly built records (JS Object.keys). A
