@@ -12,14 +12,18 @@ const machines = charts.map(file => {
 });
 
 const { outputs } = await Bun.build({
-  entrypoints: [join(source, 'inspector.ts')], target: 'browser', format: 'iife',
+  entrypoints: ['inspector.ts', 'inspector-remote.ts'].map(file => join(source, file)), target: 'browser', format: 'iife',
 });
-if (outputs.length !== 1) throw new Error('Expected one self-contained inspector script');
+if (outputs.length !== 2) throw new Error('Expected two independent inspector scripts');
+const styles = readFileSync(join(source, 'inspector.html'), 'utf8').match(/<style>[\s\S]*?<\/style>/)?.[0];
+if (!styles) throw new Error('Missing shared inspector styles');
+const remote = readFileSync(join(source, 'inspector-remote.html'), 'utf8').replace('<!-- inspector styles -->', () => styles);
 
 // Only replace the generated example bundle, not other build targets.
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
-await Bun.write(join(output, 'inspector.js'), outputs[0]);
+for (const script of outputs) await Bun.write(join(output, script.path), script);
+writeFileSync(join(output, 'inspector-remote.html'), remote);
 for (const file of ['inspector.html', ...charts, ...files.filter(file => file.endsWith('.bindings.json'))]) {
   copyFileSync(join(source, file), join(output, file));
 }

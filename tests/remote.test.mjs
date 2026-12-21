@@ -1,0 +1,236 @@
+import { test, afterEach } from 'bun:test';
+import assert from 'node:assert/strict';
+import { Database } from 'bun:sqlite';
+import positive from '../specs/protocol/v1/positive.json';
+import negative from '../specs/protocol/v1/negative.json';
+import { client } from '../src/remote/client.ts';
+import { endpoint, browserReader } from '../src/remote/http.ts';
+import { sqliteResume } from '../src/remote/sqlite.ts';
+import { decode, requireWire } from '../src/remote/wire.ts';
+
+const { Request: req, Response: res, ServerFrame: frame } = positive;
+const { WebSocket, fetch } = globalThis;
+const options = { origin: 'https://demo.invalid', token: 'a'.repeat(64), expiresMs: Date.now() + 60000 };
+const sockets = [], clients = [];
+class Socket {
+  sent = [];
+  readyState = 0;
+  protocol = 'reprise.v1.view1';
+  constructor(url, init) { this.url = url; this.init = init; sockets.push(this); }
+  open() { this.readyState = 1; this.onopen(); }
+  send(text) { this.sent.push(JSON.parse(text)); }
+  push(i, message) { this.onmessage({ data: JSON.stringify({ ...message, sub: this.sent[i].sub }) }); }
+  close(code = 1000) { this.readyState = 3; this.onclose({ code }); }
+}
+function start(extra) {
+  globalThis.WebSocket = Socket;
+  const c = client({ ...options, ...extra });
+  clients.push(c);
+  return c;
+}
+afterEach(() => {
+  for (const c of clients.splice(0)) c.disconnect();
+  sockets.length = 0;
+  Object.assign(globalThis, { WebSocket, fetch });
+  delete globalThis.location;
+});
+const reply = (body, status = 200) => Response.json(body, { status });
+const owner = store => ({ authority: 'test', tenant: 'acme', environment: 'test', principal: 'phone', generation: '1', store });
+
+test('closed v1 messages: reject private fields, duplicate keys, lossy numbers and non-scalars', () => {
+  for (const [direction, examples] of Object.entries(positive)) {
+    for (const x of Object.values(examples)) requireWire(direction, x);
+    for (const x of Object.values(negative[direction])) assert.throws(() => requireWire(direction, x));
+  }
+  for (const raw of Object.values(negative.Raw)) assert.throws(() => decode('Request', raw));
+  for (const raw of ['{"v":1,"\\u0076":1', '{"v":1e0', '{"v":1.00000000000000001']) {
+    assert.throws(() => decode('Response', raw + ',"op":"page","items":[],"next":null}'));
+  }
+});
+
+test('strict origin, browser POST only, stable cut, invalidPage never combines cuts', async () => {
+  for (const url of ['http://demo.invalid', 'https://a:b@demo.invalid', 'https://demo.invalid/?a',
+    'https://demo.invalid#x', 'http://127.0.0.1:9999']) assert.throws(() => endpoint(url));
+  assert.throws(() => endpoint('http://localhost:8888', true));
+  globalThis.location = new URL(options.origin);
+  assert.throws(() => endpoint('https://other.invalid'));
+  assert.throws(() => endpoint('http://127.0.0.1:8888', true));
+  const reader = browserReader(options.token);
+  assert.deepEqual(Object.keys(reader), ['get', 'find', 'close']);
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push([url, init]);
+    return calls.length % 2 ? reply(res.first) : calls.length === 2
+      ? reply({ ...res.first, items: frame.state.items, next: null }) : reply({ v: 1, op: 'error', code: 'invalidPage' }, 400);
+  };
+  assert.deepEqual(await reader.find(req.all.filter, 1), frame.tag.items);
+  await assert.rejects(reader.find(req.all.filter, 1), { code: 'invalidPage' });
+  for (const [i, [url, init]] of calls.entries()) {
+    assert.equal(url, options.origin + '/v1/actors');
+    assert.deepEqual(JSON.parse(init.body), i % 2 ? req.page : req.first);
+    assert.deepEqual([init.method, init.credentials, init.mode, init.cache, init.redirect, init.referrerPolicy],
+      ['POST', 'omit', 'same-origin', 'no-store', 'error', 'strict-origin']);
+    assert.ok(init.headers.Authorization === `Bearer ${options.token}`);
+  }
+  reader.close();
+  await assert.rejects(reader.get(req.get.ref), { code: 'offline' });
+  globalThis.location = new URL('http://127.0.0.1:7777');
+  assert.throws(() => browserReader(options.token));
+});
+
+test('lost command reply stays unknown; exact retry only; rejected and conflict remain distinct', async () => {
+  const c = start();
+  const requests = [];
+  globalThis.fetch = async (_, init) => {
+    requests.push(init.body);
+    if (requests.length === 1) throw new Error('sensitive details');
+    return [null, reply(res.committed), reply(res.conflict, 409), reply(res.rejected), reply(res.created),
+      reply(res.unknown, 503), reply(res.committed)][requests.length - 1];
+  };
+  await assert.rejects(c.send(req.confirm), { code: 'unknownCommit', message: 'unknownCommit' });
+  await assert.rejects(c.send({ ...req.confirm, expectedRevision: '3' }), { code: 'idReused' });
+  assert.deepEqual(await c.send(req.confirm), res.committed);
+  assert.equal(requests[0], requests[1]);
+  await assert.rejects(c.send(req.race), { code: 'conflict', head: { epoch: '1', revision: '3' } });
+  assert.deepEqual(await c.send(req.deny), res.rejected);
+  assert.deepEqual(await c.create(req.booking), res.created);
+  await assert.rejects(c.send(req.reserve), { code: 'unknownCommit' });
+  await assert.rejects(c.send(req.reserve), { code: 'unknownCommit' });
+  await assert.rejects(c.send(negative.Request.worker), { code: 'invalid' });
+  assert.equal(requests.length, 7);
+});
+
+test('disconnect during a command cannot acknowledge success; token expiry clears views', async () => {
+  let finish;
+  globalThis.fetch = () => new Promise(resolve => { finish = resolve; });
+  const c = start();
+  const pending = c.send(req.confirm);
+  c.disconnect();
+  finish(reply(res.committed));
+  await assert.rejects(pending, { code: 'unknownCommit' });
+  const db = new Database(':memory:'), views = [];
+  const expiring = start({ expiresMs: Date.now() + 50, resume: owner(sqliteResume(db)) });
+  expiring.subscribe(req.get.ref, v => views.push(v));
+  sockets[0].open(); sockets[0].push(0, frame.reserved);
+  await Bun.sleep(75);
+  assert.deepEqual(views.at(-1), { status: 'revoked', stale: true, items: [] });
+  assert.equal(db.query('SELECT count(*) n FROM reprise_views').get().n, 0);
+  await assert.rejects(expiring.get(req.get.ref), { code: 'offline' });
+  db.close();
+});
+
+test('multiplex Order watches: update, enter, leave, atomic refill, duplicate and cancellation', () => {
+  const c = start(), tag = [], state = [], one = [];
+  const cancel = c.watch(req.tag.filter, v => tag.push(v));
+  c.watch(req.state.filter, v => state.push(v));
+  c.watch(req.all.filter, v => one.push(v), 1);
+  assert.equal(sockets.length, 1);
+  const [ws] = sockets;
+  ws.open();
+  assert.equal(ws.url, 'wss://demo.invalid/v1/feed');
+  assert.ok(ws.init.headers.Authorization === `Bearer ${options.token}`);
+  assert.equal(ws.init.perMessageDeflate, false);
+  ws.push(0, frame.tag);
+  ws.push(1, frame.state);
+  ws.push(2, { ...frame.state, cursor: frame.window.prev });
+  ws.push(2, frame.window);
+  ws.push(0, frame.update);
+  ws.push(1, frame.enter);
+  ws.push(1, frame.enter);
+  assert.equal(state.length, 3);
+  assert.deepEqual(state.at(-1).items, tag.at(-1).items);
+  assert.deepEqual(one.at(-1).items, frame.window.items);
+  ws.push(0, frame.paid);
+  ws.push(1, frame.paidV2);
+  ws.push(0, frame.leave);
+  ws.push(1, frame.leaveV2);
+  assert.deepEqual(state.at(-1).items, frame.state.items);
+  assert.deepEqual(tag.at(-1).items, frame.state.items);
+  cancel(); cancel();
+  assert.deepEqual(ws.sent.at(-1), { v: 1, op: 'cancel', sub: ws.sent[0].sub });
+  ws.push(0, frame.cancelled);
+  assert.equal(tag.at(-1).status, 'cancelled');
+  ws.push(1, frame.error);
+  assert.equal(state.at(-1).status, 'notFound');
+  assert.equal(one.at(-1).stale, false);
+});
+
+test('socket loss, durable resume, prev gap and terminal reset replace from scratch', async () => {
+  const db = new Database(':memory:'), resume = owner(sqliteResume(db)), views = [];
+  const c = start({ resume });
+  c.subscribe(req.get.ref, v => views.push(v));
+  const [first] = sockets;
+  first.open(); first.push(0, frame.reserved);
+  views.at(-1).items[0].view.seatId = 'modified';
+  first.close(1013);
+  assert.equal(views.at(-1).stale, true);
+  assert.equal(sockets.length, 1);
+  await Bun.sleep(320);
+  const second = sockets[1]; second.open();
+  assert.equal(second.sent[0].after, frame.reserved.cursor);
+  globalThis.fetch = async () => reply(res.notifying);
+  second.push(0, frame.resumed);
+  assert.deepEqual(views.at(-1).items, frame.reserved.items);
+  assert.equal(views.at(-1).stale, true);
+  await Bun.sleep(10);
+  second.push(0, frame.notifying);
+  assert.equal(views.at(-1).stale, false);
+  second.push(0, { ...frame.confirmed, prev: frame.reserved.cursor });
+  first.push(0, frame.notifying);
+  assert.ok(views.some(v => v.status === 'reset'));
+  await Bun.sleep(320);
+  const third = sockets[2]; third.open();
+  assert.equal(third.sent[0].after, undefined);
+  third.push(0, frame.reserved);
+  third.push(0, frame.reset);
+  await Bun.sleep(320);
+  const fourth = sockets[3]; fourth.open();
+  assert.equal(fourth.sent[0].after, undefined);
+  fourth.push(0, frame.reserved);
+  fourth.close(1008);
+  assert.deepEqual(views.at(-1), { status: 'revoked', stale: true, items: [] });
+  assert.equal(db.query('SELECT count(*) n FROM reprise_views').get().n, 0);
+  db.close();
+});
+
+test('failed atomic apply never publishes or advances resume; identity changes purge cache', () => {
+  const db = new Database(':memory:'), store = sqliteResume(db), resume = owner(store), views = [];
+  const c = start({ resume: { ...resume, store: { ...store, save(key, pair) {
+    if (pair?.cursor === frame.notifying.cursor) throw new Error('disk full');
+    store.save(key, pair);
+  } } } });
+  c.subscribe(req.get.ref, v => views.push(v));
+  const [ws] = sockets;
+  ws.open(); ws.push(0, frame.reserved); ws.push(0, frame.notifying);
+  assert.deepEqual(views.map(v => v.status), ['connecting', 'ready', 'storage']);
+  const next = start({ resume });
+  next.subscribe(req.get.ref, v => views.push(v));
+  assert.deepEqual(views.at(-1).items, []);
+  sockets[1].open();
+  assert.equal(sockets[1].sent[0].after, frame.reserved.cursor);
+  next.disconnect();
+  const other = start({ resume: { ...resume, principal: 'desk' } });
+  other.subscribe(req.get.ref, v => views.push(v));
+  sockets[2].open();
+  assert.equal(sockets[2].sent[0].after, undefined);
+  assert.equal(db.query('SELECT count(*) n FROM reprise_views').get().n, 0);
+  other.disconnect(); db.close();
+});
+
+test('private or misaddressed replies fail closed, HTTP denial clears streams and fences pending reads', async () => {
+  const c = start(), views = [];
+  c.subscribe(req.get.ref, v => views.push(v));
+  sockets[0].open(); sockets[0].push(0, frame.reserved);
+  for (const body of [res.proof, negative.Response.privateView]) {
+    globalThis.fetch = async () => reply(body);
+    await assert.rejects(c.get(req.get.ref), { code: 'protocol' });
+  }
+  let finish;
+  globalThis.fetch = () => new Promise(resolve => { finish = resolve; });
+  const pending = c.get(req.get.ref);
+  globalThis.fetch = async () => reply({}, 401);
+  await assert.rejects(c.get(req.get.ref), { code: 'unauthenticated' });
+  finish(reply(res.notifying));
+  await assert.rejects(pending, { code: 'offline' });
+  assert.deepEqual(views.at(-1), { status: 'revoked', stale: true, items: [] });
+});

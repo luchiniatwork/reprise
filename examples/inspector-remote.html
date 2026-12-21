@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Reprise · remote inspector (read only)</title>
+<!-- inspector styles -->
+<style>
+[hidden] { display:none }
+input#bearer,input#argument { width:24ch }
+button:disabled { cursor:default; opacity:.65 }
+</style>
+<script defer src="inspector-remote.js"></script>
+</head>
+<body>
+<header>
+  <h1>Reprise · remote inspector</h1>
+  <p>Read only · authorized public snapshots · not a live feed or a local simulation</p>
+  <p id="status" role="status" aria-live="polite" aria-atomic="true">Disconnected. Requires JavaScript and a trusted HTTPS origin.</p>
+</header>
+<main>
+  <section aria-labelledby="access">
+    <h2 id="access">Access to <span id="origin"></span></h2>
+    <p>Use a short-lived read-only token from this host. Disconnect clears the token and results.</p>
+    <div class="row">
+      <label>Read bearer <input id="bearer" type="password" disabled autocomplete="off" spellcheck="false" maxlength="64"></label>
+      <button id="disconnect" disabled>Disconnect</button>
+    </div>
+  </section>
+  <section aria-labelledby="read">
+    <h2 id="read">Read a snapshot</h2>
+    <div class="row">
+      <label>Query <select id="query">
+        <option value="ref">Get one root</option>
+        <option value="booking">Bookings by show</option>
+        <option value="all">All Orders</option>
+        <option value="tag">Orders · open tag, any version</option>
+        <option value="state">Orders · open state, v2</option>
+        <option value="proof">All Proofs</option>
+      </select></label>
+      <label id="argument-label"><span id="field">Root ref</span> <input id="argument" autocomplete="off" spellcheck="false" placeholder="booking/b42"></label>
+      <button id="refresh" class="strong" disabled>Read</button>
+    </div>
+    <small>Refresh to recheck access. Snapshots clear after 30 seconds. Sessions end after two minutes.</small>
+  </section>
+  <section aria-labelledby="result">
+    <h2 id="result">Public results</h2>
+    <div id="rows" class="stack"></div>
+  </section>
+</main>
+<footer>No commands, replay, worker controls or private evidence.</footer>
+</body>
+</html>
