@@ -191,10 +191,9 @@ private def readCut (s : Service) (r : Store.Root) (a : Action) : IO Cut :=
     let fact ← match a with
       | .trusted (.deliver seq) => fact? db r seq
       | _ => pure none
-    let blocked ← match prior with
-      | some l => if saved.isNone && (a.client.isSome || fact.isSome) then
-          failedAdvance db r l.row.stamp else pure false
-      | none => pure false
+    let blocked ← match prior, saved with
+      | some l, none => failedAdvance db r l.row.stamp
+      | _, _ => pure false
     return ⟨prior,saved,fact,blocked⟩
 
 private inductive Mutation where
@@ -273,14 +272,22 @@ private def prepareTrusted (s : Service) (r : Store.Root) (op : Trusted) (cut : 
 
 private def prepare (s : Service) (r : Store.Root) (a : Action) (cut : Cut) : IO Preparation := do
   if let some reply := cut.saved then return .inl (.inl reply)
+  if cut.blocked then
+    match a with
+    | .trusted (.advance tick) =>
+      -- Only a successful live recovery may replace the failed tip. In
+      -- recorded histories preserve every supplied attempt, even invalid ones.
+      if let .live .. := s.settings.clock then
+        let some l := cut.prior | invalid
+        if tick < l.row.snapshot.time then return .inl (.inr .invalid)
+    | .command _ => return .inl (.inl unavailable)
+    | _ => return .inl (.inr .unavailable)
   let wake := match a with | .trusted .wake => true | _ => false
   if wake || a.client.isSome || cut.fact.isSome then
     if let some l := cut.prior then
       if let some tick ← s.settings.clock.due l.row then
         let b ← IO.ofExcept (l.head.advance tick)
         return .inr (← turn s r cut.prior "advance" b (resume := !wake))
-  if cut.blocked then
-    return .inl (if a.client.isSome then .inl unavailable else .inr .unavailable)
   match a with
   | .command c => prepareCommand s r c cut.prior
   | .trusted op => prepareTrusted s r op cut

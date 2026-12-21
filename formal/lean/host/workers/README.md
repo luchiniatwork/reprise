@@ -82,8 +82,10 @@ finally s.stop
   positive safe values. Timer scans use the persisted origin and tick scale,
   not the new host default. `.wake` rechecks current occurrences and drains
   `(deadline, occurrence)` through the kernel, including re-entry. No polling
-  advances. Failed advance at the tip blocks further automatic wakes, delivery
-  and new dispatch on that root; explicit trusted recovery is separate.
+  advances. After a failed advance, Commit fences fresh commands, automatic
+  wakes and inbox delivery even for already queued jobs. No new dispatch on
+  that root until a successful explicit trusted advance. Preserve pending
+  evidence, lookup and stop work; unrelated roots can still progress.
 - `manual := true` starts **no scan loops**. Call `w.step : IO Unit` off the
   socket loop to consider one timer root, recover one row per recovery class,
   try one effect, then consider one inbox input. It can do nothing. Check the

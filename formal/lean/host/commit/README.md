@@ -89,8 +89,12 @@ private executable.
   on restart and wake; never fire by name. A new command or inbox input drains
   due work first in its own transaction, then reloads and repeats key/head
   checks. A failed advance is a recorded refusal, not permission to bypass it.
-  A failed advance at the tip blocks fresh input even after a wall-clock
-  rollback. Trusted recovery can explicitly advance to an intermediate tick.
+  On live roots the failed tip fences all fresh commands, automatic wakes
+  and inbox consumption before sampling time, even after rollback or restart.
+  Authorized saved results still win. Recover by explicitly advancing to a
+  feasible intermediate tick. A backwards recovery returns .invalid without
+  a turn; another failed advance replaces the failed tip and stays fenced.
+  Only an accepted explicit advance releases it.
 - **Matched histories:** use `.recorded` on a dedicated database throughout
   (origin 0, scale 1, no wall-clock sampling). Submit each recorded tick once
   via `s.trusted root (.advance n)`, including equal ticks. This is not an

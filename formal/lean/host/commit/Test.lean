@@ -322,8 +322,11 @@ private def testRollback (s : Service) (hooks : IO.Ref TestHooks) : IO Unit := d
 
 private def testClock (path : String) (policy : Policy) : IO Unit := do
   let now ← IO.mkRef 1000
+  let due := {booking with ref := "proof/still-due"}
+  let recovery := {booking with ref := "proof/recovery"}
+  let review := fun r n => event r "review" n (json% {type:"REVIEW",approved:true})
   let s ← Service.start path "examples" policy {clock := .live 10 now.get}
-  try
+  let (pending,delivery,failedRecovery) ← try
     let r := {booking with ref := "proof/live"}
     let start ← install s r (json% {issue:"I"})
     let no := event r "no" 0 (json% {type:"REVIEW",approved:false})
@@ -344,6 +347,31 @@ private def testClock (path : String) (policy : Policy) : IO Unit := do
     let (pending,seq) ← receive s child init f
     now.set 1050
     discard (drain s child (pending.tick 5) seq)
+
+    now.set 1000
+    let initial ← install s due (json% {issue:"I"})
+    let (waiting,n) ← receive s due initial (← fact initial "done"
+      (json% {kind:"done",result:{},receipt:{proofId:"late"}}))
+    let other ← install s recovery (json% {issue:"I"})
+    now.set 1050
+    let .recorded _ .accepted ← trusted s recovery .wake | invalid
+    now.set 51000
+    for root in [due,recovery] do
+      let .recorded _ (.failed .limit) ← trusted s root .wake | invalid
+    for _ in [:2] do
+      code (← send s due (review due 0)) 503 "unavailable"
+      let .unavailable ← trusted s due .wake | invalid
+      let .unavailable ← trusted s due (.deliver n) | invalid
+    let blocked := waiting.tick 5000
+    discard (submit s due blocked (create due (json% {issue:"I"})))
+    now.set 1050
+    code (← send s recovery (review recovery 1)) 503 "unavailable"
+    let .invalid ← trusted s recovery (.advance 4) | invalid
+    s.evict recovery
+    code (← send s recovery (review recovery 1)) 503 "unavailable"
+    let failedRecovery := (other.tick 5).tick 5000
+    verify s recovery failedRecovery
+    pure (blocked,n,failedRecovery)
   finally s.stop
   -- A backwards wall clock and restart cannot bypass a failed advance.
   now.set 1000
@@ -353,6 +381,21 @@ private def testClock (path : String) (policy : Policy) : IO Unit := do
     let req := event r "blocked" 1 (json% {type:"REVIEW",approved:true})
     code (← send again r req) 503 "unavailable"
     let .recorded _ .accepted ← trusted again r (.advance 10) | invalid
+    now.set 1050
+    for rev in [0,1] do code (← send again due (review due rev)) 503 "unavailable"
+    let .unavailable ← trusted again due .wake | invalid
+    let .unavailable ← trusted again due (.deliver delivery) | invalid
+    verify again due pending
+    let .recorded _ .accepted ← trusted again due (.advance 5) | invalid
+    let settled ← drain again due (pending.tick 5) delivery
+    discard (submit again due settled (review due 1))
+
+    code (← send again recovery (review recovery 1)) 503 "unavailable"
+    let .recorded _ (.failed .limit) ← trusted again recovery (.advance 5000) | invalid
+    code (← send again recovery (review recovery 1)) 503 "unavailable"
+    verify again recovery (failedRecovery.tick 5000)
+    let .recorded _ .accepted ← trusted again recovery (.advance 10) | invalid
+    discard (submit again recovery ((failedRecovery.tick 5000).tick 10) (review recovery 2))
     now.set 1150
     let .recorded stamp .accepted ← trusted again r .wake | invalid
     check (stamp.revision == 3) "persisted scale and origin"
