@@ -105,6 +105,19 @@ try {
   const pairs = [attach(a), attach(b)];
   assert.deepEqual(await Promise.all([race(a, r.confirm), race(b, r.race)]), results);
   for (const both of pairs) await expectCut(both, 'resumed', ['2', '3', '4']);
+  // Cancel both unsuccessful and successful opens on a live shared socket.
+  // A subsequent ready is ordered after their open replies. No peer may be
+  // disconnected, and a successful cancellation must free its host slot.
+  const cancelled = [];
+  a.subscribe('booking/absent', v => cancelled.push(v.status))();
+  a.watch({ machine: 'booking' }, v => cancelled.push(v.status))();
+  const barrier = [];
+  const cancelBarrier = a.watch({ machine: 'booking', version: '1' }, v => barrier.push(v));
+  await until(() => barrier.at(-1).status === 'ready');
+  assert.deepEqual(cancelled, ['connecting', 'cancelled', 'connecting', 'cancelled']);
+  assert.ok(pairs[0].root.concat(pairs[0].window).every(v => !['offline', 'revoked'].includes(v.status)));
+  assert.equal(sessions[0].db.query('SELECT count(*) n FROM reprise_views').get().n, 3);
+  cancelBarrier();
   assert.equal((await a.get(ref)).revision, '4');
   assert.deepEqual(await a.create(r.booking), vectors.Response.created);
   await assert.rejects(a.send({ ...r.confirm, expectedRevision: '4' }), { code: 'idReused' });

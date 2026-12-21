@@ -155,6 +155,31 @@ test('multiplex Order watches: update, enter, leave, atomic refill, duplicate an
   assert.equal(one.at(-1).stale, false);
 });
 
+test('opening cancellation waits for acceptance, retires errors and holds slots until terminal', () => {
+  const c = start(), peer = [], cancelled = [];
+  c.subscribe(req.get.ref, v => peer.push(v.status));
+  const [ws] = sockets;
+  ws.open(); ws.push(0, frame.reserved);
+  const add = i => c.subscribe('booking/absent' + i, v => cancelled.push(v.status));
+  for (let i = 1; i <= 15; i++) add(i)();
+  assert.equal(ws.sent.length, 16);
+  assert.throws(() => add(16), { code: 'invalid' });
+  ws.push(1, frame.error);
+  ws.push(2, frame.reset);
+  assert.equal(ws.sent.length, 16);
+  add(16)(); add(17)();
+  assert.throws(() => add(18), { code: 'invalid' });
+  ws.push(3, frame.reserved);
+  ws.push(4, frame.resumed);
+  assert.deepEqual(ws.sent.slice(-2), [3, 4].map(i => ({ v: 1, op: 'cancel', sub: ws.sent[i].sub })));
+  assert.throws(() => add(18), { code: 'invalid' });
+  ws.push(3, frame.cancelled);
+  add(18)();
+  assert.deepEqual(cancelled, Array(18).fill(['connecting', 'cancelled']).flat());
+  ws.push(0, frame.notifying);
+  assert.deepEqual(peer, ['connecting', 'ready', 'change']);
+});
+
 test('watch acknowledgment chains to applied rows, not equal HTTP results', async () => {
   const db = new Database(':memory:'), resume = owner(sqliteResume(db)), views = [];
   const c = start({ resume });

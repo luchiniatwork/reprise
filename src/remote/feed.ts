@@ -48,7 +48,8 @@ function deliver(sub: Sub, status: View['status']) {
 export function feed(origin: string, authorization: () => string, store: ResumeStore | undefined,
   end: (reason: View['status']) => void, probe: (target: Target) => Promise<Item[]>) {
   const subs = new Map<string, Sub>();
-  const cancelling = new Set<string>();
+  // An opening name occupies a slot, but is not yet safe to cancel on wire.
+  const cancelling = new Map<string, 'opening' | 'sent'>();
   let socket: WebSocket | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let counter = 0, delay = 250;
@@ -113,9 +114,15 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
       }
     }).catch(() => { if (ws === socket && sub.attached) retry(); });
   }
+  function cancelRemote(name: string) {
+    cancelling.set(name, 'sent');
+    try { socket!.send(JSON.stringify({ v: 1, op: 'cancel', sub: name })); } catch { retry(); }
+  }
   function accept(frame: Frame) {
-    if (cancelling.has(frame.sub)) {
-      if (frame.op === 'cancelled') cancelling.delete(frame.sub);
+    const pending = cancelling.get(frame.sub);
+    if (pending) {
+      if (frame.op === 'cancelled' || frame.op === 'error' || frame.op === 'reset') cancelling.delete(frame.sub);
+      else if (pending === 'opening' && (frame.op === 'ready' || frame.op === 'resumed')) cancelRemote(frame.sub);
       return;
     }
     const sub = subs.get(frame.sub);
@@ -203,7 +210,7 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
     const control = { v: 1, op: 'ref' in target ? 'subscribe' : 'watch', sub: name, ...target };
     requireWire('ClientFrame', control);
     const key = canonical(target);
-    if (subs.size >= 16 || [...subs.values()].some(s => s.key === key)) throw new RemoteError('invalid');
+    if (subs.size + cancelling.size >= 16 || [...subs.values()].some(s => s.key === key)) throw new RemoteError('invalid');
     let applied: Applied | undefined;
     try { applied = store?.load(key); } catch { throw new RemoteError('storage'); }
     if (applied) {
@@ -220,8 +227,8 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
       if (!subs.delete(name)) return;
       if (!subs.size) detach();
       else if (socket?.readyState === 1) {
-        cancelling.add(name);
-        try { socket.send(JSON.stringify({ v: 1, op: 'cancel', sub: name })); } catch { retry(); }
+        if (sub.attached) cancelRemote(name);
+        else cancelling.set(name, 'opening');
       }
       sub.attached = false;
       sub.applied = undefined;
