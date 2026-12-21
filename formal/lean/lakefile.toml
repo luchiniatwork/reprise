@@ -8,3 +8,8 @@ globs = ["Reprise.+"]
 [[lean_exe]]
 name = "reprise"
 root = "Main"
+
+[[lean_exe]]
+name = "repriseBench"
+srcDir = "bench"
+root = "Bench"
