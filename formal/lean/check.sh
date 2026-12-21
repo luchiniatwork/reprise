@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# From the repository root: nix develop --command bash formal/lean/check.sh
+set -euo pipefail
+export LEAN_NUM_THREADS=2
+
+node -e 'if (process.versions.bun || !process.versions.node.startsWith("24.")) process.exit(1)'
+test "bun@$(bun --version)" = "$(node -p 'require("./package.json").packageManager')"
+sha256sum --version | grep -F 'GNU coreutils'
+
+(
+  cd formal/lean
+  toolchain=$(<lean-toolchain)
+  lean --version | grep -F "version ${toolchain##*:v},"
+  lake build --wfail
+  lake build reprise --wfail
+
+  # Register standalone tests here; some other files are stdin drivers.
+  for test in Policies Lifetimes Turn; do
+    lake env lean --run "tests/$test.lean"
+  done
+  bun tests/data.mjs
+  bun tests/compiler.mjs
+  bun tests/selection.mjs
+  node tests/bridge.mjs
+  bun tests/bridge.mjs
+)
+
+bun formal/lean/harness/self-check.mjs
+bun formal/lean/harness/run.mjs --booking --compiled-input
+bun formal/lean/harness/run.mjs --compiled-input
+bun formal/lean/harness/run.mjs --booking
+bun formal/lean/harness/run.mjs

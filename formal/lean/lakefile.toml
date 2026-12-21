@@ -4,3 +4,7 @@ defaultTargets = ["Reprise"]
 [[lean_lib]]
 name = "Reprise"
 globs = ["Reprise.+"]
+
+[[lean_exe]]
+name = "reprise"
+root = "Main"

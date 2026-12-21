@@ -1,14 +1,65 @@
 # Reprise · Lean 4
 
-The Lake library uses the same [local contract](../../specs/core.md), [tree semantics](../../specs/extended.md) and [JSON shapes](../../src/contract.ts) as TypeScript. It needs only Lean 4.37.1 (see `lean-toolchain`). If not using elan, put that release's `bin` first on `PATH`.
+The Lake library and private native process implement the [local compiler and interpreter contract](../../specs/core.md), [tree semantics](../../specs/extended.md) and [JSON shapes](../../src/contract.ts) alongside TypeScript. There is no HTTP server, worker dispatcher, TypeScript fallback or change to the public actor protocol.
+
+## Build and check
+
+From the repository root with Nix flakes enabled:
 
 ```sh
-cd formal/lean
-lake build
-bun tests/data.mjs
+# The same checks as the separate Lean CI job.
+nix develop --no-update-lock-file --command bash formal/lean/check.sh
+
+# Or, inside `nix develop`, run individual checks:
+export LEAN_NUM_THREADS=2
+(cd formal/lean && lake build && lake build reprise)
+node formal/lean/tests/bridge.mjs
+bun formal/lean/tests/bridge.mjs
+bun formal/lean/harness/run.mjs --booking
+bun formal/lean/harness/run.mjs --compiled-input
+bun formal/lean/harness/run.mjs
 ```
 
-The test streams existing compiler results and decisions from the portable cases and the Booking and Proof histories into `tests/Data.lean`. It checks structural round trips, canonical bytes, counter boundaries, nulls, omissions and bad shapes. It does not test Lean execution or prove equivalence. Nothing is generated in the source tree. Add library modules under `Reprise/`; the Lake glob includes them automatically. Build one with e.g. `lake build Reprise.Data`.
+[check.sh](check.sh) checks tool versions, builds the library and executable with warnings treated as errors, runs focused tests and exercises the [independent Bun harness](harness/README.md). `tests/data.mjs` checks codec round trips, canonical bytes and boundaries, not execution. `--compiled-input` skips native compilation and negative cases. The full run compares 31 cases (11 negative) in three variants: 93 compile results and 336 decisions, ignoring diagnostic message wording. These are tests, **not** a proof of equivalence or of live recovery. The [read-only job](../../.github/workflows/lean.yml) runs on pushes to `main` on Ubuntu, not on external PR input. It needs network access for tool downloads. Root `bun test` needs no Lean installation.
+
+The [flake](../../flake.nix) supplies Lean 4.37.1 with Lake, Bun 1.4.4 and Node 24. No package install is needed. Add library modules under `Reprise/`; the Lake glob includes them automatically. Build one with e.g. `lake build Reprise.Data`. Register new test entry points explicitly in `check.sh` (not all Lean test files run standalone).
+
+## Private server integration
+
+Use [client.mjs](client.mjs) in a trusted Node 24 or Bun process. One callback owns one child. Await each call before the next. The callback result is returned after clean shutdown. Example from the repository root:
+
+```js
+import { readFileSync } from 'node:fs';
+import { withReprise } from './formal/lean/client.mjs';
+
+const machine = JSON.parse(readFileSync('examples/order.machine.json', 'utf8'));
+await withReprise(async ({ compile, initialize, step }) => {
+  const compiled = await compile(machine);
+  if (!compiled.ok) throw new Error('Invalid Order definition');
+  const start = await initialize(compiled.definition, { customerId: 'C7' });
+  if (start.outcome !== 'accepted') throw new Error('Order did not start');
+  const end = await step(compiled.definition, start.snapshot, {
+    kind: 'event', event: { type: 'CANCEL' },
+  });
+  console.log(end.outcome);
+});
+```
+
+`withReprise(run, { binary, timeout })` defaults to the adjacent `.lake/build/bin/reprise` and 30,000 ms per exchange or shutdown. Supply only a trusted executable path. A transport error rejects the call; framing errors and timeouts terminate the session. No automatic retries. The client uses JSON data only, **not** JavaScript objects with custom serialization. Use unique keys, Unicode scalar strings and safe integers. In particular, raw Lean JSON parsing can replace lone surrogate escapes; the JS client rejects such strings before transport. This is not a hardened parser for hostile bytes or unbounded input. The host must enforce size, resource and access limits.
+
+[Main.lean](Main.lean) reads one UTF-8 JSON request per line, writes one LF-terminated response and flushes before the next request. EOF ends the process. No greeting, logs or trailer on stdout. [Bridge.lean](Reprise/Bridge.lean) routes the following **exact** v1 envelopes:
+
+| Request | Result in `{v:1,result:…}` |
+| --- | --- |
+| `{v:1,op:"compile",machine,bindings?}` | `CompileResult` from `Reprise.Compiler.compile`. Omitted bindings use the empty manifest; explicit `null` is invalid. |
+| `{v:1,op:"initialize",definition,input}` | `Decision` via `Reprise.Core.handleRequest` |
+| `{v:1,op:"step",definition,snapshot,recorded}` | `Decision` via the same handler |
+
+Malformed JSON, unsupported operations or versions, missing or extra fields, undecodable private artifacts and digest failures return `{v:1,error:string}`. An invalid source returns `ok:false` **inside the result**. Invalid input or recorded data and failed turns likewise produce ordinary decisions. Transport version `v:1` is separate from machine format `statechart/1`, business `version` and tree profile `reprise-core/1`.
+
+Only send trusted compiled definitions, their settled private snapshots and host-selected recorded envelopes. Shape checks establish neither authority nor reachability. Do not forward the private API, snapshots, traces, intents or Lean ABI to remote users. A host must authenticate commands, construct ingress itself and expose only authorized public updates. No operation here dispatches work or commits a journal entry.
+
+**Distribution:** build for the destination OS and architecture. Keep the native loader and shared libraries available (including the Nix store loader on Linux); copying the executable alone is not a portable bundle. The [fingerprint helper](Reprise/Compiler/Fingerprint.lean) requires a trusted GNU coreutils `sha256sum` on the child's `PATH` at runtime. It hashes canonical UTF-8 via stdin, not shell arguments. Do not allow caller-controlled binaries or search paths. Test a packaged installation in its target environment.
 
 ## Shared data API
 
