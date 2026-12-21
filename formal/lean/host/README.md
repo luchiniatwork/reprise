@@ -27,7 +27,9 @@ provider credentials, fault controls or trusted operation endpoints.
 It prints only its path. Keep that path for restart. Its mode-0600 `policy.json`
 contains three random one-hour credentials for `booking/b42` (S9, C7, A1):
 `phone` and `desk` may create, reserve and confirm; `inspector` can only read.
-No ADMIT. A trusted local test client can select its record by `principal`
+No ADMIT. See the [Bun client](../../../src/remote/README.md) and
+[read-only browser walkthrough](../../../src/remote/README.md#browser-reads).
+A trusted local test client can select its record by `principal`
 from this JSON array. Give an actual client only its own token through a
 protected channel, never the policy file. Do not print tokens or put them
 in arguments, URLs, logs, the checkout, browser storage or static assets.
@@ -79,6 +81,33 @@ simulates idempotent provider truth, not exactly-once external delivery.
 Delete only your own disposable directories after stopping and finishing tests.
 
 ## Native checks and driver integration
+
+For the [complete verification sequence](../../../README.md#milestone-3-checks)
+use a clean checkout on Linux with trusted local disk, including `/tmp`,
+working locks, WAL and sync. Run the [host suite](check-all.sh) from the
+repository root inside the pinned shell:
+
+```sh
+bash formal/lean/host/check-all.sh
+```
+
+The suite runs serially. After isolated [transport](transport/check.sh)
+and [SQLite](sqlite/check.sh) probes, it shares one host build across
+[store](store/README.md), [commit](commit/README.md), [workers](workers/README.md),
+[public API](public/README.md), Booking, [Bun client](client/check.mjs),
+[crash and restore](crash/README.md) and [parity](bench/README.md#checks-before-samples)
+drivers. Parity runs `--check` only. The host uses the
+[pinned SQLite 3.54.0 with the WAL reset fix](sqlite/README.md#pins-and-linkage).
+Tests use disposable state, generated credentials and loopback sockets.
+No real providers. The crash harness kills only its own test processes at
+private barriers.
+
+For optional [browser checks](../../../src/remote/README.md#checks), run
+`bun run build` first and pass a trusted Chromium path to `check-all.sh`.
+The harness uses a disposable profile, private DevTools pipes and a temporary
+loopback TLS relay. This does not test a production TLS endpoint.
+
+For just the Booking vertical slice:
 
 ```sh
 # From the repository root, outside the shell:

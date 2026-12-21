@@ -49,4 +49,8 @@ The [Bun runner](../tests/conformance.test.mjs) checks the authored [cases](../t
 
 [Purity checks](../tests/purity.test.mjs) scan the compiler/interpreter dependency graph and trap selected ambient APIs during actual decisions. [Runtime tests](../tests/runtime-tree.test.mjs) also trap service, network, clock and other accesses during synchronous history, fork and exploration scenarios. These are regression tests, not a security sandbox or a proof for arbitrary code.
 
-The [roadmap](../docs/roadmap.md) leaves production dispatch, persistent hosting and the [client protocol](../specs/protocol.md) to later milestones. Keep XState comparisons in `research/`, outside the core dependency graph.
+## Connect to a shared root
+
+Use the [remote TypeScript client](remote/README.md) for [v1 commands, queries and subscriptions](../specs/protocol.md) against the [native Lean host](../formal/lean/host/README.md). Its optional Bun SQLite cache stores applied public views and cursors, not checkpoints or command authority. The [remote browser page](remote/README.md#browser-reads) supports read-only HTTPS requests. Neither adds network access to the offline inspector or dispatch to the local runtime.
+
+Production providers and live rewind remain [roadmap work](../docs/roadmap.md). Keep XState comparisons in `research/`, outside the core dependency graph.

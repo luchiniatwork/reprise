@@ -2,9 +2,9 @@
 
 Compile a JSON statechart, record a run, then replay or fork it locally. The [in-memory journal](specs/runtime.md) pins definitions and checks complete decisions, including ordered work requests. It cannot execute them.
 
-**One format, one interpreter.** In `statechart/1`, `/1` identifies the JSON format version. [Booking](examples/booking.machine.json) has just a root actor. [Proof](examples/proof.machine.json) adds parallel regions, children and timers without changing the format or API. A machine’s own `version` identifies its business definition: [Order](examples/order.machine.json) is version 2 and still uses `statechart/1`.
+**One format, one set of decision rules.** In `statechart/1`, `/1` identifies the JSON format version. [Booking](examples/booking.machine.json) has just a root actor. [Proof](examples/proof.machine.json) adds parallel regions, children and timers without changing the format or API. A machine’s own `version` identifies its business definition: [Order](examples/order.machine.json) is version 2 and still uses `statechart/1`.
 
-Durable hosting, production workers, shared clients, live recovery and SDKs are [roadmap work](docs/roadmap.md).
+For a shared run, use the [milestone 3 host](#run-the-native-host) and [TypeScript client](src/remote/README.md). The host persists decisions and runs simulated workers. Production providers, live rewind and cross-language SDKs remain [roadmap work](docs/roadmap.md).
 
 ## Open the local inspector
 
@@ -25,6 +25,14 @@ Open `build/examples/inspector.html` in a current browser. Keep `inspector.js` n
 Event controls show only event types with a matching transition from an active state or its ancestors. Events blocked by an unconditional denial are hidden unless another parallel region can handle them. Payload-dependent guards are checked when you submit; a visible event is not a promise that every payload will pass. While a booking waits for inventory or mail, use the simulated worker response controls instead of sending another business event. Each history entry shows its resulting state: inventory success reaches **reserved**, then `CONFIRM` and mail success reach **confirmed**, where `ADMIT` becomes available.
 
 The head and cursor show public projections. Private inspection includes inputs, context, traces and receipts, **without authorization or redaction**. Journal positions (`p`) count attempts. Revisions (`r`) advance on accepted turns starting at r0; refusals and unknowns keep the prior revision. Only a sandbox at its latest position accepts inputs. All worker outcomes are simulated. Reloading discards the session. JSON archive import/export is a runtime API, not a browser control.
+
+## Run the native host
+
+Follow the [build, provision and restart instructions](formal/lean/host/README.md) on trusted local disk. One Lean process owns HTTP and WebSocket via [Boost.Beast FFI](formal/lean/host/transport/README.md), runs decisions and commits each turn to [SQLite](formal/lean/host/store/README.md). No JavaScript gateway or private CLI on the serving path. Keep the actor database and simulated provider ledger together. This is a loopback implementation, not a production deployment.
+
+- [Bun client](src/remote/README.md): create `booking/b42`, reserve A1, watch the show and subscribe to the booking. Wait for r2 before sending `CONFIRM`. The r3 receipt acknowledges the command; the simulated mail result takes the booking to r4. On a lost reply retry the identical request, not a new command.
+- [Remote inspector](src/remote/README.md#browser-reads): use the separate `inspector-remote.html` and script on a trusted same-origin HTTPS endpoint with a short-lived read-only credential. It reads authorized public snapshots on request, not private history or a live feed. The native listener does not terminate TLS. Plaintext is only for isolated loopback tests or the trusted private hop from TLS.
+- To exercise two clients, restart and missed updates without handling credentials, run the [native checks](#milestone-3-checks). See the [v1 protocol and limits](specs/protocol.md) before writing a client.
 
 ## Try a booking
 
@@ -59,27 +67,23 @@ When calling the core directly, wrap public commands in `kind: 'event'` yourself
 - [Statechart contract](specs/core.md) — compiler, interpreter, binding schemas and JSON case format.
 - [Tree semantics](specs/extended.md) — parallel regions, history targets, deterministic owned children and virtual time.
 - [Local runtime](specs/runtime.md) — journal, verified replay, sandbox forks and bounded exploration.
-- [Proposed actor protocol](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
+- [Actor protocol v1](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
 - [Roadmap](docs/roadmap.md) — build order and acceptance scenarios.
-- [Lean kernel](formal/lean/README.md) — native compiler, interpreter and private Node/Bun client. See the [verification plan](docs/lean.md) for proof coverage and open goals.
+- [Lean kernel](formal/lean/README.md) — native compiler, interpreter and private conformance CLI. See the [verification plan](docs/lean.md) for proof coverage and open goals.
 - [XState research](research/XSTATE.md) — v4, v5 and v6 beta behavior and a reproducible experiment.
 
 ## Local commands
 
-With Nix flakes enabled, run `nix develop` at the repository root for Bun, Node.js 24 and Lean with Lake. No Elan installation is needed. For a single command, run `nix develop --command bun test`. The flake targets x86-64 and ARM64 Linux and Apple silicon macOS. `nix flake check` builds and runs a native Lake executable on the current platform.
-
-To build the parallel Lean implementation and check its proofs and agreement with TypeScript, run `nix develop --command bash formal/lean/check.sh`. The [paired benchmarks](formal/lean/bench/README.md) are separate from the test suite.
-
-Use [Bun](https://bun.sh/) for dependency management, scripts and tests. The version is pinned in `package.json`. The checks and example build need no installed dependencies.
+Use [Bun](https://bun.sh/) for dependency management, scripts and tests. The version is pinned in `package.json`. The Bun tests and example build require neither installed dependencies nor a running host.
 
 ```sh
 bun test tests/conformance.test.mjs  # Execute the hand-authored JSON cases
-bun test                             # All tests, including runtime, inspector and docs
+bun test                             # Bun suites including runtime, inspector and docs
 bun check --strict --target=esnext --module=preserve --allowImportingTsExtensions --resolveJsonModule --lib esnext,dom src/compiler.ts src/core.ts src/runtime.ts examples/inspector.ts
 bun run build                        # Run tests, then assemble static build/examples/
 ```
 
-The build bundles the compiler, interpreter, runtime, inspector and example data in one classic script. It also copies the authored machines and binding schemas and writes a machine manifest. Rebuild after editing sources.
+The build bundles the offline compiler, interpreter, runtime, inspector and example data in one classic script and writes the remote inspector separately. It also copies the authored machines and binding schemas and writes a machine manifest. Rebuild after editing sources.
 
 To reproduce the optional XState experiment:
 
@@ -90,14 +94,31 @@ bun run probe:xstate
 
 The two pinned XState versions are development dependencies for research only. They are not part of the core or the example build.
 
+### Milestone 3 checks
+
+From a clean checkout on x86-64 Linux with Nix flakes enabled and trusted local storage (including `/tmp`), run from the repository root:
+
+```sh
+export LEAN_NUM_THREADS=2
+nix flake check --no-update-lock-file
+nix develop --no-update-lock-file
+# Inside the shell:
+bun run build
+bun check --strict --target=esnext --module=preserve --allowImportingTsExtensions --resolveJsonModule --lib esnext,dom src/remote/*.ts examples/inspector*.ts
+bash formal/lean/check.sh
+bash formal/lean/host/check-all.sh
+```
+
+The [flake](flake.nix) pins Lean with Lake, Bun and Node 24 for comparison. Flake checks cover a native smoke build and SQLite, not the application. The [Lean suite](formal/lean/README.md#build-and-check) checks proofs, axioms and conformance. The [host suite](formal/lean/host/README.md#native-checks-and-driver-integration) includes crash tests and parity preflight, not benchmark sampling. For both inspector walkthroughs, append the path to a trusted Chromium executable to the last command after building. Chromium is not in the flake. The flake also defines ARM64 Linux and Apple silicon macOS environments; this is not host validation on those platforms.
+
 ## Repository map
 
 | Path | Purpose |
 | --- | --- |
-| `specs/` | Local contract, proposed framework and draft wire protocol. |
-| [`src/`](src/README.md) | TypeScript contracts, compiler, interpreter, journal and inspector. |
-| [`formal/lean/`](formal/lean/README.md) | Lean compiler, interpreter, journal, proofs and comparison tools. |
-| `examples/` | Authored machines, binding schemas, demo inputs and inspector entry point. |
+| `specs/` | Local contract, proposed framework and v1 wire protocol. |
+| [`src/`](src/README.md) | TypeScript contracts, compiler, interpreter, journal, inspectors and remote client. |
+| [`formal/lean/`](formal/lean/README.md) | Lean compiler, interpreter, journal, proofs, native host and comparison tools. |
+| `examples/` | Authored machines, binding schemas, demo inputs and inspector entry points. |
 | `tests/` | Conformance runner and JSON cases, unit tests and repository checks. |
 | `scripts/` | Build and maintenance commands. |
 | `build/` | Generated output, ignored by Git. Edit the sources, never the copies. |

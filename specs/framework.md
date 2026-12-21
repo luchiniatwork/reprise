@@ -1,6 +1,6 @@
 # A rewindable, shared statechart framework
 
-**Design proposal · only the local subset is implemented.** [Repository guide](../README.md) · [XState research and runnable probe](../research/XSTATE.md) · [Example machine](../examples/booking.machine.json) · [Client and host protocol](protocol.md) · [Local inspector](../README.md#open-the-local-inspector)
+**Design proposal · local execution and milestone 3 hosting implemented.** [Repository guide](../README.md) · [XState research and runnable probe](../research/XSTATE.md) · [Example machine](../examples/booking.machine.json) · [Client and host protocol](protocol.md) · [Local inspector](../README.md#open-the-local-inspector)
 
 Write one deterministic machine file. Run it locally without a server, host many instances of it, or step through any recorded run without touching a service. A browser, a phone and the operator console can all follow the same instance. Only its host commits changes.
 
@@ -9,7 +9,7 @@ Two design decisions shape this proposal:
 - **Independent format and interpreter.** Keep XState's mental model, not its package API. No XState runtime dependency. Use XState as a reference for behavior tests, with intentional differences documented.
 - **The machine author defines what undo means.** An inventory reservation can be released. A sent confirmation can be corrected, not erased. A person who has entered a venue cannot be made to have never entered. These are three different outcomes and the API must say which happened.
 
-Every machine uses `format: "statechart/1"`. `/1` is the JSON format version. A simple chart is an actor tree with just a root. Adding parallel regions, children or delays does not change the format or API. `version` identifies a business definition such as Order 2, not an interpreter release. See the [core](core.md), [tree semantics](extended.md) and [local journal](runtime.md) contracts. The inspector can reproduce revisions 0–4 below with simulated receipts, verify replay and fork. Shared clients, live rewind and the hosted controls described here are future work.
+Every machine uses `format: "statechart/1"`. `/1` is the JSON format version. A simple chart is an actor tree with just a root. Adding parallel regions, children or delays does not change the format or API. `version` identifies a business definition such as Order 2, not an interpreter release. See the [core](core.md), [tree semantics](extended.md) and [local journal](runtime.md) contracts. The offline inspector can reproduce revisions 0–4 below with simulated receipts, verify replay and fork. The [native host](../formal/lean/host/README.md) also runs that booking with simulated workers and shared clients. Live rewind, the proposed SDK and the combined operations console remain future work.
 
 ## Start with one booking
 
@@ -25,7 +25,7 @@ An operator finds `booking/b42` among bookings for tonight's show. A customer ha
 
 The operator can **inspect 1** and see the pending invocation, **replay through 4** using the two receipts, or **fork 0** and try A2 with fake inventory. None changes what the customer sees. None sends email.
 
-To change the real booking, the operator previews **rewind 4 → 0**. The plan says: release R7, then send a correction referencing M8, then return to `draft`. If approved against the same head, both clients see `recovering` at 5, the release at 6, the correction at 7 and `draft` at **8**. The original messages and all eight changes are still accounted for. The result is **remedied**, not “the email never happened.”
+**Proposed live recovery:** to change the real booking, the operator previews **rewind 4 → 0**. The plan says: release R7, then send a correction referencing M8, then return to `draft`. If approved against the same head, both clients see `recovering` at 5, the release at 6, the correction at 7 and `draft` at **8**. The original messages and all eight changes are still accounted for. The result is **remedied**, not “the email never happened.”
 
 If the gate instead admits the customer at revision 6 on the original path, that admission is a **boundary**. A preview targeting 0 shows the boundary and offers no destructive steps. Nothing is released just because the planner found a remedy for an earlier effect. A historical fork remains available.
 
@@ -128,7 +128,7 @@ The chart's `reserve` policy maps `$receipt.reservationId` to release input. A c
 
 ## 4. Hosted actors and clients
 
-Start with one server process and a transactional database on disk. Active roots live in memory; cold roots remain searchable and resume on command, message or timer. One serialized writer per root, a durable inbox/outbox, indexed public views and resumable subscriptions make the same instance usable from a web UI, mobile app and operator console. The [protocol sketch](protocol.md) defines acknowledgments, discovery, change streams, restart behavior, SDK generation and permissions.
+[Protocol v1](protocol.md) runs on one Lean process with SQLite. Cold roots remain searchable and resume on commands, deliveries or timers. The [Bun client](../src/remote/README.md) supports create, send, get, find, subscribe and watch. The generated interfaces and rewind controls below are proposals, not that client's API.
 
 ```ts
 // Proposed SDK, not executable XState code. The connection supplies the tenant.
@@ -156,6 +156,8 @@ if (first) await orders.connect(first.ref);
 Use **state** for a particular part of the chart and **tag** for a business category. In v2, the parent `open` has the tag `open`, so both `open.awaitingPayment` and `open.readyToShip` qualify. A v1 order in a flat `pending` state with the same tag also qualifies for the live query. Shipping or cancellation removes the order from that query, not from the collection. Sleeping orders remain discoverable. See [query semantics and wire examples](protocol.md#machine-scoped-queries).
 
 ## 5. One inspector for development and operations
+
+This is a design goal. Today the [offline inspector](../README.md#open-the-local-inspector) handles local timelines and simulation. The separate [remote page](../src/remote/README.md#browser-reads) reads authorized public snapshots on request, not private history.
 
 - **Explorer:** select a machine (e.g. Order), then filter its instances by state, tag, definition version and indexed fields. Save “Open orders” as a live query or open an instance by reference. See state, tags, revision, connection status, pending work, errors and sleeping actors. Follow parent/child and cross-root causal links subject to permission.
 - **Chart:** render the pinned definition, not a reconstructed guess. Highlight active nested/parallel regions, selected edges, guard outcomes, lifetimes, timers and effect IDs. Explain why an event was denied. Provide a keyboard-accessible event list and state tree alongside the graph.

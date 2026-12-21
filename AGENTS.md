@@ -1,6 +1,6 @@
 # Rewindable statecharts
 
-The [local implementation](src/README.md) includes a compiler, interpreter, in-memory journal and inspector. The host and SDKs are [roadmap work](docs/roadmap.md).
+The [local implementation](src/README.md) includes a compiler, interpreter, in-memory journal and inspector. Milestone 3 adds a [Lean-native host](formal/lean/host/README.md) with SQLite and simulated workers, plus a [Bun client and separate read-only inspector](src/remote/README.md). Live rewind and cross-language SDKs remain [roadmap work](docs/roadmap.md).
 
 ## Git history
 
@@ -27,15 +27,17 @@ Update the relevant spec first: [local core](specs/core.md), [machine semantics 
 
 ## Verification
 
-Run from the repository root with Bun 1.4.4 (pinned in `package.json`). Tests and the example build need no dependency install.
+Run from the repository root with Bun 1.4.4 (pinned in `package.json`). Bun tests and the example build need no dependency install or native host.
 
 | Command | Coverage |
 | --- | --- |
 | `bun test tests/docs.test.mjs` | Checks relative inline links, Markdown anchors and fenced JSON in `README.md`, `AGENTS.md` and Markdown under `docs/`, `specs/`, `src/` and `research/`. Other root Markdown files are not scanned. |
 | `bun test tests/examples.test.mjs` | Checks top-level `examples/*.machine.json` identities and indexes, booking recovery and Order v2 transitions. It does not execute the charts. |
-| `bun test` | Runs all suites, including compiler, interpreter, conformance, runtime and inspector checks. |
-| `bun run build` | Runs the full suite, then `scripts/build.mjs` deletes and recreates `build/examples/` with the inspector, charts and generated `manifest.json`. Edit `examples/`, not the bundle. |
+| `bun test` | Runs Bun suites, including compiler, interpreter, conformance, runtime, protocol fixtures, remote client and inspector checks. |
+| `bun run build` | Runs the Bun suite, then `scripts/build.mjs` deletes and recreates `build/examples/` with both inspectors, charts and generated `manifest.json`. Edit `examples/`, not the bundle. |
 
 For inspector changes, run `bun run build`. Open `build/examples/inspector.html` and follow the [inspector walkthrough](README.md#open-the-local-inspector).
+
+For native verification follow [milestone 3 checks](README.md#milestone-3-checks): the Lean proof and conformance suite and the Linux host suite are separate. The latter takes an optional Chromium path for the [browser walkthroughs](src/remote/README.md#checks).
 
 Only the [XState comparison](research/XSTATE.md) needs `bun install --frozen-lockfile` followed by `bun run probe:xstate`. Keep the `xstate5` and `xstate6` aliases confined to research.

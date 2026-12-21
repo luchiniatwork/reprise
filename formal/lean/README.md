@@ -1,8 +1,8 @@
 # Reprise · Lean 4
 
-The Lake library and private native process implement the [local compiler and interpreter contract](../../specs/core.md), [tree semantics](../../specs/extended.md) and [JSON shapes](../../src/contract.ts) alongside TypeScript. There is no HTTP server, worker dispatcher, TypeScript fallback or change to the public actor protocol.
+The Lake library and private native process implement the [local compiler and interpreter contract](../../specs/core.md), [tree semantics](../../specs/extended.md) and [JSON shapes](../../src/contract.ts) alongside TypeScript. The separate [native host](host/README.md) uses that library directly, without a TypeScript fallback, CLI subprocess or JS gateway. Lean owns [HTTP and WebSocket handlers](host/public/README.md), decisions and [SQLite commits](host/commit/README.md); the [workers](host/workers/README.md) are simulated.
 
-The [local journal](Runtime.md) is a Lean library, not a public endpoint. See [decision proofs](KernelProofs.md), [replay, fork and timer proofs](Evolution.md) and [paired benchmarks](bench/README.md) for evidence and limits.
+The [local journal](Runtime.md) is a Lean library, not a public endpoint. See [decision proofs](KernelProofs.md), [replay, fork and timer proofs](Evolution.md), [single-root host proofs](HostProofs.md) and [recorded parity](host/bench/README.md) for evidence and limits. Atomic durability and faithful reload are assumptions, not verified properties of SQLite or the IO implementation.
 
 ## Build and check
 
@@ -26,7 +26,11 @@ bun formal/lean/harness/run.mjs
 
 The [flake](../../flake.nix) supplies Lean 4.37.1 with Lake, Bun 1.4.4 and Node 24. No package install is needed. Add library modules under `Reprise/`; the Lake glob includes them automatically. Build one with e.g. `lake build Reprise.Data`. Register new test entry points explicitly in `check.sh` (not all Lean test files run standalone).
 
+For the separate Linux server build, loopback clients, crash matrix and parity preflight, use the [milestone 3 commands](../../README.md#milestone-3-checks). The [native check entry point](host/check-all.sh) is separate from the Lean CI job. It runs the [baseline](bench/README.md) preflight, not the timing suite.
+
 ## Private server integration
+
+**Conformance only.** This is the private CLI, not the [public server](host/Main.lean) or the [v1 client](../../src/remote/README.md).
 
 Use [client.mjs](client.mjs) in a trusted Node 24 or Bun process. One callback owns one child. Await each call before the next. The callback result is returned after clean shutdown. Example from the repository root:
 

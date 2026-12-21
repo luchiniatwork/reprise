@@ -1,14 +1,15 @@
 # Lean verification plan
 
-**Local implementation available.** The [Lean 4 kernel](../formal/lean/README.md) compiles and runs the same `statechart/1` definitions as TypeScript. The [Lean journal](../formal/lean/Runtime.md) supports replay, archives, forks and bounded exploration. The [actor protocol](../specs/protocol.md) and live recovery remain proposals.
+**Local implementation available.** The [Lean 4 kernel](../formal/lean/README.md) compiles and runs the same `statechart/1` definitions as TypeScript. The [Lean journal](../formal/lean/Runtime.md) supports replay, archives, forks and bounded exploration. The [native host](../formal/lean/host/README.md) implements the [milestone 3 actor protocol](../specs/protocol.md) locally. Live rewind remains a proposal.
 
-Run `nix develop --command bash formal/lean/check.sh` from the repository root. This builds the native executable, checks proofs and their axiom dependencies, and compares implementations. See the [paired benchmarks](../formal/lean/bench/README.md) for separate kernel, replay and host timings.
+Follow the [verification commands](../README.md#milestone-3-checks). The Lean suite builds the conformance CLI, checks proofs and their axiom dependencies, and compares implementations. The separate host suite builds the server and native drivers.
 
 - **Proved:** the [decision rules](../formal/lean/KernelProofs.md) determine a unique complete result given their lower-level operations. They cover worker correlation, rollback and revision safety. The [recovery order](../formal/lean/Reprise/Compiler/Policies.lean) includes each non-boundary once, after its prerequisites.
 - **Proved under recording and checkpoint assumptions:** [replay from a checked boundary](../formal/lean/Evolution.md) preserves the complete suffix, including refused attempts. Forks reject source-timeline references. The clock proof refines bounded advancement, not all timer scheduling.
-- **Tested, not proved:** agreement with TypeScript, JSON parsing and archive exchange. The proofs do not cover every microstep, the entire compiler, native code generation or external services.
+- **Proved for a model:** [host safety](../formal/lean/HostProofs.md) for one serialized root under atomic commit and trusted input assumptions.
+- **Tested, not proved:** agreement with TypeScript, JSON parsing, archive exchange, storage, network and restart behavior. The proofs do not cover every microstep, the entire compiler, native code generation or external services.
 
-Target server-side execution first. Keep Lean's native interface private behind a versioned Reprise boundary. Remote clients exchange commands, receipts and authorized updates with a host, not private checkpoints. Running Lean directly in a browser or mobile app is a secondary objective. Neither the current TypeScript implementation nor its local inspector needs to change for this experiment.
+The host owns execution. Remote clients exchange commands, receipts and authorized projections, never private checkpoints. The local TypeScript interpreter and offline inspector remain independent of Lean.
 
 ## First deliverable: one booking through confirmation
 
@@ -44,23 +45,20 @@ Check evidence separately from decisions. Two bookings can reach the same `confi
 
 #### Experiment: long-running Lean execution service
 
-**Future work, not a deployed service.** The [private bridge](../formal/lean/README.md#private-server-integration) already reuses a process, but each step sends the whole definition and checkpoint. The [integrated benchmark](../formal/lean/bench/README.md#integrated-baseline) shows why this matters: native execution beat local TypeScript on all four flows, while calling Lean through the warm bridge was slower on every flow. Test whether keeping state in Lean closes that gap before changing the host runtime.
+**Implemented locally, not deployed.** The [private bridge](../formal/lean/README.md#private-server-integration) sends the definition and checkpoint per step for conformance. The server instead loads [pinned definitions and a bounded root cache](../formal/lean/host/resident/README.md). The [commit service](../formal/lean/host/commit/README.md) rechecks the durable stamp, including journal position, and authorizes retries before checking the expected head. It publishes only committed changes. [Simulated workers](../formal/lean/host/workers/README.md) scan pending work and wake due timers; they do not run during replay or forks.
 
-- Keep compiled definitions by pinned profile and fingerprint. Keep a bounded cache of settled actor trees by tenant, environment and root reference. Check the epoch and revision before reuse. Eviction or a process restart must restore the committed head from durable storage, not from client data.
-- Route commands through the [host](../specs/protocol.md#one-process-first). Clients send an actor reference, epoch, command ID, expected revision and event, not a definition or checkpoint. Keep trusted worker outcomes and time advances separate. Return command receipts and stream authorized projections over resumable subscriptions. Never expose the private kernel interface.
-- Serialize turns per root. Deduplicate authorized retries before checking the expected revision. Keep candidate state private until the [host transaction](../specs/protocol.md#one-process-first) commits. Discard it on conflict. If the commit result is unknown, reload the durable head and check for the saved receipt before retrying. Publish only committed updates.
-
-**Exit test:** run Booking, Order, Proof and Booking retry through the service and the existing bridge with identical recorded inputs. Compare complete decisions and replay evidence internally, including refusals. Race two clients at one revision, evict the actor, and restart before and after commit. Verify one accepted command, no duplicate outbox work and correct subscriber resume. Replay must not dispatch; forks must remain isolated.
-
-Measure warm command bytes, p50/p95 latency, throughput and memory per active root. Report cold restoration and durable commit costs separately. Compare like-for-like against the existing bridge and local TypeScript on the same host. Retain the current bridge for conformance; adopt state retention only if it improves end-to-end performance without weakening the checks above.
+- [Vertical test](../formal/lean/host/vertical/check.py): evict a booking, race two authorized clients at r2, lose the winning HTTP reply, reopen, retry and resume to r4. [Process-kill tests](../formal/lean/host/crash/README.md) separately exercise recovery at controlled barriers, not power loss.
+- [Recorded parity](../formal/lean/host/bench/README.md#checks-before-samples): compare Booking, Order, Proof and Booking retry by position, including rejections, stale delivery, full receipt evidence, genesis and suffix replay, isolated forks and disk reopen. The [earlier baseline](../formal/lean/bench/README.md#integrated-baseline) measures a different boundary. Preflight checks correctness, not speed; keep timing and adoption decisions separate.
 
 #### Host proof goals
 
-Model one serialized root, two remote clients, a durable inbox/outbox and an unreliable network. Let the environment choose delivery order, duplicates, lost replies and crash points. Assume atomic durable commits. Prove invariants by showing that initialization and every allowed transition preserve them:
+The [host theorems and assumptions](../formal/lean/HostProofs.md) cover finite histories after installation with a fixed pin, epoch and timeline. The model permits lost replies and reordered or duplicate submissions. It assumes serialized access, atomic durable commits, faithful reload and correct authorization.
 
-- Two distinct `CONFIRM` commands expecting revision 2 cannot both advance the head. An identical authorized retry within the retry window returns the saved decision without new work.
-- An old epoch or child incarnation cannot complete a replacement invocation. A late success remains available for reconciliation.
-- Subscribers see only committed changes. Check snapshot plus resume against the committed history, including duplicate delivery and reset after a gap.
+- At most one distinct command expecting r2 can advance that head. Reauthorized identical retries return the saved result without new work, with no receipt expiry.
+- A mismatched epoch or child incarnation cannot complete replacement work. Late evidence is retained.
+- A direct subscription applies only committed entries. Applying the full retained suffix from a valid cut agrees with a fresh snapshot. Mismatch or reset discards progress.
+
+These are not refinement proofs for SQLite, IO, the FFI, authentication, cursor handling or watch windows. The [commit tests](../formal/lean/host/commit/Test.lean) compare concrete histories to the model; [socket tests](../formal/lean/host/public/README.md) check policy, discovery and feeds.
 
 Keep progress claims separate: eventual catch-up needs assumptions about reconnection, scheduling and delivery. Live updates do not imply a fixed latency bound. Test crashes against the real database; a host proof cannot guarantee exactly-once behavior at an external provider.
 
