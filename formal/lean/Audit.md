@@ -43,8 +43,13 @@ Two multi-defect probes disagreed on **which path to report**, not whether to
 reject. A1: invalid state names `2` and `10` gave `shape` at `2` in TS and `10`
 in Lean. A2: removing both history entries after leaving `a.b.c` produced a
 first missing key of `a.b` in TS and `a` in Lean at the same journal position.
-Reported both for separate correction and regression checks. These observations
-refer to the reviewed revision, not later versions.
+
+**Follow-up:** both reported cases now agree. The [compiler checks](tests/compiler.mjs)
+exercise array-index ordering without changing canonical fingerprints. The
+[journal checks](tests/runtime.mjs) remove nested history from archives and
+checkpoints on first exit and re-entry. Existing keys use canonical order;
+new keys follow the actor's exit trace. These changes affect diagnostic selection,
+not acceptance or the equality test for evidence.
 
 ## Proof and trust boundaries
 
