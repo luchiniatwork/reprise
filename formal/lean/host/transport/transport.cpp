@@ -300,7 +300,8 @@ struct Peer : std::enable_shared_from_this<Peer> {
         pulse.async_wait([self = shared_from_this()](Error ec) {
             if (ec || self->done || self->closing) return;
             if (auto code = self->host.invoke(heartbeat, self->id).code) return self->stop(code);
-            if (self->pingWriting || !self->pendingPing.empty()) return self->stop(1008);
+            // A stalled peer can retry with its cursor. Only policy failure revokes access.
+            if (self->pingWriting || !self->pendingPing.empty()) return self->stop(1013);
             self->pingWriting = true;
             self->pendingPing = std::to_string(++self->sequence);
             self->socket.async_ping(ws::ping_data(self->pendingPing), [self](Error ec) {

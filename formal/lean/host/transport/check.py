@@ -176,7 +176,7 @@ async def stalled(port, process):
             no_pong.transport.pause_reading()
             await asyncio.sleep(1.2)  # two accelerated heartbeat intervals
             no_pong.transport.resume_reading()
-            await expect_close(no_pong, 1008)
+            await expect_close(no_pong, 1013)
         await exchange(healthy)
         async with feed(port) as reconnected:
             await exchange(reconnected)
