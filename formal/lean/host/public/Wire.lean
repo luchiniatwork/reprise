@@ -144,7 +144,8 @@ def valid (j : Json) (feed : Bool) : Bool :=
   let required := if feed then ["v","op","sub"] else ["v","op"]
   let keys := fun ks => Runtime.keys j (required ++ ks)
   let query := fun k pre =>
-    (J.members j (required ++ ["filter"]) ["limit",k]).isOk &&
+    let extras := if feed then ["limit",k,"sync"] else ["limit",k]
+    (J.members j (required ++ ["filter"]) extras).isOk &&
     (filter? (Runtime.field j "filter")).isSome && handle j k pre &&
     ((J.field? j "limit").isNone || (J.counter j "limit").toOption.any (fun n => 1 ≤ n && n ≤ 50))
   Runtime.field j "v" == toJson 1 && (!feed || identifier (str j "sub")) &&
@@ -156,7 +157,9 @@ def valid (j : Json) (feed : Bool) : Bool :=
         identifier (str j "commandId") && decimal (str j "epoch") && str j "epoch" != "0" &&
         decimal (str j "expectedRevision") && event m (Runtime.field j "event")
     | false,"find" => query "page" "p_"
-    | true,"watch" => query "after" "f_"
+    | true,"watch" => query "after" "f_" &&
+        ((J.field? j "sync").isNone ||
+          (Runtime.field j "sync" == .bool true && (J.field? j "after").isSome))
     | true,"cancel" => keys []
     | true,"subscribe" => (J.members j (required ++ ["ref"]) ["after"]).isOk &&
         !m.isEmpty && handle j "after" "f_"

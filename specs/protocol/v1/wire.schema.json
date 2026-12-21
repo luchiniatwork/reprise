@@ -413,7 +413,22 @@
         "after": {"$ref":"#/$defs/FeedToken"}
       }
     },
-    "Watch": {
+    "Watch": {"oneOf":[{"$ref":"#/$defs/OrdinaryWatch"},{"$ref":"#/$defs/SyncWatch"}]},
+    "SyncWatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","filter","after","sync"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"watch"},
+        "sub": {"$ref":"#/$defs/Id"},
+        "filter": {"$ref":"#/$defs/Filter"},
+        "limit": {"$ref":"#/$defs/Limit"},
+        "after": {"$ref":"#/$defs/FeedToken"},
+        "sync": {"const":true}
+      }
+    },
+    "OrdinaryWatch": {
       "type": "object",
       "additionalProperties": false,
       "required": ["v","op","sub","filter"],
@@ -454,6 +469,18 @@
         "op": {"const":"resumed"},
         "sub": {"$ref":"#/$defs/Id"},
         "cursor": {"$ref":"#/$defs/FeedToken"}
+      }
+    },
+    "Synced": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v","op","sub","cursor","prev"],
+      "properties": {
+        "v": {"const":1},
+        "op": {"const":"synced"},
+        "sub": {"$ref":"#/$defs/Id"},
+        "cursor": {"$ref":"#/$defs/FeedToken"},
+        "prev": {"$ref":"#/$defs/FeedToken"}
       }
     },
     "Replacement": {
@@ -516,6 +543,7 @@
       "oneOf": [
         {"$ref":"#/$defs/Ready"},
         {"$ref":"#/$defs/Resumed"},
+        {"$ref":"#/$defs/Synced"},
         {"$ref":"#/$defs/Replacement"},
         {"$ref":"#/$defs/Leave"},
         {"$ref":"#/$defs/Window"},

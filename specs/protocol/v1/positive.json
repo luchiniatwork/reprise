@@ -204,6 +204,7 @@
       "sub": "v2",
       "filter": {"machine":"Order","version":"2","state":"open"}
     },
+    "sync": {"v":1,"op":"watch","sub":"q","filter":{"machine":"Order","tag":"open"},"after":"f_empty","sync":true},
     "limited": {"v":1,"op":"watch","sub":"one","filter":{"machine":"Order"},"limit":1,"after":"f_before"},
     "cancel": {"v":1,"op":"cancel","sub":"b"}
   },
@@ -228,6 +229,7 @@
       ],
       "cursor": "f_example2"
     },
+    "synced": {"v":1,"op":"synced","sub":"q","prev":"f_empty","cursor":"f_caught"},
     "resumed": {"v":1,"op":"resumed","sub":"b","cursor":"f_example2"},
     "notifying": {
       "v": 1,

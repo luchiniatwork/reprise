@@ -10,6 +10,7 @@ structure Subscription where
   cut : Nat
   token : String
   rows : Array Store.Item
+  syncAt : Option Nat
 
 structure Step where
   sub : Option Subscription
@@ -36,10 +37,11 @@ private def initial (db : Connection) (i : Identity) (j : Json) : IO (Except Str
     cut := cursor.cut
   if let some filter := f then
     let rows ← window db i filter a.windowSize (if cut == high then none else some cut)
-    return .ok ⟨j,cut,token,rows⟩
+    let syncAt := if Runtime.field j "sync" == .bool true then some high else none
+    return .ok ⟨j,cut,token,rows,syncAt⟩
   let some x ← current? db i (str j "ref") | return .error "notFound"
   -- A resumed direct sub never sends the current row ahead of catch-up.
-  return .ok ⟨j,cut,token,if token.isEmpty then #[x] else #[]⟩
+  return .ok ⟨j,cut,token,if token.isEmpty then #[x] else #[],none⟩
 
 def Context.attach (c : Context) (i : Identity) (j : Json) : IO Step := do
   unless c.service.db.intact i.principal.scope do return terminal j "reset"
@@ -84,9 +86,14 @@ private def pull (db : Connection) (i : Identity) (s : Subscription) :
     IO (Option (Subscription × Option Edit)) := do
   let scope := i.principal.scope
   let high ← Store.highWater db scope
-  if high < s.cut then return none
-  if high == s.cut then return some (s,none)
-  let batch ← Store.changes db scope s.cut 32
+  -- Never mix edits after attachment into the initial suffix. Even a
+  -- hidden-only suffix must be consumed before certifying the window.
+  let through := s.syncAt.getD high
+  if high < through || through < s.cut then return none
+  if through == s.cut then
+    if s.syncAt.isSome then return some ({s with syncAt := none},some ("synced",[]))
+    return some (s,none)
+  let batch ← Store.changes db scope s.cut (min 32 (through - s.cut))
   if batch.isEmpty then return none
   let mut next := s
   for x in batch do

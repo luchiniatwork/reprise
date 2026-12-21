@@ -268,7 +268,18 @@ def orders(h):
             hidden = REQ["order"] | {"ref": f"order/h{n}", "input": {"customerId": "C8"}}
             h.post(hidden, who="other")
         assert len(h.post(REQ["all"])["items"]) == 3
-        h.barrier("migrate")
+        with h.feed() as replay:
+            # The 101 private changes span multiple pulls. A later commit
+            # cannot overtake the acknowledgment or extend its initial cut.
+            send(replay, limited | {"after": start["one"], "sync": True})
+            receive(replay, "resumed")
+            h.barrier("migrate")
+            ack = receive(replay, "synced")
+            assert set(ack) == {"v", "op", "sub", "prev", "cursor"}
+            assert ack["prev"] == start["one"] != ack["cursor"]
+            assert receive(replay, "update")["prev"] == ack["cursor"]
+            send(replay, CTRL["tag"] | {"after": ack["cursor"], "sync": True})
+            receive(replay, "reset")  # wrong limit
         h.barrier("again")
         changes(ws, {"open-orders": "update", "v2": "enter", "root": "snapshot", "one": "update"})
         assert h.post(REQ["pay"])["revision"] == "2"
@@ -363,6 +374,23 @@ def restart(h, direct, cursors, page):
         receive(ws, "resumed")
         for op in ["update", "update", "leave"]:
             receive(ws, op)
+        # Legacy resume sends no extra frames.
+        send(ws, CTRL["cancel"] | {"sub": "open-orders"})
+        receive(ws, "cancelled")
+        limited = CTRL["tag"] | {"limit": 1, "sync": True}
+        token = cursors["one"]
+        for ops in [["update", "update", "window", "synced"], ["synced"]]:
+            send(ws, limited | {"after": token})
+            assert receive(ws, "resumed")["cursor"] == token
+            for op in ops:
+                edit = receive(ws, op)
+                assert edit["prev"] == token != edit["cursor"]
+                token = edit["cursor"]
+            send(ws, CTRL["cancel"] | {"sub": limited["sub"]})
+            receive(ws, "cancelled")
+        with h.feed("other") as other:
+            send(other, limited | {"after": token})
+            receive(other, "reset")
         users["main"]["generation"] = "2"
         users["main"]["grants"] = [g for g in GRANTS if g != "send:PAYMENT_RECEIVED"]
         config()

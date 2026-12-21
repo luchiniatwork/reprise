@@ -169,12 +169,17 @@
     "conflictWithoutHead": {"v":1,"op":"error","code":"conflict"}
   },
   "ClientFrame": {
+    "noCut": {"v":1,"op":"watch","sub":"q","filter":{"machine":"Order"},"sync":true},
+    "wrongFlag": {"v":1,"op":"watch","sub":"q","filter":{"machine":"Order"},"after":"f_a","sync":1},
+    "directSync": {"v":1,"op":"subscribe","sub":"q","ref":"order/o1","after":"f_a","sync":true},
     "pageAsFeed": {"v":1,"op":"subscribe","sub":"b","ref":"booking/b42","after":"p_more"},
     "emptyWindow": {"v":1,"op":"watch","sub":"q","filter":{"machine":"booking","showId":"S9"},"limit":0},
     "unsupported": {"v":1,"op":"resolve","sub":"q"},
     "missingMachine": {"v":1,"op":"watch","sub":"q","filter":{"showId":"S9"}}
   },
   "ServerFrame": {
+    "syncNoPrev": {"v":1,"op":"synced","sub":"q","cursor":"f_a"},
+    "privateCut": {"v":1,"op":"synced","sub":"q","prev":"f_a","cursor":"f_b","seq":"9"},
     "noPrev": {"v":1,"op":"leave","sub":"open-orders","cursor":"f_tag3","ref":"order/o1"},
     "wrongCursor": {"v":1,"op":"leave","sub":"open-orders","prev":"f_tag2","cursor":"p_more","ref":"order/o1"},
     "leakedItem": {

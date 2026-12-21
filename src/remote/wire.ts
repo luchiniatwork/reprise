@@ -31,6 +31,7 @@ export type Frame = { v: 1; sub: string } & (
   | { op: 'ready' } & Applied
   | { op: 'resumed'; cursor: string }
   | { prev: string; cursor: string } & (
+    | { op: 'synced' }
     | { op: 'snapshot' | 'enter' | 'update'; item: Item }
     | { op: 'leave'; ref: Ref }
     | { op: 'window'; items: Item[] }));

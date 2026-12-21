@@ -155,6 +155,43 @@ test('multiplex Order watches: update, enter, leave, atomic refill, duplicate an
   assert.equal(one.at(-1).stale, false);
 });
 
+test('watch acknowledgment chains to applied rows, not equal HTTP results', async () => {
+  const db = new Database(':memory:'), resume = owner(sqliteResume(db)), views = [];
+  const c = start({ resume });
+  let probes = 0;
+  globalThis.fetch = async () => { probes++; return reply(res.first); };
+  const watch = () => c.watch(req.tag.filter, v => views.push(v));
+  const open = () => { const ws = sockets.at(-1); ws.open(); return ws; };
+  const cancel = watch();
+  open().push(0, frame.tag);
+  cancel();
+  const stop = watch();
+  const replay = open();
+  assert.equal(replay.sent[0].sync, true);
+  replay.push(0, { ...frame.resumed, cursor: frame.tag.cursor });
+  await Promise.resolve();
+  assert.equal(probes, 0);
+  replay.push(0, frame.update);
+  replay.push(0, frame.paid);
+  replay.push(0, frame.leave);
+  assert.ok(views.slice(-4).every(v => v.stale));
+  const ack = { ...frame.synced, prev: frame.leave.cursor };
+  replay.push(0, ack);
+  replay.push(0, ack);
+  assert.deepEqual(views.at(-1), { status: 'synced', items: frame.state.items, stale: false });
+  assert.equal(views.filter(v => v.status === 'synced').length, 1);
+  stop();
+  watch();
+  const next = open();
+  assert.equal(next.sent[0].after, ack.cursor);
+  next.push(0, { ...frame.resumed, cursor: ack.cursor });
+  next.push(0, { ...ack, cursor: 'f_gap' }); // wrong prev; never certify the window
+  assert.equal(views.at(-2).status, 'reset');
+  assert.equal(db.query('SELECT count(*) n FROM reprise_views').get().n, 0);
+  c.disconnect();
+  db.close();
+});
+
 test('socket loss, durable resume, prev gap and terminal reset replace from scratch', async () => {
   const db = new Database(':memory:'), resume = owner(sqliteResume(db)), views = [];
   const c = start({ resume });

@@ -165,7 +165,11 @@ No identity is assigned to malformed transport or failed authentication.
   is no fairness quota per principal, compaction, or wall-clock handle TTL.
   A live poll reads up to 32 contiguous changes, ignoring hints. Invisible
   changes advance the internal cut but not the last disclosed token. Window
-  displacement/refill uses a single replacement. No ordering across subs.
+  displacement/refill uses a single replacement. A watch with `after` and
+  `sync:true` records the attach-time high-water mark privately. Pulls stop
+  there to issue one chained `synced` handle before later edits, even for
+  an empty or invisible suffix. This costs one handle per opted-in resume.
+  Omit the flag for older clients. No ordering across subs.
 - **Clients:** persist each frame with its cursor; ignore duplicates at the
   applied cursor. On mismatch/reset replace from a new snapshot. Resume from
   the last **applied** token, not the last one read. Purge on revocation.

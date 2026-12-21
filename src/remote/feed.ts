@@ -21,6 +21,7 @@ const protocol = 'reprise.v1.view1';
 function replace(target: Target, current: Applied, frame: Extract<Frame, { prev: string }>): Applied {
   const items = current.items.slice();
   if (frame.prev !== current.cursor || ('ref' in target) !== (frame.op === 'snapshot')) throw new RemoteError('protocol');
+  if (frame.op === 'synced') return { items, cursor: frame.cursor };
   if (frame.op === 'window') return { items: frame.items, cursor: frame.cursor };
   const index = items.findIndex(i => i.ref === (frame.op === 'leave' ? frame.ref : frame.item.ref));
   if ((index < 0) !== (frame.op === 'enter')) throw new RemoteError('protocol');
@@ -93,8 +94,8 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
     // A gap may still have queued messages. Fence the old socket, resume its peers.
     retry();
   }
-  // resumed authenticates the saved cut, not the tip. Sample a current cut over
-  // HTTP, but advance only via the feed. Serialize probes within the socket budget.
+  // Only direct roots have monotone revisions. Probe those over HTTP but
+  // advance only via the feed. A watch must wait for its ordered synced frame.
   let checks = Promise.resolve();
   function synchronize(sub: Sub, ws = socket) {
     checks = checks.then(async () => {
@@ -138,6 +139,7 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
         next = { cursor: frame.cursor, items: frame.items };
       } else if ('prev' in frame && sub.attached && sub.applied) {
         if (frame.cursor === sub.applied.cursor) return;
+        if (frame.op === 'synced' && sub.barrier === undefined) return reset(sub);
         next = replace(sub.target, sub.applied, frame);
       } else return reset(sub);
       checkItems(sub.target, next.items);
@@ -147,15 +149,15 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
     sub.attached = true;
     if (frame.op === 'resumed') {
       sub.barrier = '';
-      synchronize(sub);
-    } else if (frame.op === 'ready' || (sub.barrier && canonical(next.items) === sub.barrier)) {
+      if ('ref' in sub.target) synchronize(sub);
+    } else if (frame.op === 'ready' || frame.op === 'synced' || (sub.barrier && canonical(next.items) === sub.barrier)) {
       sub.barrier = undefined;
     }
-    deliver(sub, frame.op === 'ready' || frame.op === 'resumed' ? frame.op : 'change');
+    deliver(sub, frame.op === 'ready' || frame.op === 'resumed' || frame.op === 'synced' ? frame.op : 'change');
   }
   function open(name: string, sub: Sub) {
     const control = { v: 1, op: 'ref' in sub.target ? 'subscribe' : 'watch', sub: name,
-      ...sub.target, after: sub.applied?.cursor };
+      ...sub.target, after: sub.applied?.cursor, sync: sub.applied && 'filter' in sub.target ? true : undefined };
     try { socket!.send(JSON.stringify(control)); } catch { retry(); }
   }
   function connect() {

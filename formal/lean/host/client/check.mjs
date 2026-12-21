@@ -125,6 +125,24 @@ try {
     assert.ok(views.some(v => v.status === 'reset'));
     assert.equal(views.find(v => v.items.length).status, 'ready');
   }
+  // Two different cuts have identical content. Replaying the intervening
+  // open order must not show it as current after cancellation.
+  rotated.cancel();
+  const initial = [], resumed = [];
+  const off = updated.watch(r.tag.filter, v => initial.push(v));
+  await until(() => initial.at(-1).status === 'ready');
+  assert.deepEqual(initial.at(-1).items, []);
+  off();
+  await updated.create(r.completed);
+  await updated.send(r.cancel);
+  assert.deepEqual(await updated.find(r.tag.filter), []);
+  updated.watch(r.tag.filter, v => resumed.push(v));
+  await until(() => resumed.at(-1).status === 'synced');
+  assert.deepEqual(resumed.map(v => [v.status, v.stale, v.items.length]), [
+    ['connecting', true, 0], ['resumed', true, 0], ['change', true, 1],
+    ['change', true, 0], ['synced', false, 0],
+  ]);
+  assert.equal(resumed[2].items[0].ref, r.completed.ref);
   const limited = [];
   updated.watch(r.all.filter, v => limited.push(v), 1);
   await until(() => limited.at(-1).status === 'ready');
@@ -132,8 +150,8 @@ try {
   await until(() => limited.at(-1).items[0]?.ref === r.order.ref);
   await updated.create(r.legacy);
   await until(() => limited.at(-1).items[0]?.ref === r.legacy.ref);
-  await updated.create(r.completed);
-  await updated.send(r.cancel);
+  await until(() => resumed.at(-1).items.length === 2);
+  assert.equal(resumed.at(-1).stale, false);
   assert.deepEqual((await updated.find(r.all.filter, 1)).map(x => x.ref), [r.legacy.ref, r.order.ref, r.completed.ref]);
   assert.deepEqual(await updated.find(r.tag.filter, 1), vectors.ServerFrame.tag.items);
   assert.deepEqual(await updated.find(r.state.filter, 1), vectors.ServerFrame.state.items);
