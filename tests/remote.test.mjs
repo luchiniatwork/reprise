@@ -181,6 +181,40 @@ test('opening cancellation waits for acceptance, retires errors and holds slots 
   assert.deepEqual(peer, ['connecting', 'ready', 'change']);
 });
 
+test('reset racing a sent cancel fences the old socket without revoking its peers', async () => {
+  const db = new Database(':memory:'), c = start({ resume: owner(sqliteResume(db)) });
+  const peer = [], cancelled = [];
+  const seed = c.watch(req.tag.filter, () => {});
+  sockets[0].open(); sockets[0].push(0, frame.tag);
+  seed();
+  c.subscribe(req.get.ref, v => peer.push(v.status));
+  const ws = sockets[1];
+  ws.open(); ws.push(0, frame.reserved);
+  c.watch(req.tag.filter, v => cancelled.push(v.status))();
+  ws.push(1, { ...frame.resumed, cursor: frame.tag.cursor });
+  assert.deepEqual(ws.sent[2], { v: 1, op: 'cancel', sub: ws.sent[1].sub });
+  // The host retired the name before processing cancel, e.g. at the cursor cap.
+  ws.push(1, frame.reset);
+  ws.close(1008);
+  assert.deepEqual(cancelled, ['connecting', 'cancelled']);
+  assert.deepEqual(peer, ['connecting', 'ready', 'offline']);
+  assert.equal(db.query('SELECT count(*) n FROM reprise_views').get().n, 2);
+  globalThis.fetch = async () => reply(res.notifying);
+  assert.deepEqual(await c.get(req.get.ref), res.notifying.item);
+  await Bun.sleep(320);
+  const next = sockets[2];
+  next.open();
+  assert.deepEqual(next.sent.map(x => x.after), [frame.reserved.cursor]);
+  next.push(0, frame.resumed);
+  next.push(0, frame.notifying);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(peer.at(-1), 'synced');
+  next.close(1008); // A policy close on the current socket still revokes.
+  assert.equal(peer.at(-1), 'revoked');
+  assert.equal(db.query('SELECT count(*) n FROM reprise_views').get().n, 0);
+  db.close();
+});
+
 test('watch acknowledgment chains to applied rows, not equal HTTP results', async () => {
   const db = new Database(':memory:'), resume = owner(sqliteResume(db)), views = [];
   const c = start({ resume });

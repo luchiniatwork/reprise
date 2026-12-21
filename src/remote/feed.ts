@@ -127,6 +127,9 @@ export function feed(origin: string, authorization: () => string, store: ResumeS
   function accept(frame: Frame) {
     const pending = cancelling.get(frame.sub);
     if (pending) {
+      // The server retired this name before our cancel arrived. Fence the
+      // socket before its unknown-cancel close can revoke unrelated peers.
+      if (pending === 'sent' && (frame.op === 'reset' || frame.op === 'error')) return retry();
       if (frame.op === 'cancelled' || frame.op === 'error' || frame.op === 'reset') cancelling.delete(frame.sub);
       else if (pending === 'opening' && (frame.op === 'ready' || frame.op === 'resumed')) cancelRemote(frame.sub);
       return;
