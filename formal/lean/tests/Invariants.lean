@@ -1,3 +1,4 @@
+import Reprise.Proofs.Verification.Requests
 import Reprise.Proofs.Verification.Invariants.Booking
 import Reprise.Proofs.Verification.Target
 
@@ -34,6 +35,13 @@ private def pinned (d : Definition) : IO Unit := do
   require (eligible d && verify d translated && check d Booking.rows &&
     ids Booking.rows Booking.protectedStates "reservationId") "Booking certificate"
   require (!verify d translated 1 && !verify d paidBeforeShipping) "incomplete or unsupported proof"
+  let site := Booking.noticeId
+  require (Requests.verify d site && !Requests.verify d site 1) "confirmation and proposal fuel"
+  for wrong in [{site with state := "admitting"}, {site with worker := "reserve"},
+      {site with src := "gate.admit@1"}, {site with field := "missing"}] do
+    require (!Requests.bound d wrong && !Requests.verify d wrong) "unbound site"
+  let weak := Booking.rows.map fun (state,f) => (state,if state == "reserved" then [] else f)
+  require (!check d weak (Requests.visit d site)) "weak incoming facts"
   require (!verify d {translated with trigger := .stateIn "absent"}) "nonexistent state"
   for omitted in d.graph.nodes do
     require (!check d (Booking.rows.filter (·.1 != omitted.id))) s!"missing {omitted.id}"
@@ -84,8 +92,8 @@ private def negative (machine bindings : Json) : IO Unit := do
     let some rows := propose d | throw (IO.userError "proposal missing")
     require (check d rows && !check d Booking.rows && !ids rows Booking.protectedStates "reservationId")
       "unsafe mutation certified or rejected as unsupported"
-    require (!check d rows (fun state f => state != "notifying" || Invariants.get f "reservationId" == .id))
-      "pre-entry obligation passed"
+    require (Requests.bound d Booking.noticeId && !Requests.verify d Booking.noticeId &&
+      !check d rows (Requests.visit d Booking.noticeId)) "pre-entry obligation passed"
     let some (h,_) := run d initialInput [reserve,reply,confirm]
       | throw (IO.userError "missing mutation history")
     let last :: prior :: _ := h | throw (IO.userError "missing mutation turns")
@@ -95,11 +103,13 @@ private def negative (machine bindings : Json) : IO Unit := do
   require (!verify broken reservedHasId) "unsafe error target"
   let missing ← compileChart (← patch machine ["states","reserving","invoke","onDone"]
     (json% {target:"reserved"})) bindings
-  require (eligible missing && !verify missing reservedHasId && !check missing Booking.rows)
+  require (eligible missing && !verify missing reservedHasId && !check missing Booking.rows &&
+    !Requests.verify missing Booking.noticeId)
     "missing result assignment"
   let nullable ← patch bindings ["workers","inventory.reserve@1","result","reservationId"] "id?"
   let weak ← compileChart machine nullable
-  require (eligible weak && !verify weak reservedHasId && !check weak Booking.rows)
+  require (eligible weak && !verify weak reservedHasId && !check weak Booking.rows &&
+    !Requests.verify weak Booking.noticeId)
     "a nullable result or a required receipt cannot establish a result ID"
   let some (_,s) := run weak initialInput [reserve,success.setObjVal! "result" (json% {reservationId:null})]
     | throw (IO.userError "missing nullable history")

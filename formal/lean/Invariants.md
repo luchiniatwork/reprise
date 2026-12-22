@@ -108,16 +108,24 @@ and `impliesRule`. A positive Boolean is not proof: require the checked
 specialization of `verify_sound` with the exact `Rule.Safe` statement.
 The row certificate is not an evidence identity: always bind the complete
 artifact, bindings, rule, semantics, checker and build. Do not choose the
-checker by machine name. No public CLI changes are included here.
+checker by machine name. The [local CLI](../../src/README.md#require-a-kernel-proof)
+uses the same theorem and quotation as this example.
 
 ## Proving a required read
 
-1. Supply a `Visit := String → Facts → Bool` to `check d rows visit`.
-   Look up the actual indexed destination node and its invocation; check the
-   binding, request field and decoded expression against **incoming**
-   post-assignment facts. `Models.get` recovers a context fact;
-   `required_sound` supplies input evidence. Use `read_eq` for the kernel
-   expression. No entry actions are allowed in this fragment.
+Import [Reprise.Proofs.Verification.Requests](Reprise/Proofs/Verification/Requests.lean).
+`Requests.Safe d site` is a statement about raw kernel executions, independent
+of the producer, facts and certificate. `Booking.confirmation` proves it for
+`Booking.noticeId` (notifying, notice, mail.confirm@1, reservationId). To
+specialize it on another compiled artifact, use `Requests.verify_sound
+(limit := 32) (by decide +kernel)` at that exact statement. Inspect the
+transitive axioms of the resulting theorem, not just `verify_sound`.
+
+1. `Requests.bound_sound` pins the indexed node, invocation ID and source,
+   exact request schema lookup and an actual occurrence in the sorted map.
+   `Requests.visit` checks each occurrence against **incoming** facts.
+   `knownId_sound` uses `Models.get`, `required_sound` or literal classification
+   and `read_eq` on the expression. No entry actions are allowed.
 2. [Attempts](Reprise/Proofs/Verification/Invariants/Attempts.lean) exposes
    `initial_entry` for every input that parsed, and `step_entry` for
    `StepEntry`: a reachable predecessor, successful compatibility, ingress,
@@ -127,9 +135,14 @@ checker by machine name. No public CLI changes are included here.
    equation for the remaining execution. Unfold `enterThen`, rewrite
    `EStateM.run_bind` and [enter_eq](Reprise/Proofs/Verification/Invariants/Entry.lean).
    In the invocation branch unfold `Core.Tree.invoke` to see the actual
-   `Core.evaluate` before the generation check. A use-site proposition
-   should address the required field there, not a projection or intent.
-3. For exhaustiveness use `Valid.branch`, `advance_eq`, `event_miss`,
+   `Core.evaluate` before the generation check. `entry_safe` proves the
+   equations to this exact loop and continuation on the actual draft. In
+   these scopes **every** occurrence of the field would return a present
+   value fitting `id`, even if an earlier field faults before it is read.
+3. `execution_safe` and `sound` split all raw inputs, including failures at
+   initialization, compatibility and ingress. `Published` relates the raw
+   result to the decision after `Tree.attempt` discards tentative work.
+   For exhaustiveness use `Valid.branch`, `advance_eq`, `event_miss`,
    `along_sound` and `raw_suffix`. The [reaction
    reduction](Reprise/Proofs/Verification/Invariants/Reaction.lean)
    discharges charge, exit, assignment and descent on the actual draft.

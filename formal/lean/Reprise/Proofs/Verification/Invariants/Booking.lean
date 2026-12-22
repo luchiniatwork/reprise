@@ -1,4 +1,4 @@
-import Reprise.Proofs.Verification.Invariants
+import Reprise.Proofs.Verification.Requests
 import Reprise.Proofs.Verification.Invariants.Values
 import Reprise.Proofs.Verification.Static.Literal
 
@@ -24,6 +24,12 @@ theorem companion : reservedHasId.Safe definition := by
   intro past s a reach root state mem active
   obtain rfl := List.mem_singleton.mp mem
   exact reservationId reach root "reserved" (by decide) active
+
+def noticeId : Requests.Site := ⟨"notifying","notice","mail.confirm@1","reservationId"⟩
+
+/-- Includes attempted reads before generation overflow and rollback. -/
+theorem confirmation : Requests.Safe definition noticeId :=
+  Requests.verify_sound (limit := 32) (by decide +kernel)
 
 /-- Local value lemmas for custom proofs; no history-identity claim here. -/
 theorem reserve_result {a b gen result receipt intents}

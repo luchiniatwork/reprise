@@ -46,7 +46,7 @@ enter_eq to get the actual Tree.invoke call on these scopes. -/
 def AtEntry (d : Definition) (visit : Visit) (dst : String) (input ctx : Fields)
     (result : Result Outcome) : Prop :=
   ∃ n g u b, (Chart.build d).nodes.get? dst = some n ∧ flat (Chart.build d) n ∧
-    visit dst g ∧ matchesSchema input d.input ∧ Models g ctx ∧
+    Static.stable (Chart.build d) dst ∧ visit dst g ∧ matchesSchema input d.input ∧ Models g ctx ∧
     Frame (Chart.build d) u b ∧ b.context = ctx ∧ b.input = input ∧ b.value = #[dst] ∧
     u.intents = #[] ∧ result = (enterThen n >>= fun _ => finishTurn 0).run u
 
@@ -70,7 +70,7 @@ theorem step_entry {past prev x dst ctx} (checked : check d rows visit)
   dsimp only at h
   rw [eq] at h
   obtain ⟨t,b,frame,hc,inp,v,i,r⟩ := h
-  exact ⟨m,g,t,b,l.lookup,l.flatNode,(Bool.and_eq_true_iff.mp pass).2,state.input,
+  exact ⟨m,g,t,b,l.lookup,l.flatNode,l.stable,(Bool.and_eq_true_iff.mp pass).2,state.input,
     facts _ eq,frame,hc,inp,v,i.trans (ints.trans empty),exec.trans r⟩
 
 theorem initial_entry {input} (checked : check d rows visit)
@@ -85,7 +85,7 @@ theorem initial_entry {input} (checked : check d rows visit)
   dsimp only at h
   rw [assigned_empty] at h
   obtain ⟨t,b,fr,ctx,inp,v,i,r⟩ := h
-  exact ⟨n,seed d,t,b,l.lookup,l.flatNode,(Bool.and_eq_true_iff.mp pass).2,
+  exact ⟨n,seed d,t,b,l.lookup,l.flatNode,l.stable,(Bool.and_eq_true_iff.mp pass).2,
     input_matches read,seed_sound d,fr,ctx,inp,v,i,r⟩
 
 end Reprise.Verification.Invariants

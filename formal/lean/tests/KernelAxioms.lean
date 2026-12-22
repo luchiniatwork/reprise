@@ -7,6 +7,7 @@ import Reprise.Proofs.Advance
 import Reprise.Proofs.Host
 import Reprise.Proofs.Verification
 import Reprise.Proofs.Verification.Static.Order
+import Reprise.Proofs.Verification.Requests
 import Reprise.Proofs.Verification.Invariants.Booking
 import Reprise.Proofs.Verification.Application
 import Reprise.Compiler.Policies
@@ -34,7 +35,8 @@ run_cmd do
       if [``Reprise.Verification.Static.Order.paid, ``Reprise.Verification.Static.Order.cancelled].contains decl.name then
         applications := applications + 1
       if [``Reprise.Verification.Invariants.Booking.reservationId,
-          ``Reprise.Verification.Invariants.Booking.companion].contains decl.name then
+          ``Reprise.Verification.Invariants.Booking.companion,
+          ``Reprise.Verification.Invariants.Booking.confirmation].contains decl.name then
         booking := booking + 1
       for ax in ← collectAxioms decl.name do
         unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
@@ -44,5 +46,5 @@ run_cmd do
   if host == 0 then throwError "no host theorems audited"
   if verification == 0 then throwError "no verification theorems audited"
   if applications != 2 then throwError "missing Order theorem in axiom audit"
-  if booking != 2 then throwError "missing Booking theorem in axiom audit"
+  if booking != 3 then throwError "missing Booking theorem in axiom audit"
   logInfo m!"Audited {checked} theorems ({host} host, {verification} verification). Axioms: {used}."
