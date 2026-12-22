@@ -131,6 +131,24 @@ Treat the returned actor as read-only even with sandbox lineage. Select by **pos
 
 `--draft` writes the same `draft`: an incomplete, private [case](../specs/core.md#language-neutral-cases) through the failure. Review `omittedPositions` for local-only refusals. Replace the broken source with the intended fix, redact sensitive values, and add independent `compile` and per-turn `expect` entries, including `/outcome` and `/intents`. Test a positive path too, as in [Order shipping](../tests/cases/order-ship.case.json). Do not check the private files into source control.
 
+## Check required worker IDs
+
+Use `--requests` to infer a separate obligation for every required `id` request field on a root invocation. You need no property file. With the same `VERIFIER_BUILD` as above:
+
+```sh
+bun scripts/verify.mjs --requests --demo booking
+bun scripts/verify.mjs --requests --demo broken-booking
+bun scripts/verify.mjs --requests --demo cleared-booking
+```
+
+For your own chart pass `--requests REQUEST.json`. Supply `{start, search}` as in [bounded search](#search-for-a-counterexample); include `companion` only if you want those checks too. The demos include the Booking companion and add a `CONFIRM` sample. Look in `requests.results` for `/machine/states/notifying/invoke/input/reservationId`. `binding` points to the required schema. `triggers` counts actual reads, not requests sent. No service runs.
+
+- **Original:** `reserve` success supplies an ID from `/bindings/workers/inventory.reserve@1/result/reservationId`. The `onDone` assignment stores it. `CONFIRM` does not overwrite it. A mail error preserves it on the way back to `reserved`. `derivation` lists the relevant pointers; only the proof below verifies preservation across all attempts. The [admission case](../tests/cases/booking-admission.case.json) also exercises a real captured request.
+- **Broken** (exit 1): `results` reports the settled violation at p2/r2. The request report finds a separate failure at p3/r2. `firstFailure.route` shows that the reservation error went to `reserved` without assigning the ID. Reading that null value during `CONFIRM` fails with `type`. No intent is published.
+- **Cleared** (exit 1): p2 has the ID. The p3 transition clears it before the read, then rolls back. No settled violation was observed. The proof checker conservatively propagates the speculative null through the retry edge, so the state proof is **Unknown**, not **Violated**.
+
+To inspect the failed attempt locally, append `--witness /machine/states/notifying/invoke/input/reservationId .local/read.json` to the broken demo. Use `await importJournal(await Bun.file('.local/read.json').json())` from [runtime.ts](runtime.ts) and inspect `entries[3]` on its `inspect()` result. This is a **private archive**, not a companion counterexample for the inspector or `--draft`. Reserve fresh timeline names under `/read/` as well as `/witness/`. See the [read contract](../specs/verification.md#required-request-reads).
+
 ## Require a kernel proof
 
 Use a clean, trusted checkout and the [pinned Lean shell](../formal/lean/README.md#build-and-check). From the repository root, try both Order rules without writing Lean:
@@ -138,9 +156,12 @@ Use a clean, trusted checkout and the [pinned Lean shell](../formal/lean/README.
 ```sh
 export VERIFIER_BUILD="$(git rev-parse HEAD):bun-$(bun --version)"
 nix develop --no-update-lock-file --command bun scripts/verify.mjs --require-proof --demo order
+nix develop --no-update-lock-file --command bun scripts/verify.mjs --require-proof --requests --demo booking
 ```
 
-Expect two **Proved** results. The proof domain is every finite [Lean kernel history](../formal/lean/Verification.md) from any accepted initialization, not the bounded samples. The separate search saw one shipping trigger and zero cancellation-history triggers. Neither proof establishes reachability. Keep a positive regression like [Order shipping](../tests/cases/order-ship.case.json). Try `--demo broken-order` instead: the first rule is **Violated** at p1/r1 (exit 1). Add the same optional `--witness` output as for bounded search.
+For Order expect two **Proved** results. The proof domain is every finite [Lean kernel history](../formal/lean/Verification.md) from any accepted initialization, not the bounded samples. The separate search saw one shipping trigger and zero cancellation-history triggers. Neither proof establishes reachability. Keep a positive regression like [Order shipping](../tests/cases/order-ship.case.json). Try `--demo broken-order` instead: the first rule is **Violated** at p1/r1 (exit 1). Add the same optional `--witness` output as for bounded search.
+
+For Booking expect one **Proved** state rule and five **Proved** read obligations, each with its own specialization. Reads include failed initialization and attempts from every reachable snapshot. This does not prove that a request contains the *right* ID, that a reservation exists, or that mail arrives. To check just the inferred obligations, pass `--require-proof --requests REQUEST.json` without a companion. An empty set of inferred reads cannot satisfy this gate.
 
 For **proof-required CI**, pass your own [request](#search-for-a-counterexample) with a reviewed machine, bindings and complete companion. Use parsed JSON data, not paths to individual files. For example, save the `request` above with `writeFileSync('REQUEST.json', JSON.stringify(request), { flag: 'wx', mode: 0o600 })` from `node:fs`. Set the trusted build ID as above. Make this command a required step:
 
@@ -150,7 +171,8 @@ nix develop --no-update-lock-file --command bun scripts/verify.mjs --require-pro
 
 Only exit **0** passes: every supplied rule has a fresh Lean-checked application and transitive axiom audit. Pin which companion CI requires; a green result for a different rule set is irrelevant. Never consume an earlier report as proof. Keep `VERIFIER_BUILD` nonsecret. The summary exposes identifiers, pointers, counts and digests, but not raw values, samples, Lean logs or proof source. Keep sensitive runs local. Do not run untrusted code, build scripts or proof packages in this workflow.
 
-- [Supported](../formal/lean/Static.md#semantics-and-eligibility): one root, ordinary and compound states, top-level finals, unconditional exact event handlers with plain targets (including aliases and inheritance). Combine `stateIn`, `previouslyIn`, `previouslyAccepted` and booleans. Guards, actions, workers, timers, parallelism, data comparisons and other unsupported constructs cannot earn a static proof.
+- [Inductive proofs](../formal/lean/Invariants.md): required ID reads and `stateIn` implying `not` of `eq` between a context field and null. Flat single-root charts only, with unguarded plain edges, at most one singleton patch per transition and isolated worker waits with success and error handlers. No nested states, entry or exit actions, internal events, history, timers or children. Insufficient facts after 32 proposal passes cannot earn a proof.
+- [Static proofs](../formal/lean/Static.md#semantics-and-eligibility): one root, ordinary and compound states, top-level finals, unconditional exact event handlers with plain targets (including aliases and inheritance). Combine `stateIn`, `previouslyIn`, `previouslyAccepted` and booleans. Guards, actions, workers, timers, parallelism, data comparisons and other unsupported constructs cannot earn a static proof.
 - `evidence`, `searchStatus`, `observations` and `triggers` describe **only** bounded TypeScript testing. `proofEvidence` and each `proof` identify the [checked application](../specs/verification.md#local-proof-required-gate). The theorem does not certify TypeScript, compiler correctness, successful sample initialization or external effects.
 - Exit **1** requires a replayed violation. Exit **3** means incomplete proof: unsupported input, no proposal within 32 points, open obligations or resource limit. Try a smaller chart or reproduce a suspected failure with more samples; more samples cannot prove a rule. Exit **2** means an error, including absent tools, invalid requests or proof/replay contradictions. See the [driver and limits](../formal/lean/Static.md#local-driver-and-limits).
 

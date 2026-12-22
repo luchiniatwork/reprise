@@ -160,6 +160,11 @@ The [parsed JSON boundary](../../specs/core.md#source-language) applies.
 1. [prepareTargets](../../src/verification/target.ts) revalidates the **whole**
    companion against the full compilation, checks identity against the live
    search and pins each property by index. Keep these targets private.
+   For [inductive checks](Invariants.md), use the same function for
+   companion rules and `prepareReadTargets` for inferred root worker ID reads.
+   `Target.definition` rechecks the full source and artifact; `Target.readSite`
+   independently infers and compares the entire ordered site list. `site%`
+   quotes the selected typed site, not an expression supplied separately.
    The author inputs and translated rule have [separate digests](../../specs/verification.md#local-proof-required-gate).
 2. Only hex-encoded canonical UTF-8 data varies in the fixed stdin command.
    [Target.read and Target.rule](Reprise/Proofs/Verification/Target.lean)
@@ -177,8 +182,8 @@ The [parsed JSON boundary](../../specs/core.md#source-language) applies.
    and build inputs. The command name or a digest alone certifies nothing.
 
 Proof mode accepts regular UTF-8 requests up to 1 MiB, nesting depth 96
-for start, search and individual rules, at most 16 rules of 256 JSON values
-each (including containers), and search bounds of 128 depth, 512 states and
+for start, search and individual rules, at most 16 obligations total (256
+JSON values per authored rule including containers), and search bounds of 128 depth, 512 states and
 4096 attempts. Over-budget requests are input errors. Per application the
 target may use up to 128 KiB. Lean uses two threads, a 2048 MB memory
 setting, 8192 recursion depth, five million heartbeats and a 60 s process
@@ -195,6 +200,7 @@ lake env lean -DwarningAsError=true tests/KernelAxioms.lean
 lake env lean -DwarningAsError=true --run tests/Static.lean
 bun tests/target.mjs
 bun tests/proof.mjs
+bun tests/requests.mjs
 ```
 
 The [differential checks](tests/target.mjs) compare translated syntax, full

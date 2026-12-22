@@ -9,6 +9,7 @@ type Traversal<T> = {
   position: number;
   initial: T;
   key(data: T): string;
+  attempt?(before: T, previous: Accepted, entry: Entry, sample: number): void;
   accept(before: T, entry: Entry, sample: number): T;
   edge?(edge: Edge): void;
 };
@@ -60,6 +61,7 @@ export function walk<T>(definition: Definition, start: Accepted | null, search: 
       const { decision } = entry;
       steps++;
       outcomes[decision.outcome] = (outcomes[decision.outcome] ?? 0) + 1;
+      track.attempt?.(node.data, node.decision, entry, sample);
       let to: number | null = null;
       if (decision.outcome === 'accepted') {
         // This observation counts even on a duplicate or the first over-budget edge.

@@ -5,7 +5,9 @@ import { fingerprint } from '../compiler/definition.ts';
 import { importJournal } from '../runtime.ts';
 import { compileSource, copy, requireData } from '../runtime/decision.ts';
 import { compileProperties } from './compile.ts';
-import type { Companion, Condition, Property, SearchResult, SearchStart } from './contract.ts';
+import type { Companion, Condition, Identity, Property, SearchResult, SearchStart } from './contract.ts';
+import { readPath, requestProgram, type searchRequests } from './requests.ts';
+import { derivation } from './sources.ts';
 
 // Independent description of the syntax expected back from Target.translated.
 // Do not reuse compileProperties' private lowered stateIn keys as authored paths.
@@ -39,27 +41,63 @@ export function translated({ id, when, assert }: Property) {
   return { id, when: condition(when), assert: condition(assert) };
 }
 
+async function recompile(input: SearchStart) {
+  const { machine, bindings } = 'archive' in input ? (await importJournal(input.archive)).inspect() : input;
+  return { machine, definition: await compileSource(machine, bindings) };
+}
+
+type Pinned = Omit<Identity, 'semantics'> & { semantics: string };
+function matchIdentity(identity: Pinned, evidence: Pinned) {
+  const { machine, profile, fingerprint, artifactDigest, propertiesDigest, semantics } = evidence;
+  requireData(canonical(identity) === canonical({ machine, profile, fingerprint,
+    artifactDigest, propertiesDigest, semantics }), 'Search identity mismatch');
+}
+
+// Select on translated syntax, like Lean: singleton and/or groups disappear.
+function stateObligation({ when, assert }: ReturnType<typeof translated>) {
+  if (typeof when === 'boolean' || !('stateIn' in when) || typeof assert === 'boolean' || !('not' in assert)
+    || typeof assert.not === 'boolean' || !('eq' in assert.not)) return null;
+  const [expr, rhs] = assert.not.eq;
+  return 'context' in expr && 'literal' in rhs && rhs.literal === null
+    ? { state: when.stateIn, expr: `$context.${expr.context}` } : null;
+}
+
 /** Call immediately after a fresh local search, never with a report from disk. */
 export async function prepareTargets(start: SearchStart, companion: unknown, search: Extract<SearchResult, { ok: true }>) {
-  const input = copy(start);
   const rules = copy(companion);
-  const { machine, bindings } = 'archive' in input ? (await importJournal(input.archive)).inspect() : input;
-  const definition = await compileSource(machine, bindings);
+  const { machine, definition } = await recompile(copy(start));
   const compiled = await compileProperties(definition, rules);
   requireData(compiled.ok, 'Invalid proof companion');
   const { identity } = compiled.program;
   const { semantics } = identity;
-  const { machine: name, profile, fingerprint: pinned, artifactDigest, propertiesDigest, semantics: meaning } = search.evidence;
-  requireData(canonical(identity) === canonical({ machine: name, profile, fingerprint: pinned,
-    artifactDigest, propertiesDigest, semantics: meaning }), 'Search identity mismatch');
+  matchIdentity(identity, search.evidence);
   const { properties } = rules as Companion;
   requireData(properties.length === search.results.length, 'Missing rule');
   const targets = await Promise.all(properties.map(async (property, index) => {
     const result = search.results[index];
     requireData(result.path === `/properties/${index}` && result.id === property.id, 'Search rule mismatch');
     const data = canonical({ machine, definition, semantics, companion: rules, index });
-    const [targetDigest, ruleDigest] = await Promise.all([fingerprint(data), fingerprint(canonical(translated(property)))]);
-    return { data, targetDigest, ruleDigest };
+    const term = translated(property);
+    const [targetDigest, ruleDigest] = await Promise.all([fingerprint(data), fingerprint(canonical(term))]);
+    const state = stateObligation(term);
+    return { data, targetDigest, ruleDigest, checker: state ? 'Invariants' : 'Static',
+      derivation: state ? derivation(machine, definition, state.state, state.expr) : undefined };
+  }));
+  return { identity, targets };
+}
+
+export async function prepareReadTargets(start: SearchStart, search: Awaited<ReturnType<typeof searchRequests>>) {
+  const { machine, definition } = await recompile(copy(start));
+  const { identity, sites } = await requestProgram(definition);
+  matchIdentity(identity, search.evidence);
+  requireData(sites.length === search.results.length, 'Missing request site');
+  const targets = await Promise.all(sites.map(async (site, index) => {
+    const result = search.results[index];
+    requireData(result.id === readPath(definition, site) && result.path === result.id &&
+      canonical(site) === canonical(result.site), 'Search site mismatch');
+    const data = canonical({ machine, definition, semantics: identity.semantics, sites, index });
+    const [targetDigest, ruleDigest] = await Promise.all([fingerprint(data), fingerprint(canonical(site))]);
+    return { data, targetDigest, ruleDigest, checker: 'Requests' };
   }));
   return { identity, targets };
 }

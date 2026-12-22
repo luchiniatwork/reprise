@@ -5,12 +5,14 @@ import { canonical } from '../src/compiler/data.ts';
 import { fingerprint } from '../src/compiler/definition.ts';
 import { keys } from '../src/runtime/decision.ts';
 import { openCounterexample, searchProperties } from '../src/verification.ts';
+import { searchRequests } from '../src/verification/requests.ts';
 
 const usage = `Set VERIFIER_BUILD to the exact source and toolchain ID.
-bun scripts/verify.mjs [--require-proof] REQUEST.json [--witness RULE NEW_FILE [--draft NEW_FILE]]
-bun scripts/verify.mjs [--require-proof] --demo order|broken-order|booking|broken-booking [same options]
---require-proof checks every rule with the pinned Lean toolchain. Otherwise search is bounded only.
-REQUEST.json contains {start, companion, search}. Outputs are private. See src/README.md.`;
+bun scripts/verify.mjs [--require-proof] [--requests] REQUEST.json [--witness RULE NEW_FILE [--draft NEW_FILE]]
+bun scripts/verify.mjs [--require-proof] [--requests] --demo order|broken-order|booking|broken-booking|cleared-booking
+--require-proof checks every obligation with the pinned Lean toolchain. Otherwise search is bounded only.
+--requests infers root worker ID reads. A read witness is a private archive, not a companion draft.
+REQUEST.json contains {start, companion, search}. With --requests, companion is optional. See src/README.md.`;
 
 function save(path, value) {
   writeFileSync(path, `${canonical(value)}\n`, { flag: 'wx', mode: 0o600 });
@@ -31,6 +33,12 @@ function validOutput(args) {
     || (args.length === 5 && draftFlag === '--draft' && draftFile));
 }
 
+function readSource(source, demo, requests, backend) {
+  if (demo !== null) return verificationExample(demo, { requests });
+  if (backend) return backend.readRequest(source);
+  return JSON.parse(readFileSync(source, 'utf8'));
+}
+
 async function main(args) {
   if (args.length === 1 && args[0] === '--help') {
     console.log(usage);
@@ -38,6 +46,8 @@ async function main(args) {
   }
   const required = args[0] === '--require-proof';
   if (required) args.shift();
+  const requests = args[0] === '--requests';
+  if (requests) args.shift();
   const source = args.shift();
   const demo = source === '--demo' ? args.shift() : null;
   if (!source || !process.env.VERIFIER_BUILD?.trim() || !validOutput(args)) {
@@ -45,17 +55,19 @@ async function main(args) {
     return 2;
   }
   const backend = required ? await import('./verify-proof.mjs') : null;
-  const request = demo !== null ? verificationExample(demo)
-    : backend ? backend.readRequest(source) : JSON.parse(readFileSync(source, 'utf8'));
-  if (!keys(request, 'start', 'companion', 'search')) throw new Error('Invalid request');
-  backend?.checkLimits(request);
-  const search = await searchProperties(request.start, request.companion, request.search, process.env.VERIFIER_BUILD);
-  if (!search.ok) {
+  const request = readSource(source, demo, requests, backend);
+  const rules = keys(request, 'start', 'companion', 'search');
+  if (!rules && !(requests && keys(request, 'start', 'search'))) throw new Error('Invalid request');
+  const maxSites = backend?.checkLimits(request);
+  const build = process.env.VERIFIER_BUILD;
+  const search = rules ? await searchProperties(request.start, request.companion, request.search, build) : null;
+  if (search && !search.ok) {
     console.error(JSON.stringify({ error: 'Invalid companion', codes: search.diagnostics.map(d => d.code) }));
     return 2;
   }
-  const report = backend ? await backend.prove(request, search) : search;
-  const { results } = report;
+  const reads = requests ? await searchRequests(request.start, request.search, build, maxSites) : null;
+  const report = backend ? await backend.prove(request, search, reads) : { ...search, requests: reads };
+  const results = [...(report.results ?? []), ...(report.requests?.results ?? [])];
   if (args.length) {
     const [, id, file, , draftFile] = args;
     const found = results.find(rule => rule.id === id && rule.status === 'Violated');
@@ -63,30 +75,38 @@ async function main(args) {
       console.error('No reproduced violation for the requested property.');
       return 2;
     }
-    await saveWitness(found.counterexample, file, draftFile);
+    if (found.site) {
+      if (draftFile) throw new Error('Read witness cannot use --draft');
+      save(file, found.archive);
+    } else await saveWitness(found.counterexample, file, draftFile);
   }
-  await printSummary(report);
+  const summary = rules ? await summarize(report) : {};
+  if (requests) summary.requests = await summarize(report.requests);
+  console.log(JSON.stringify(summary, null, 2));
   if (results.some(rule => rule.status === 'Violated')) return 1;
+  if (requests && !report.requests.results.length) return 3;
   const success = required ? 'Proved' : 'Bounded';
   return results.length && results.every(rule => rule.status === success) ? 0 : 3;
 }
 
-async function printSummary({ evidence, proofEvidence, results }) {
+async function summarize({ evidence, proofEvidence, results }) {
   // Allowlist: new private evidence fields must not silently become CI output.
   const { machine, profile, fingerprint: pinned, artifactDigest, semantics, propertiesDigest,
     verifierBuild, executionModel, assumptions, domain } = evidence;
   const { kind, start, samples, maxDepth, maxStates, maxSteps, depth, states, steps, limits, outcomes } = domain;
   const samplesDigest = await fingerprint(canonical(samples));
-  console.log(JSON.stringify({
+  return {
+    ...(!results.length && { reason: 'no-required-id-reads' }),
     evidence: { machine, profile, fingerprint: pinned, artifactDigest, semantics, propertiesDigest,
       verifierBuild, executionModel, assumptions,
       domain: { kind, start, sampleCount: samples.length, samplesDigest,
         maxDepth, maxStates, maxSteps, depth, states, steps, limits, outcomes } },
     proofEvidence,
     results: results.map(({ id, path, status, reason, observations, triggers, firstFailure, sampleIndexes,
-      searchStatus, searchReason, proof }) => ({ id, path, status, reason, observations, triggers, firstFailure,
-      sampleIndexes, searchStatus, searchReason, proof })),
-  }, null, 2));
+      searchStatus, searchReason, proof, site, binding, derivation, journalDigest }) => ({ id, path, status, reason,
+      observations, triggers, firstFailure, sampleIndexes, searchStatus, searchReason, proof,
+      site, binding, derivation, journalDigest })),
+  };
 }
 
 try {

@@ -1,6 +1,6 @@
 import Lean.Data.Json.Elab
 import Reprise.Compiler
-import Reprise.Proofs.Verification
+import Reprise.Proofs.Verification.Requests
 
 /-! Private data boundary for local proof applications and differential tests.
 Translate the original companion **after** compileProperties validates all
@@ -68,14 +68,18 @@ def digest (j : Json) : IO String := do
   Compiler.fingerprint (← IO.ofExcept (J.canonical j))
 
 /-- Do not substitute the compiler result for the supplied theorem target. -/
-def read (target : Json) : IO (Definition × Json) := do
-  IO.ofExcept (J.members target ["machine", "definition", "semantics", "companion", "index"])
+def definition (target : Json) : IO Definition := do
   let artifact ← IO.ofExcept (target.getObjVal? "definition")
   let d : Definition ← IO.ofExcept (fromJson? artifact)
   let .ok compiled ← Reprise.Compiler.compile (target.getObjValD "machine") (some d.bindings)
     | throw (IO.userError "source compilation failed")
   unless toJson compiled == artifact && toJson d == artifact do
     throw (IO.userError "artifact mismatch")
+  return d
+
+def read (target : Json) : IO (Definition × Json) := do
+  IO.ofExcept (J.members target ["machine", "definition", "semantics", "companion", "index"])
+  let d ← definition target
   let companion := target.getObjValD "companion"
   unless target.getObjValD "semantics" == .str "reprise-properties/1" &&
       companion.getObjValD "machine" == json% {id: $(d.id), version: $(d.version)} do
@@ -84,5 +88,26 @@ def read (target : Json) : IO (Definition × Json) := do
   let index ← IO.ofExcept (J.counter target "index")
   let some property := properties[index]? | throw (IO.userError "missing property")
   return (d, property)
+
+/-- Re-infer the complete ordered set from the freshly compiled artifact. -/
+def sites (d : Definition) : J.Read (Array Requests.Site) := do
+  let mut result := #[]
+  for n in d.graph.nodes do
+    if let some w := n.invoke then
+      let some schema := Core.workerSchema? d w.src "request" | throw "no request schema"
+      for (field, ty) in J.sorted (← J.obj schema) do
+        if ty == .str "id" then result := result.push ⟨n.id, w.id, w.src, field⟩
+  return result
+
+def readSite (target : Json) : IO (Definition × Requests.Site) := do
+  IO.ofExcept (J.members target ["machine", "definition", "semantics", "sites", "index"])
+  let d ← definition target
+  let inferred ← IO.ofExcept (sites d)
+  unless target.getObjValD "semantics" == .str "reprise-request-ids/1" &&
+      target.getObjValD "sites" == toJson inferred do
+    throw (IO.userError "request sites mismatch")
+  let index ← IO.ofExcept (J.counter target "index")
+  let some site := inferred[index]? | throw (IO.userError "missing site")
+  return (d, site)
 
 end Reprise.Verification.Target

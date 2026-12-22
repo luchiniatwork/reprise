@@ -1,3 +1,4 @@
+import Reprise.Proofs.Verification.Requests
 import Reprise.Proofs.Verification.Target
 
 /-! Test-only stdin consumer: compare the TypeScript monitor and complete
@@ -12,6 +13,8 @@ private def summary (d : Definition) (history : List Attempt) (r : Rule) : Json 
 private def check (item : Json) : IO Unit := do
   let target := item.getObjValD "target"
   let (d, _) ← Target.read target
+  unless toJson (← IO.ofExcept (Target.sites d)) == item.getObjValD "sites" do
+    throw (IO.userError "request site inference mismatch")
   let companion := target.getObjValD "companion"
   let rules ← IO.ofExcept do
     let properties ← (companion.getObjValD "properties").getArr?

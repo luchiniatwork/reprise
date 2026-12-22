@@ -4,7 +4,7 @@ import {
   type Snapshot, type State, type Trace,
 } from '../contract.ts';
 import { Chart } from './chart.ts';
-import { evaluate, Failure } from './evaluate.ts';
+import { evaluate, Failure, type RequestRead } from './evaluate.ts';
 
 export type Draft = Omit<Snapshot, 'profile'>;
 export type Scopes = Record<string, Fields>;
@@ -35,7 +35,7 @@ export class Tree {
   readonly trace: Trace[] = [];
   private spent = 0;
 
-  constructor(machine: Definition, readonly draft: Draft) {
+  constructor(machine: Definition, readonly draft: Draft, private readonly reads?: RequestRead[]) {
     this.charts.set(0, new Chart(machine));
     for (const actor of draft.actors.slice(1)) {
       const parent = this.chart(actor.parent!).definition;
@@ -152,7 +152,8 @@ export class Tree {
     if (node.invoke) {
       const { id, src, input: expressions } = node.invoke;
       const schema = chart.definition.bindings.workers[src].request;
-      const request = Object.freeze(evaluate(expressions, schema, { input, context }));
+      const observe = incarnation === 0 && this.reads ? { state: node.id, reads: this.reads } : undefined;
+      const request = Object.freeze(evaluate(expressions, schema, { input, context }, observe));
       const generation = increment(this.draft.generation);
       this.draft.generation = generation;
       const pending = { id, src, generation, request };

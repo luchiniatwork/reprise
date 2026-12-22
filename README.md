@@ -69,7 +69,7 @@ When calling the core directly, wrap public commands in `kind: 'event'` yourself
 - [Statechart contract](specs/core.md) — compiler, interpreter, binding schemas and JSON case format.
 - [Tree semantics](specs/extended.md) — parallel regions, history targets, deterministic owned children and virtual time.
 - [Local runtime](specs/runtime.md) — journal, verified replay, sandbox forks and bounded exploration.
-- [Safety properties](specs/verification.md) — [check a recorded run](src/README.md#check-a-recorded-run), [search for a counterexample](src/README.md#search-for-a-counterexample) or [require a Lean kernel proof](src/README.md#require-a-kernel-proof) for eligible charts.
+- [Safety properties](specs/verification.md) — [check a recorded run](src/README.md#check-a-recorded-run), [search for a counterexample](src/README.md#search-for-a-counterexample), [check required worker IDs](src/README.md#check-required-worker-ids) or [require a Lean kernel proof](src/README.md#require-a-kernel-proof) for eligible charts.
 - [Actor protocol v1](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
 - [Roadmap](docs/roadmap.md) — build order and acceptance scenarios.
 - [Lean kernel](formal/lean/README.md) — native compiler, interpreter and private conformance CLI. See the [verification plan](docs/lean.md) for proof coverage and open goals.

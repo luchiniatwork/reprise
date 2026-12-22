@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { canonical } from '../src/compiler/data.ts';
 import { fingerprint } from '../src/compiler/definition.ts';
 import { keys, requireData } from '../src/runtime/decision.ts';
-import { prepareTargets } from '../src/verification/target.ts';
+import { prepareReadTargets, prepareTargets } from '../src/verification/target.ts';
 
 const root = resolve(import.meta.dir, '..');
 const cwd = join(root, 'formal/lean');
@@ -31,8 +31,10 @@ export function checkLimits({ start, companion, search }) {
   size(search);
   requireData(search.maxSteps <= 4096 && search.maxStates <= 512 && search.maxDepth <= 128,
     'Search too large for proof mode');
+  if (companion === undefined) return 16;
   requireData(Array.isArray(companion.properties) && companion.properties.length <= 16 &&
     companion.properties.every(rule => size(rule) <= 256), 'Property budget exceeded');
+  return 16 - companion.properties.length;
 }
 
 // Hash the checked-out sources as well as recording the caller's trusted build ID.
@@ -63,7 +65,7 @@ function build() {
   return { lean, lake, bun: Bun.version };
 }
 
-// Only a lowercase hex literal is variable. Data reaches compiled% and property% as
+// Only a lowercase hex literal is variable. Data reaches compiled%, property% and site% as
 // string syntax nodes, never through Lean's source parser, a shell or a path.
 export function application(data) {
   const hex = Buffer.from(data).toString('hex');
@@ -87,8 +89,10 @@ function check(input, timeout) {
   return JSON.parse(result.stdout);
 }
 
-async function specialize({ data, targetDigest, ruleDigest }, artifactDigest, deadline) {
-  const binding = { targetDigest, ruleDigest };
+const checkerName = checker => `Reprise.Verification.${checker}.verify_sound`;
+
+async function specialize({ data, targetDigest, ruleDigest, checker }, artifactDigest, deadline) {
+  const binding = { targetDigest, ruleDigest, checker: checkerName(checker) };
   const unknown = reason => ({ ...binding, status: 'Unknown', reason });
   const timeout = Math.min(60_000, Math.floor(deadline - performance.now()));
   if (timeout <= 0 || Buffer.byteLength(data) > 128 * 1024) return unknown('resource-limit');
@@ -96,29 +100,47 @@ async function specialize({ data, targetDigest, ruleDigest }, artifactDigest, de
   const result = check(input, timeout);
   if (result === null) return unknown('resource-limit');
   requireData(result.artifactDigest === artifactDigest && result.targetDigest === targetDigest &&
-    result.ruleDigest === ruleDigest, 'Mismatched proof input');
+    result.ruleDigest === ruleDigest && result.checker === binding.checker, 'Mismatched proof input');
   if (keys(result, ...Object.keys(binding), 'artifactDigest', 'reason') && reasons.includes(result.reason)) {
     return unknown(result.reason);
   }
   requireData(keys(result, ...Object.keys(binding), 'artifactDigest', 'theorem', 'axioms') &&
     result.theorem === theorem && Array.isArray(result.axioms) && result.axioms.every(ax => allowed.includes(ax)),
     'Invalid application audit');
-  return { ...binding, status: 'Proved', theorem, statement: 'Reprise.Verification.Rule.Safe Reprise.Local.property Reprise.Local.chart',
+  const statement = checker === 'Requests'
+    ? 'Reprise.Verification.Requests.Safe Reprise.Local.chart Reprise.Local.property'
+    : 'Reprise.Verification.Rule.Safe Reprise.Local.property Reprise.Local.chart';
+  return { ...binding, status: 'Proved', theorem, statement,
     axioms: result.axioms, applicationDigest: await fingerprint(input) };
 }
 
 // Evidence is output only. The gate always recompiles and specializes all rules,
 // including any for which search found a counterexample.
-export async function prove({ start, companion }, search) {
-  const { identity, targets } = await prepareTargets(start, companion, search);
-  const toolchain = build();
-  const proofEvidence = { ...identity, verifierBuild: search.evidence.verifierBuild, sourceDigest: await sourceDigest(), toolchain,
-    executionModel: 'Reprise Lean kernel', checker: 'Reprise.Verification.Static.verify_sound', pointLimit: 32,
-    domain: { kind: 'kernel-histories', initialize: 'All accepted Core.initialize inputs',
-      steps: 'All finite sequences of raw JSON Core.step attempts' },
-    assumptions: ['Trusted source compilation, companion validation, translation and quotation',
-      'Trusted checkout, build and Lean toolchain; no TypeScript equivalence or external effects claim'] };
+export async function prove({ start, companion }, search, reads) {
+  requireData((search || reads) && Boolean(search) === (companion !== undefined), 'Missing search');
+  requireData(!search || !reads || search.evidence.verifierBuild === reads.evidence.verifierBuild, 'Build mismatch');
+  requireData((search?.results.length ?? 0) + (reads?.results.length ?? 0) <= 16, 'Obligation budget exceeded');
+  const rules = search && await prepareTargets(start, companion, search);
+  const requests = reads && await prepareReadTargets(start, reads);
+  const inputs = { toolchain: build(), sourceDigest: await sourceDigest() };
   const deadline = performance.now() + 180_000;
+  const report = rules ? await proveSet(rules, search, inputs, deadline, false) : {};
+  if (requests) report.requests = await proveSet(requests, reads, inputs, deadline, true);
+  return report;
+}
+
+async function proveSet({ identity, targets }, search, inputs, deadline, reads) {
+  const checkers = [...new Set(targets.map(t => t.checker))];
+  const proofEvidence = { ...identity, verifierBuild: search.evidence.verifierBuild, ...inputs,
+    executionModel: 'Reprise Lean kernel', checker: checkers.length === 1 ? checkerName(checkers[0]) : 'per-result',
+    ...(checkers.includes('Static') && { pointLimit: 32 }),
+    ...(checkers.some(c => c !== 'Static') && { passLimit: 32 }),
+    domain: { kind: 'kernel-histories', initialize: reads ? 'All raw Core.initialize inputs, including failures'
+      : 'All accepted Core.initialize inputs',
+      steps: 'All finite sequences of raw JSON Core.step attempts' },
+    assumptions: [reads ? 'Trusted source compilation, request site inference and quotation'
+      : 'Trusted source compilation, companion validation, translation and quotation',
+      'Trusted checkout, build and Lean toolchain; no TypeScript equivalence or external effects claim'] };
   const results = [];
   for (const [i, target] of targets.entries()) {
     const proof = await specialize(target, identity.artifactDigest, deadline);
@@ -126,6 +148,7 @@ export async function prove({ start, companion }, search) {
     requireData(searchStatus !== 'Violated' || proof.status !== 'Proved', 'Replay contradicts proof');
     const status = searchStatus === 'Violated' ? searchStatus : proof.status;
     results.push({ ...result, searchStatus, searchReason, proof, status,
+      derivation: target.derivation ?? result.derivation,
       reason: status === 'Unknown' ? proof.reason : undefined });
   }
   return { evidence: search.evidence, proofEvidence, results };

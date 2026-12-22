@@ -28,6 +28,7 @@ sha256sum --version | grep -F 'GNU coreutils'
   done
   bun tests/target.mjs
   bun tests/proof.mjs
+  bun tests/requests.mjs
   bun tests/data.mjs
   bun tests/compiler.mjs
   bun tests/selection.mjs

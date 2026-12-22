@@ -17,10 +17,19 @@ function read(expression: Expression, scopes: Scopes): Scalar {
   return scopes[scope][key];
 }
 
-export function evaluate(map: Expressions, schema: Schema, scopes: Scopes): Fields {
+// Private, value-free observations on a verifier replay only. Record the actual
+// field in evaluation order, before throwing (later keys have not been read).
+export type RequestRead = { state: string; field: string; fault: 'null' | 'invalid-id' | null };
+
+export function evaluate(map: Expressions, schema: Schema, scopes: Scopes,
+  observe?: { state: string; reads: RequestRead[] }): Fields {
   return Object.fromEntries(Object.keys(map).sort().map(key => {
     const value = read(map[key], scopes);
-    if (!fits(value, schema[key])) throw new Failure('type');
+    const valid = fits(value, schema[key]);
+    if (observe && schema[key] === 'id') {
+      observe.reads.push({ state: observe.state, field: key, fault: valid ? null : value === null ? 'null' : 'invalid-id' });
+    }
+    if (!valid) throw new Failure('type');
     return [key, value];
   }));
 }
