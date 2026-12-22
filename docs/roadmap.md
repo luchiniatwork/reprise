@@ -26,6 +26,10 @@ The [Lean 4 kernel](../formal/lean/README.md) runs alongside the unchanged TypeS
 
 See the [decision proofs](../formal/lean/KernelProofs.md) and [replay, fork and timer proofs](../formal/lean/Evolution.md) for the current assumptions and limits.
 
+## Machine verification for authors
+
+The [five-phase proposal](verification/README.md) builds on the local journal and Lean kernel independently of the host milestones. Start by finding and replaying an unpaid shipment in a deliberately broken Order chart. Then prove the rule for the original chart and extend verification to Booking worker requests and custom Lean proofs.
+
 ## Discovery acceptance scenario
 
 The [public tests](../formal/lean/host/public/README.md#semantics-limits-and-handoff) exercise [Order](../examples/order.machine.json) as the second host scenario with a private migration fixture, not a client migration API. Here v1 and v2 refer to Order definitions, both in `statechart/1`. Start with a sleeping v1 order tagged `open`, a v2 order awaiting payment and a completed v2 order. The unfiltered Order collection contains all three; an open-tag watch contains two; a v2 open-state watch contains one. Migrating the v1 order into v2's open state updates one watch and adds it to the other. Shipping removes it from both watches without changing its identity. Verify the same results after restart and exclude orders outside the caller's permissions.

@@ -70,6 +70,7 @@ When calling the core directly, wrap public commands in `kind: 'event'` yourself
 - [Actor protocol v1](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
 - [Roadmap](docs/roadmap.md) — build order and acceptance scenarios.
 - [Lean kernel](formal/lean/README.md) — native compiler, interpreter and private conformance CLI. See the [verification plan](docs/lean.md) for proof coverage and open goals.
+- [Machine verification proposal](docs/verification/README.md) — five phases for checking business rules, replaying counterexamples and proving properties of user-defined charts.
 - [XState research](research/XSTATE.md) — v4, v5 and v6 beta behavior and a reproducible experiment.
 
 ## Local commands

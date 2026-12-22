@@ -11,6 +11,8 @@ Follow the [verification commands](../README.md#milestone-3-checks). The Lean su
 
 The host owns execution. Remote clients exchange commands, receipts and authorized projections, never private checkpoints. The local TypeScript interpreter and offline inspector remain independent of Lean.
 
+For business rules on individual charts, see the [machine verification proposal](verification/README.md). Its [first verified checker](verification/03-verified-analysis.md) would connect a control-flow analysis to the executable Lean kernel. The existing decision proofs alone do not prove those rules.
+
 ## First deliverable: one booking through confirmation
 
 The original acceptance criteria below use the [booking chart](../examples/booking.machine.json) and [local interpreter contract](../specs/core.md). The [comparison runner](../formal/lean/harness/README.md) now checks both TypeScript-compiled input and independent Lean compilation.
