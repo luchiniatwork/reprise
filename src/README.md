@@ -105,7 +105,14 @@ Exit **0** means all rules are **Bounded**, **1** means a reproduced violation, 
 
 ### Open a private witness
 
-Import [openCounterexample](verification/counterexample.ts) from [verification.ts](verification.ts) in Bun or a browser. Pass parsed trusted local data from the CLI's witness file or a violated search result's `counterexample`. Limit file size before parsing. Reject errors; never fall back to displaying unverified metadata.
+Generate the two `--witness` files [above](#search-for-a-counterexample), run `bun run build` and open `build/examples/inspector.html` locally. Use **Open counterexample** only for trusted files (UTF-8 JSON, up to 2 MiB; see [file limits](../specs/runtime.md#local-inspector)). The inspector replays the whole journal and rechecks the rule. This detects inconsistent evidence, not a replacement by a different valid recording. Nothing is uploaded. Keep files and screen contents private.
+
+1. Choose `.local/order.json`. The inspector focuses **Violated · paid-before-shipping** at p1/r1. The root took `open:on:DISPATCHED:0` at `/machine/states/open/on/DISPATCHED` with no earlier accepted payment. Check **Trace** under **Private inspection**, then **Verify from genesis** (two entries).
+2. Choose **Fork before failure · p0/r0** → **Send PAYMENT_RECEIVED** → **Send DISPATCHED**. The sandbox reaches `shipped` at r2. Switch **Timeline** back to the Order evidence: it still ships at r1.
+3. Open `.local/booking.json`. At p2/r2 the error handler takes Booking to `reserved` with a null `reservationId` in **Private snapshot**. Choose **Fork before failure · p1/r1**. Enter `fake-R` in both reservation fields and choose **Simulate success**. Inspect the new ID and receipt, then switch back to the Booking evidence to see the original error.
+4. For a longer recording, compare **Head** and **Cursor**. Browse other attempts, then use **Go to first failure**. The fork starts at the preceding accepted position, not a later refusal with the same revision. A violation at initialization has no earlier checkpoint. Forks try inputs, not fixes: they keep the file's definition and do not inherit its verdict. Reload to discard all timelines before opening another file with the same timeline ID.
+
+For a programmatic handoff, import [openCounterexample](verification/counterexample.ts) from [verification.ts](verification.ts) in Bun or a browser. Pass parsed trusted local data from the CLI's witness file or a violated search result's `counterexample`. Limit file size before parsing. Reject errors; never fall back to displaying unverified metadata.
 
 ```js
 import { openCounterexample } from './src/verification.ts';
@@ -120,7 +127,7 @@ if (previous) {
 }
 ```
 
-For an inspector integration, treat the returned actor as read-only even though its journal has sandbox lineage. Select **position** `failure.position`, not the latest entry or the first matching revision. Highlight root `take` items in `entry.decision.trace`; `failure.transitions` gives the corresponding machine pointers. Offer a sandbox fork at `previous.position` only if non-null. Keep the original evidence unchanged. See the [private handoff contract](../specs/verification.md#replay-and-private-handoff).
+Treat the returned actor as read-only even with sandbox lineage. Select by **position** and fork by **revision**. The [private handoff contract](../specs/verification.md#replay-and-private-handoff) maps root `take` items in `entry.decision.trace` to `failure.transitions` in order.
 
 `--draft` writes the same `draft`: an incomplete, private [case](../specs/core.md#language-neutral-cases) through the failure. Review `omittedPositions` for local-only refusals. Replace the broken source with the intended fix, redact sensitive values, and add independent `compile` and per-turn `expect` entries, including `/outcome` and `/intents`. Test a positive path too, as in [Order shipping](../tests/cases/order-ship.case.json). Do not check the private files into source control.
 
@@ -131,6 +138,12 @@ Follow the [build and walkthrough](../README.md#open-the-local-inspector). The [
 - [Inspector model](inspector/model.ts): keep one writer per timeline. Read the head from `getSnapshot()`, attempts from `inspect()` and accepted checkpoints from `at(r)`. The cursor selects a **position**, not a revision. Refresh after every attempt, not just accepted subscriptions. Use the pinned child graph under the parent definition's slot and check the incarnation's fingerprint.
 - [DOM view](inspector/view.ts): the expandable state tree and transition list come from `definition.graph`; highlights use the decision trace, not another interpreter. Forms use public event and pending-worker schemas. Commands call `send`; simulated results use current sandbox references only. The virtual clock advances separately. There is no worker, state editor, storage or hosted connection.
 - [Model checks](../tests/inspector.test.mjs) and [renderer checks](../tests/inspector-view.test.mjs) exercise real local timelines, form handlers and text-only output. The DOM recorder does not test browser layout, assistive technology or native keyboard behavior.
+
+To repeat the [headless browser check](../scripts/check-inspector.py) after building, use Python 3, Bash and a trusted Chromium executable. It runs the README walkthrough, generates disposable witnesses in a private temporary directory, opens them through the native file input, and checks replay, both forks, error handling, keyboard focus, labels, reduced motion and a narrow viewport. It uses a fresh profile and debugger pipes, not a server or a running host.
+
+```sh
+VERIFIER_BUILD="$(git rev-parse HEAD):bun-$(bun --version)" python3 scripts/check-inspector.py /path/to/chromium
+```
 
 ## Tested scope and next steps
 

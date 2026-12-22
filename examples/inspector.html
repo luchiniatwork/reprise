@@ -57,6 +57,9 @@ ul { padding:0 0 0 14px }
   * { animation:none; transition:none; scroll-behavior:auto }
 }
 </style>
+<style>
+input[type=file] { width:auto; cursor:pointer }
+</style>
 <script defer src="inspector.js"></script>
 </head>
 <body>
@@ -67,6 +70,6 @@ ul { padding:0 0 0 14px }
   <p id="status" role="status" aria-live="polite" aria-atomic="true">Run bun run build and open build/examples/inspector.html with JavaScript and Web Crypto enabled.</p>
 </header>
 <main id="inspector" tabindex="-1"></main>
-<footer>In memory only. Reload to discard all sandboxes. No authorization or redaction. Hosted transport and live recovery are unavailable.</footer>
+<footer>In memory only. Reload to discard all sandboxes and imported evidence. No authorization or redaction. Hosted transport and live recovery are unavailable.</footer>
 </body>
 </html>

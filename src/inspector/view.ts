@@ -1,6 +1,8 @@
 import type { Schema } from '../contract.ts';
 import { readInput } from '../core/ingress.ts';
 import type { Entry, Projection } from '../runtime.ts';
+import type { Condition } from '../verification.ts';
+import { MAX_MIB } from './file.ts';
 import { attemptLabel, describeError, type Inspector, type View } from './model.ts';
 
 // Strings are text nodes. Never interpret a recorded cause, schema, error or receipt as markup.
@@ -125,7 +127,8 @@ function submit(form: HTMLFormElement, title: string, run: () => string | undefi
   return form;
 }
 
-type Change = (run: () => void, focus?: 'timeline' | 'history' | 'controls') => string | undefined;
+type Focus = 'timeline' | 'history' | 'controls' | 'failure';
+type Change = (run: () => void, focus?: Focus) => string | undefined;
 
 function controls(app: Inspector, state: View, change: Change) {
   const heading = el('h2', `Sandbox controls · ${state.timeline}`);
@@ -195,6 +198,56 @@ function outcome({ decision, revision }: Entry) {
   return `${result} · ${revision === null ? 'no checkpoint' : `r${revision}`}${state}`;
 }
 
+function condition(test: Condition): string {
+  if (typeof test === 'boolean') return String(test);
+  if ('stateIn' in test) return `in ${test.stateIn}`;
+  if ('previouslyIn' in test) return `previously in ${test.previouslyIn}`;
+  if ('previouslyAccepted' in test) return `previously accepted ${test.previouslyAccepted}`;
+  if ('not' in test) return `not (${condition(test.not)})`;
+  if ('and' in test) return `(${test.and.map(condition).join(' and ')})`;
+  if ('or' in test) return `(${test.or.map(condition).join(' or ')})`;
+  const operands = 'eq' in test ? test.eq : test.gte;
+  return operands.map(value => {
+    if (typeof value !== 'string' || !value.startsWith('$')) return JSON.stringify(value);
+    return value.startsWith('$$') ? JSON.stringify(value.slice(1)) : value;
+  }).join('eq' in test ? ' = ' : ' ≥ ');
+}
+
+function failurePanel(app: Inspector, { entry, evidence, definition }: View, change: Change) {
+  if (!evidence) return null;
+  const { rule, previous, property } = evidence;
+  const { position, revision, assertion, states, transitions, cause } = rule.firstFailure;
+  const heading = el('h2', `Violated · ${rule.id} · first failure at p${position}/r${revision}`);
+  heading.id = 'failure-title';
+  const panel = el('section', heading);
+  panel.setAttribute('aria-labelledby', heading.id);
+  panel.tabIndex = -1;
+  if (entry.position !== position) {
+    panel.append(button(`Go to first failure · p${position}`, () => change(() => app.seek(position), 'failure')));
+    return panel;
+  }
+  const trace = el('article', el('h3', `${attemptLabel(entry)} · ${definition.id}@${definition.version}`),
+    el('small', `Cause: ${cause}`), el('code', `Settled root: ${states.join(' + ')}`));
+  let take = 0;
+  entry.decision.trace.forEach((step, index) => {
+    if (step.actor !== 0 || step.kind !== 'take') return;
+    trace.append(el('strong', `Trace[${index}] · take ${step.transition}`), el('code', transitions[take++]));
+  });
+  if (!take) trace.append(el('strong', 'No root transition was taken on this step.'));
+  trace.className = 'here';
+  const check = el('article', el('h3', 'Rule at the settled root'),
+    el('p', 'Trigger matched: ', el('code', condition(property.when))),
+    el('p', 'Assertion failed: ', el('code', condition(property.assert))),
+    el('small', 'History counts earlier accepted turns only.'), more(`Companion · ${assertion}`, property));
+  panel.append(group('columns', check, trace));
+  if (previous) {
+    const fork = button(`Fork before failure · p${previous.position}/r${previous.revision}`, () => change(app.forkPrevious, 'controls'));
+    fork.className = 'strong';
+    panel.append(group('row', fork, el('small', 'Try another input in a sandbox with the same definition.')));
+  } else panel.append(el('small', 'Initialization failed the rule. There is no earlier checkpoint to fork.'));
+  return panel;
+}
+
 export function mount(app: Inspector, main: HTMLElement, status: HTMLElement) {
   const change: Change = (run, focus = 'history') => {
     try {
@@ -207,14 +260,44 @@ export function mount(app: Inspector, main: HTMLElement, status: HTMLElement) {
     }
   };
 
-  function render(focus?: 'timeline' | 'history' | 'controls') {
+  function filePicker() {
+    const input = el('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    const help = el('small', `Trusted private JSON only · ${MAX_MIB} MiB max · verified locally, not authenticated`);
+    help.id = 'file-help';
+    input.setAttribute('aria-describedby', help.id);
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      input.value = '';
+      if (!file) return;
+      // Keep the current session intact until the full recording has replayed.
+      main.inert = true;
+      status.textContent = 'Verifying counterexample from genesis…';
+      try {
+        await app.open(file);
+      } catch (error) {
+        main.inert = false;
+        status.textContent = describeError(error);
+        input.focus();
+        return;
+      }
+      main.inert = false;
+      render('failure');
+    });
+    return group('row', el('label', 'Open counterexample', input), help);
+  }
+
+  function render(focus?: Focus) {
     const state = app.view();
-    const { entry, last, point, sandbox, timeline } = state;
-    const identity = `${sandbox ? 'Sandbox' : 'Read-only example'} · ${timeline}`;
+    const { entry, last, point, sandbox, timeline, evidence } = state;
+    const kind = evidence ? 'Read-only evidence' : sandbox ? 'Sandbox' : 'Read-only example';
+    const identity = `${kind} · ${timeline}`;
     const picker = el('select');
     picker.name = 'timeline';
     for (const item of state.timelines) {
-      const option = el('option', `${item.sandbox ? 'Sandbox' : 'Example'} · ${item.timeline}`);
+      const label = item.rule ? `Evidence · ${item.rule}` : item.sandbox ? 'Sandbox' : 'Example';
+      const option = el('option', `${label} · ${item.timeline}`);
       option.value = item.timeline;
       option.selected = item.timeline === timeline;
       picker.append(option);
@@ -224,7 +307,8 @@ export function mount(app: Inspector, main: HTMLElement, status: HTMLElement) {
     history.className = 'history';
     let selected: HTMLButtonElement | undefined;
     for (const item of state.entries) {
-      const label = `p${item.position} · ${attemptLabel(item)}\n${outcome(item)}`;
+      const marker = item.position === evidence?.rule.firstFailure.position ? ' · first failure' : '';
+      const label = `p${item.position} · ${attemptLabel(item)}${marker}\n${outcome(item)}`;
       const choice = button(label, () => change(() => app.seek(item.position)));
       if (item.position === entry.position) {
         choice.setAttribute('aria-current', 'true');
@@ -243,23 +327,28 @@ export function mount(app: Inspector, main: HTMLElement, status: HTMLElement) {
     }
     const actions = group('row', button('Verify from genesis', () => verify('genesis')));
     if (point) actions.append(button(`Verify from r${point.revision} (p${point.position})`, () => verify('checkpoint')));
-    if (point?.position === entry.position) {
+    if (!evidence && point?.position === entry.position) {
       const fork = button(`Fork r${point.revision} into sandbox`, () => change(app.fork, 'controls'));
       fork.className = 'strong';
       actions.append(fork);
     }
-    const journal = el('nav', el('small', 'p = journal position · r = accepted revision. Select an accepted position to fork.'), history);
+    const hint = evidence ? 'Return to the first failure to inspect the rule.' : 'Select an accepted position to fork.';
+    const journal = el('nav', el('small', `p = journal position · r = accepted revision. ${hint}`), history);
     journal.setAttribute('aria-label', 'Inspect journal attempts');
     const banner = group('row', el('label', 'Timeline', picker), el('h2', identity));
     const accepted = state.entries.findLast(item => item.decision.outcome === 'accepted');
     const summary = group('columns', projection(accepted ? `Head · accepted p${accepted.position}` : 'Head', state.head),
       projection(`Cursor · p${entry.position} · ${outcome(entry)}`, entry.decision.projection));
-    const body = [banner, summary, journal, actions];
+    const failure = failurePanel(app, state, change);
+    const body: HTMLElement[] = [banner, filePicker()];
+    if (failure) body.push(failure);
+    body.push(summary, journal, actions);
     const inputs = state.writable ? controls(app, state, change) : null;
     if (inputs) body.push(inputs);
     else body.push(el('small', 'Read only. Send events and simulate work only at the latest position of a sandbox.'));
     main.replaceChildren(...body, details(state));
     status.textContent = `${identity} · p${entry.position} · ${attemptLabel(entry)} · ${outcome(entry)}`;
+    if (focus === 'failure') failure?.focus();
     if (focus === 'timeline') picker.focus();
     if (focus === 'history') selected?.focus();
     if (focus === 'controls') inputs?.focus();

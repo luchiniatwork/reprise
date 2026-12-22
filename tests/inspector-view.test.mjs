@@ -3,11 +3,14 @@ import { bookingHistory, proofHistory } from '../examples/histories.ts';
 import { createInspector } from '../src/inspector/model.ts';
 import { mount } from '../src/inspector/view.ts';
 import { createActor } from '../src/runtime.ts';
+import { verificationExample } from '../examples/counterexamples.mjs';
+import { searchProperties } from '../src/verification.ts';
+import retry from './cases/booking-retry.case.json';
 import booking from '../examples/booking.machine.json';
 import bindings from '../examples/booking.bindings.json';
 
 // Record what the renderer creates and invoke its actual handlers. Not a browser or AT emulator.
-function inspect(sources, check) {
+async function inspect(sources, check) {
   let focus;
   class Element {
     children = [];
@@ -30,11 +33,27 @@ function inspect(sources, check) {
   const saved = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const main = new Element('main'), status = new Element('p');
   const click = title => main.all('button').find(b => b.textContent.startsWith(title)).listeners.click();
+  const select = timeline => {
+    const picker = main.all('select')[0];
+    picker.value = timeline;
+    picker.listeners.change();
+  };
+  const open = async file => {
+    const input = main.all('input').find(i => i.type === 'file');
+    expect(main.all('label').find(l => l.children.includes(input)).textContent).toBe('Open counterexample');
+    input.files = [file];
+    await input.listeners.change();
+    expect(input.value).toBe('');
+    expect(main.inert).toBe(false);
+  };
   const submit = (name, values) => {
     const form = main.all('form').find(f => f.all('button')[0].textContent === name);
     for (const field of [...form.all('input'), ...form.all('select')]) {
       expect(form.all('label').some(label => label.children.includes(field) && label.textContent)).toBe(true);
-      field.value = values[field.name];
+      if (field.type === 'checkbox') {
+        field.checked = values[field.name];
+        field.listeners.change();
+      } else field.value = values[field.name];
     }
     let prevented = false;
     form.listeners.submit({ preventDefault() { prevented = true; } });
@@ -44,7 +63,7 @@ function inspect(sources, check) {
     Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: tag => new Element(tag) } });
     const app = createInspector(sources);
     mount(app, main, status);
-    check({ app, main, status, click, submit, focused: () => focus });
+    await check({ app, main, status, click, submit, open, select, focused: () => focus });
   } finally {
     if (saved) Object.defineProperty(globalThis, 'document', saved);
     else Reflect.deleteProperty(globalThis, 'document');
@@ -52,7 +71,7 @@ function inspect(sources, check) {
 }
 
 test('native journal, graph and schema controls operate on actual heads and restore focus', async () => {
-  inspect([await bookingHistory(), await proofHistory()], ({ app, main, status, click, submit, focused }) => {
+  await inspect([await bookingHistory(), await proofHistory()], ({ app, main, status, click, submit, focused }) => {
     expect(main.all('nav')[0].attributes['aria-label']).toBe('Inspect journal attempts');
     expect(main.all('label')[0].all('select')[0].name).toBe('timeline');
     expect(main.all('form')).toHaveLength(0);
@@ -136,7 +155,7 @@ test('definition text, malformed causes, payloads, receipts and errors never bec
   actor.send({ type: { toString: text } });
   actor.send(null);
   actor.send({ type: text });
-  inspect([actor], ({ main, status, click }) => {
+  await inspect([actor], ({ main, status, click }) => {
     expect(status.textContent).toContain(`p5 · ${text} · invalid`);
     expect(main.textContent).toContain(`Source ${text}`);
     click('p3 ·');
@@ -150,6 +169,158 @@ test('definition text, malformed causes, payloads, receipts and errors never bec
     picker.value = 'missing';
     picker.listeners.change();
     expect(status.textContent).toBe('Unavailable timeline');
+  });
+});
+
+async function witness({ start, companion, search }) {
+  const { results } = await searchProperties(start, companion, search, 'test');
+  expect(results[0].status).toBe('Violated');
+  return results[0].counterexample;
+}
+
+const file = data => new File([JSON.stringify(data, null, 2)], 'private.json');
+
+test('both demo files open at the failure, stay read-only and support isolated alternatives', async () => {
+  const order = await witness(verificationExample('broken-order'));
+  const booking = await witness(verificationExample('broken-booking'));
+  await inspect([await bookingHistory()], async ({ app, main, open, select, focused, click, submit }) => {
+    await open(file(order));
+    const { timeline, evidence } = app.view();
+    expect(focused().attributes['aria-labelledby']).toBe('failure-title');
+    expect(focused().textContent).toContain('Violated · paid-before-shipping · first failure at p1/r1');
+    expect(focused().textContent).toContain('previously accepted PAYMENT_RECEIVED');
+    expect(focused().textContent).toContain('Trace[0] · take open:on:DISPATCHED:0');
+    expect(focused().textContent).toContain('/machine/states/open/on/DISPATCHED');
+    expect(main.all('summary').some(s => s.className === 'here' && s.textContent.includes('DISPATCHED → shipped · selected'))).toBe(true);
+    expect(main.all('form')).toHaveLength(0);
+    expect(app.view()).toMatchObject({ sandbox: false, writable: false, last: 1, entry: { position: 1 } });
+    expect(() => app.send('CANCEL', {})).toThrow('sandbox');
+    expect(() => app.advance(1)).toThrow('sandbox');
+    expect(() => app.fork()).toThrow();
+    evidence.previous.revision = 1; // mutating the DOM's copy cannot retarget the fork
+    click('Fork before failure · p0/r0');
+    expect(focused().textContent).toContain('Sandbox controls · sandbox/1');
+    expect(main.textContent).not.toContain('first failure');
+    submit('Send PAYMENT_RECEIVED', {});
+    submit('Send DISPATCHED', {});
+    expect(app.view().head).toMatchObject({ revision: 2, value: ['shipped'] });
+    select(timeline);
+    expect(app.verify('genesis').entries).toEqual(order.archive.entries);
+
+    await open(file(booking));
+    const original = app.view();
+    expect(focused().textContent).toContain('Assertion failed: not ($context.reservationId = null)');
+    expect(focused().textContent).toContain('/machine/states/reserving/invoke/onError');
+    expect(original.entry.decision.snapshot.actors[0].context.reservationId).toBeNull();
+    expect(() => app.resolve({}, { kind: 'unknown' })).toThrow('sandbox');
+    click('Fork before failure · p1/r1');
+    expect(app.view().point.pending[0]).toMatchObject({ timeline: 'sandbox/2', generation: 1 });
+    submit('Simulate success', { 'Result.reservationId': 'R8', 'Receipt.reservationId': 'R8' });
+    expect(app.view().entry.decision.snapshot.actors[0].context.reservationId).toBe('R8');
+    select(original.timeline);
+    expect(app.verify('genesis').entries).toEqual(booking.archive.entries);
+    select('sandbox/1');
+    expect(app.view().head.value).toEqual(['shipped']);
+    select('booking/b42');
+    expect(app.view().head.revision).toBe(4);
+  });
+});
+
+test('a retained failure before the head skips stale p4/r3 and forks at accepted p3/r3', async () => {
+  const request = verificationExample('booking');
+  const actor = await createActor({ ...request.start, timeline: 'sandbox/1' });
+  const refs = new Map();
+  for (const { input } of retry.turns.slice(1, 7)) {
+    const entry = input.kind === 'event' ? actor.send(input.event)
+      : actor.record({ timeline: actor.timeline, recorded: input, worker: refs.get(input.generation) });
+    for (const { src, request, generation } of actor.at(entry.revision).pending) refs.set(generation, { src, request });
+  }
+  request.start = { archive: await actor.export(), revision: 5, timeline: 'retained' };
+  request.companion.properties = [{ id: 'test', when: { stateIn: 'reserved' }, assert: false }];
+  const data = await witness(request);
+  await inspect([await bookingHistory()], async ({ app, open, click, main, select, submit }) => {
+    await open(file(data));
+    const { timeline } = app.view();
+    expect(app.view()).toMatchObject({ entry: { position: 5, revision: 4 }, last: 6, head: { revision: 5 } });
+    expect(main.all('button').find(b => b.attributes['aria-current']).textContent).toContain('p5 · Simulated done · first failure');
+    click('p4 ·');
+    expect(app.view().entry).toMatchObject({ revision: 3, decision: { outcome: 'stale' } });
+    expect(app.verify('checkpoint').entries.map(e => e.position)).toEqual([4, 5, 6]);
+    expect(() => app.forkPrevious()).toThrow();
+    click('p6 ·');
+    expect(main.all('form')).toHaveLength(0);
+    expect(() => app.advance(5)).toThrow('sandbox');
+    click('Go to first failure');
+    click('Fork before failure · p3/r3');
+    expect(app.view()).toMatchObject({ timeline: 'sandbox/2', last: 3, point: { pending: [{ generation: 2 }] } });
+    submit('Simulate error (no change)', { 'Error.code': 'REFUSED' });
+    expect(app.view().head.value).toEqual(['draft']);
+    select(timeline);
+    expect(app.view().entry.position).toBe(5);
+    expect(app.verify('genesis').entries).toEqual(data.archive.entries);
+  });
+});
+
+test('p0 has no preceding checkpoint or invented transition; verified markup remains text', async () => {
+  const request = verificationExample('order');
+  const text = '</pre><img src=x onerror=alert(1)><script>bad()</script>';
+  request.start.timeline = text;
+  request.companion.properties = [{ id: 'initial', when: true, assert: { eq: ['$input.customerId', text] } }];
+  const data = await witness(request);
+  await inspect([await bookingHistory()], async ({ app, main, open, focused }) => {
+    await open(file(data));
+    expect(focused().textContent).toContain('first failure at p0/r0');
+    expect(focused().textContent).toContain('No root transition');
+    expect(focused().textContent).toContain(text);
+    expect(main.all('img')).toEqual([]);
+    expect(main.all('script')).toEqual([]);
+    expect(main.all('button').some(b => b.textContent.startsWith('Fork'))).toBe(false);
+    expect(() => app.forkPrevious()).toThrow();
+  });
+});
+
+test('custom definitions supply the fork and typed, nullable event fields', async () => {
+  const request = verificationExample('broken-order');
+  request.start.machine.events.PAYMENT_RECEIVED = { ok: 'boolean', count: 'integer', note: 'string?', ref: 'id' };
+  const data = await witness(request);
+  await inspect([await bookingHistory()], async ({ app, click, open, submit }) => {
+    await open(file(data));
+    click('Fork before failure');
+    submit('Send PAYMENT_RECEIVED', { 'PAYMENT_RECEIVED.ok': 'false', 'PAYMENT_RECEIVED.count': '-1',
+      'null.PAYMENT_RECEIVED.note': true, 'PAYMENT_RECEIVED.ref': 'payment' });
+    expect(app.view().entry.cause.recorded.event).toEqual({ type: 'PAYMENT_RECEIVED', ok: false, count: -1, note: null, ref: 'payment' });
+    expect(app.view().head.value).toEqual(['open.readyToShip']);
+  });
+});
+
+test('reject oversized, malformed, tampered and duplicate files without exposing data or replacing the session', async () => {
+  const data = await witness(verificationExample('broken-order'));
+  const json = JSON.stringify(data);
+  const forged = structuredClone(data);
+  forged.rule.firstFailure.transitions = ['/private-claim'];
+  const divergent = structuredClone(data);
+  divergent.archive.entries[1].cause.recorded.event.type = 'private-data';
+  await inspect([await bookingHistory()], async ({ app, main, click, open, status, focused }) => {
+    click('p1 ·');
+    const before = app.view();
+    let read = false;
+    await open({ size: 2 * 1024 * 1024 + 1, arrayBuffer() { read = true; } });
+    expect(read).toBe(false);
+    expect(status.textContent).toContain('2 MiB');
+    for (const invalid of [file(forged), file(divergent), file(data.archive), new Blob(['private-input']),
+      new Blob([new Uint8Array([255])]), new Blob([json.replace('{', '{"\\u0066ormat":"private-value",')]),
+      new Blob([json.replace('"revision":1', '"revision":1.00000000000000000001')])]) {
+      await open(invalid);
+      expect(focused().type).toBe('file');
+      expect(status.textContent).toContain('Could not verify');
+      expect(status.textContent + main.textContent).not.toContain('private-');
+      expect(app.view()).toEqual(before);
+    }
+    await open(file(data));
+    click('p0 ·');
+    await open(file(data));
+    expect(status.textContent).toContain('already open');
+    expect(app.view().entry.position).toBe(0);
   });
 });
 

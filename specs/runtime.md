@@ -39,7 +39,11 @@ sandbox.send({ type: 'RESERVE', seatId: 'A2' });
 
 The [static example](../README.md#open-the-local-inspector) opens read-only recordings created by the local API. It holds the latest accepted public projection next to the selected attempt’s projection. Private details come from the selected decision, including attempted trace on refusal or rollback. For a refusal, the pending list and checkpoint replay start at the last accepted boundary; the replay includes the refusal. Only accepted positions offer a fork.
 
-Sandbox forms accept declared root events, explicit simulated outcomes for exact current requests and absolute advances. Invalid form values do not reach the actor. An attempted command or outcome recorded by the runtime remains visible even when it does not advance the revision. There is no browser persistence, archive loader, worker dispatch or live recovery.
+The offline inspector also accepts a manually selected, trusted [private counterexample](verification.md#replay-and-private-handoff), not a bare archive, draft or URL. Limit the file to 2 MiB before reading. Require UTF-8 JSON with distinct keys, decimal integer literals and at most 128 nested containers. Verify the entire document with `openCounterexample` before adding a timeline. A failed import or duplicate timeline must leave existing recordings intact; never display unverified data or raw import errors. Render recorded values as text only. This is a local consistency check, not authentication or protection against hostile files.
+
+Select the first failing **position** on opening or returning to the evidence, even if later entries exist. Identify the rule, failing observation, root trace selections and corresponding machine pointers (or no root transition). The evidence is always read-only, regardless of sandbox lineage. From the failure offer a fresh sandbox at the **preceding accepted revision**, skipping refusals. There is no such fork for initialization. Use the pinned definition, bindings and pending requests, not a bundled machine chosen by name. Only the fork receives new inputs.
+
+Sandbox forms accept declared root events, explicit simulated outcomes for exact current requests and absolute advances. Invalid form values do not reach the actor. An attempted command or outcome recorded by the runtime remains visible even when it does not advance the revision. There is no browser persistence, network access, worker dispatch or live recovery.
 
 ## Bounded exploration
 

@@ -24,7 +24,9 @@ Open `build/examples/inspector.html` in a current browser. Keep `inspector.js` n
 
 Event controls show only event types with a matching transition from an active state or its ancestors. Events blocked by an unconditional denial are hidden unless another parallel region can handle them. Payload-dependent guards are checked when you submit; a visible event is not a promise that every payload will pass. While a booking waits for inventory or mail, use the simulated worker response controls instead of sending another business event. Each history entry shows its resulting state: inventory success reaches **reserved**, then `CONFIRM` and mail success reach **confirmed**, where `ADMIT` becomes available.
 
-The head and cursor show public projections. Private inspection includes inputs, context, traces and receipts, **without authorization or redaction**. Journal positions (`p`) count attempts. Revisions (`r`) advance on accepted turns starting at r0; refusals and unknowns keep the prior revision. Only a sandbox at its latest position accepts inputs. All worker outcomes are simulated. Reloading discards the session. JSON archive import/export is a runtime API, not a browser control.
+The head and cursor show public projections. Private inspection includes inputs, context, traces and receipts, **without authorization or redaction**. Journal positions (`p`) count attempts. Revisions (`r`) advance on accepted turns starting at r0; refusals and unknowns keep the prior revision. Only a sandbox at its latest position accepts inputs. All worker outcomes are simulated. Reloading discards the session.
+
+**Open counterexample** accepts a trusted private JSON file (up to 2 MiB) from the [verification CLI](src/README.md#search-for-a-counterexample), not a bare archive or draft. The inspector verifies it locally, selects the first failing attempt and keeps the evidence read-only. Follow the [counterexample walkthrough](src/README.md#open-a-private-witness) to try paying first or simulating a successful reservation in separate sandboxes.
 
 ## Run the native host
 

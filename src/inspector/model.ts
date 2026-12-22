@@ -4,6 +4,11 @@ import { Chart } from '../core/chart.ts';
 import { readInput, record } from '../core/ingress.ts';
 import { Divergence, type Definition, type Effect, type Entry, type LocalActor, type Outcome } from '../runtime.ts';
 import type { Actor } from '../contract.ts';
+import { copy } from '../runtime/decision.ts';
+import type { OpenCounterexample, Property } from '../verification.ts';
+import { openFile } from './file.ts';
+
+type Evidence = Pick<OpenCounterexample, 'rule' | 'previous'> & { property: Property };
 
 function actors(entry?: Entry) {
   return entry?.decision.snapshot?.actors ?? [];
@@ -50,6 +55,8 @@ export function describeError(error: unknown) {
 export function createInspector(sources: LocalActor[]) {
   const writers = new Map(sources.map(actor => [actor.timeline, actor]));
   if (!writers.size || writers.size !== sources.length) throw new Error('Expected distinct example timelines');
+  const evidence = new Map<string, Evidence>();
+  const reserved = new Set(sources.flatMap(source => source.inspect().lineage.map(part => part.timeline)));
   let actor = sources[0];
   let cursor: number | null = null; // null follows the latest attempt, even after a refusal
   let next = 1;
@@ -58,7 +65,22 @@ export function createInspector(sources: LocalActor[]) {
     const target = writers.get(timeline);
     if (!target) throw new Error('Unavailable timeline');
     actor = target;
-    cursor = null;
+    cursor = evidence.get(timeline)?.rule.firstFailure.position ?? null;
+  }
+
+  // Sandbox lineage describes where a witness came from, not permission to edit it.
+  function describe(source: LocalActor) {
+    const { timeline } = source;
+    const rule = evidence.get(timeline)?.rule.id;
+    return { timeline, rule, sandbox: !evidence.has(timeline) && source.sandbox };
+  }
+
+  function branchAt(revision: number) {
+    while (reserved.has(`sandbox/${next}`)) next++;
+    const branch = actor.fork(revision, `sandbox/${next++}`);
+    reserved.add(branch.timeline);
+    writers.set(branch.timeline, branch);
+    select(branch.timeline);
   }
 
   function view() {
@@ -71,11 +93,13 @@ export function createInspector(sources: LocalActor[]) {
     const leaves = projection?.value ?? [];
     const eventTypes = projection?.status === 'active' ? new Chart(definition).eventTypes(leaves) : [];
     const events = Object.fromEntries(eventTypes.map(type => [type, definition.public.events[type]]));
+    const { timeline, sandbox } = describe(actor);
     return {
-      timelines: Array.from(writers.values(), ({ timeline, sandbox }) => ({ timeline, sandbox })),
-      timeline: actor.timeline, sandbox: actor.sandbox, head: actor.getSnapshot(), last,
+      timelines: Array.from(writers.values(), describe),
+      timeline, sandbox, head: actor.getSnapshot(), last,
+      evidence: copy(evidence.get(timeline) ?? null),
       entries, entry, definition, lineage, point, events,
-      writable: !!point && actor.sandbox && entry.position === last,
+      writable: !!point && sandbox && entry.position === last,
       charts: charts(definition, entry, entries[entry.position - 1]),
       clock: snapshot ? { time: snapshot.time, timers: snapshot.timers } : null,
     };
@@ -91,17 +115,29 @@ export function createInspector(sources: LocalActor[]) {
 
   return {
     view, select,
+    async open(file: Blob) {
+      const { actor: source, rule, previous, companion } = await openFile(file);
+      const { timeline } = source;
+      if (writers.has(timeline)) throw new Error('Timeline already open. Reload to start a new session.');
+      const property = companion.properties.find(item => item.id === rule.id)!;
+      for (const part of source.inspect().lineage) reserved.add(part.timeline);
+      evidence.set(timeline, { rule, previous, property });
+      writers.set(timeline, source);
+      select(timeline);
+    },
     seek(position: number) {
       if (!Number.isSafeInteger(position) || !actor.inspect().entries[position]) throw new Error('Unavailable position');
       cursor = position;
     },
     fork() {
-      const { point, entry } = view();
-      if (!point || point.position !== entry.position) throw new Error('Select an accepted checkpoint to fork');
-      while (writers.has(`sandbox/${next}`)) next++;
-      const branch = actor.fork(point.revision, `sandbox/${next++}`);
-      writers.set(branch.timeline, branch);
-      select(branch.timeline);
+      const { point, entry, evidence } = view();
+      if (evidence || !point || point.position !== entry.position) throw new Error('Select an accepted checkpoint to fork');
+      branchAt(point.revision);
+    },
+    forkPrevious() {
+      const item = evidence.get(actor.timeline);
+      if (!item?.previous || cursor !== item.rule.firstFailure.position) throw new Error('No preceding checkpoint here');
+      branchAt(item.previous.revision);
     },
     verify(start: 'genesis' | 'checkpoint') {
       if (start === 'genesis') return actor.replay();
