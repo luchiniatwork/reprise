@@ -17,6 +17,7 @@ sha256sum --version | grep -F 'GNU coreutils'
   # Register standalone tests here; some other files are stdin drivers.
   lake env lean -DwarningAsError=true tests/KernelAxioms.lean
   lake env lean -DwarningAsError=true --run tests/Verification.lean
+  lake env lean -DwarningAsError=true --run tests/Static.lean
   lake env lean -DwarningAsError=true --run tests/HostProofs.lean
   lake env lean -DwarningAsError=true --run tests/Resident.lean
   lake env lean --run tests/Kernel.lean

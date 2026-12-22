@@ -82,7 +82,7 @@ with these bits to evaluation against the full earlier history.
   returns outgoing bits and a report (attempts, observations, triggers, first
   failing position/revision). `Rule.check_eq`, `Rule.scan_monitor` and
   `Rule.scan_report` connect this pass to the history semantics.
-  `Rule.safe_of_invariant` exposes the obligations for a later checker;
+  `Rule.safe_of_invariant` supplies the obligations of the [static checker](Static.md);
   `Rule.safe_iff_no_failure` quantifies over **all** reachable reports.
 
 Inside the [pinned shell](README.md#build-and-check), from `formal/lean/`:
@@ -113,6 +113,6 @@ that constructing a request in `notifying` never faults.
 
 The scope is the Lean kernel, not validation of authored JSON, the compiler,
 archive or timeline checks, host, TypeScript equivalence, delivery or progress.
-The executable examples are finite tests, not proofs of the Order or Booking
-rules for all histories. No certificate, concrete simulation or request-site
-proof is assumed here.
+The executable examples here are finite tests. The separate [static checker](Static.md)
+proves both Order rules over all kernel histories for the pinned artifact. It
+does not prove the Booking data predicate or request-site safety.

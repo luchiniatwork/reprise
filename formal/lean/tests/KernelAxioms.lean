@@ -6,6 +6,8 @@ import Reprise.Proofs.Fork
 import Reprise.Proofs.Advance
 import Reprise.Proofs.Host
 import Reprise.Proofs.Verification
+import Reprise.Proofs.Verification.Static.Order
+import Reprise.Proofs.Verification.Static.Propose
 import Reprise.Compiler.Policies
 
 /-! Audit every theorem (even private helpers) imported from the proof
@@ -17,6 +19,7 @@ run_cmd do
   let mut checked : Nat := 0
   let mut host : Nat := 0
   let mut verification : Nat := 0
+  let mut applications : Nat := 0
   let mut used : Array Name := #[]
   for mod in header.moduleNames, data in header.moduleData do
     unless (`Reprise.Proofs).isPrefixOf mod || mod == `Reprise.Compiler.Policies do continue
@@ -26,6 +29,8 @@ run_cmd do
       checked := checked + 1
       if (`Reprise.Proofs.Host).isPrefixOf mod then host := host + 1
       if (`Reprise.Proofs.Verification).isPrefixOf mod then verification := verification + 1
+      if [``Reprise.Verification.Static.Order.paid, ``Reprise.Verification.Static.Order.cancelled].contains decl.name then
+        applications := applications + 1
       for ax in ← collectAxioms decl.name do
         unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
           throwError "unexpected dependency in {decl.name}: {ax}"
@@ -33,4 +38,5 @@ run_cmd do
   if checked == 0 then throwError "no kernel theorems audited"
   if host == 0 then throwError "no host theorems audited"
   if verification == 0 then throwError "no verification theorems audited"
+  if applications != 2 then throwError "missing Order theorem in axiom audit"
   logInfo m!"Audited {checked} theorems ({host} host, {verification} verification). Axioms: {used}."
