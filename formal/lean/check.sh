@@ -25,6 +25,8 @@ sha256sum --version | grep -F 'GNU coreutils'
   for test in Policies Lifetimes Turn; do
     lake env lean --run "tests/$test.lean"
   done
+  bun tests/target.mjs
+  bun tests/proof.mjs
   bun tests/data.mjs
   bun tests/compiler.mjs
   bun tests/selection.mjs

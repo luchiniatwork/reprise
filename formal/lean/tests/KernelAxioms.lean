@@ -7,7 +7,7 @@ import Reprise.Proofs.Advance
 import Reprise.Proofs.Host
 import Reprise.Proofs.Verification
 import Reprise.Proofs.Verification.Static.Order
-import Reprise.Proofs.Verification.Static.Propose
+import Reprise.Proofs.Verification.Application
 import Reprise.Compiler.Policies
 
 /-! Audit every theorem (even private helpers) imported from the proof

@@ -101,7 +101,7 @@ const report = await searchProperties(start, companion, search, process.env.VERI
 
 Supply `start.bindings` for workers. To explore a recorded prefix instead, set `start` to `{archive: await actor.export(), revision: 1, timeline: 'fresh/check'}`. Use a fresh namespace including its `/witness/` descendants. Include the exact worker capture with each reply, as in the Booking demo. See [search options and scope](../specs/verification.md#bounded-search). The private report includes every supplied sample. The CLI prints a JSON summary with the count and digest instead; it excludes raw inputs, captures, receipts, journals and private error details. Even counts and digests can disclose information. Keep sensitive checks local.
 
-Exit **0** means all rules are **Bounded**, **1** means a reproduced violation, **2** means an error (including bad arguments or an unavailable requested witness), and **3** means **Unknown**. Zero triggers do not establish reachability. Never use exit 0 to satisfy a proof requirement. No command here proves a property.
+Exit **0** means all rules are **Bounded**, **1** means a reproduced violation, **2** means an error (including bad arguments or an unavailable requested witness), and **3** means **Unknown**. Zero triggers do not establish reachability. Never use the default command to satisfy a proof requirement. Use the [opt-in gate](#require-a-kernel-proof) instead.
 
 ### Open a private witness
 
@@ -130,6 +130,29 @@ if (previous) {
 Treat the returned actor as read-only even with sandbox lineage. Select by **position** and fork by **revision**. The [private handoff contract](../specs/verification.md#replay-and-private-handoff) maps root `take` items in `entry.decision.trace` to `failure.transitions` in order.
 
 `--draft` writes the same `draft`: an incomplete, private [case](../specs/core.md#language-neutral-cases) through the failure. Review `omittedPositions` for local-only refusals. Replace the broken source with the intended fix, redact sensitive values, and add independent `compile` and per-turn `expect` entries, including `/outcome` and `/intents`. Test a positive path too, as in [Order shipping](../tests/cases/order-ship.case.json). Do not check the private files into source control.
+
+## Require a kernel proof
+
+Use a clean, trusted checkout and the [pinned Lean shell](../formal/lean/README.md#build-and-check). From the repository root, try both Order rules without writing Lean:
+
+```sh
+export VERIFIER_BUILD="$(git rev-parse HEAD):bun-$(bun --version)"
+nix develop --no-update-lock-file --command bun scripts/verify.mjs --require-proof --demo order
+```
+
+Expect two **Proved** results. The proof domain is every finite [Lean kernel history](../formal/lean/Verification.md) from any accepted initialization, not the bounded samples. The separate search saw one shipping trigger and zero cancellation-history triggers. Neither proof establishes reachability. Keep a positive regression like [Order shipping](../tests/cases/order-ship.case.json). Try `--demo broken-order` instead: the first rule is **Violated** at p1/r1 (exit 1). Add the same optional `--witness` output as for bounded search.
+
+For **proof-required CI**, pass your own [request](#search-for-a-counterexample) with a reviewed machine, bindings and complete companion. Use parsed JSON data, not paths to individual files. For example, save the `request` above with `writeFileSync('REQUEST.json', JSON.stringify(request), { flag: 'wx', mode: 0o600 })` from `node:fs`. Set the trusted build ID as above. Make this command a required step:
+
+```sh
+nix develop --no-update-lock-file --command bun scripts/verify.mjs --require-proof REQUEST.json
+```
+
+Only exit **0** passes: every supplied rule has a fresh Lean-checked application and transitive axiom audit. Pin which companion CI requires; a green result for a different rule set is irrelevant. Never consume an earlier report as proof. Keep `VERIFIER_BUILD` nonsecret. The summary exposes identifiers, pointers, counts and digests, but not raw values, samples, Lean logs or proof source. Keep sensitive runs local. Do not run untrusted code, build scripts or proof packages in this workflow.
+
+- [Supported](../formal/lean/Static.md#semantics-and-eligibility): one root, ordinary and compound states, top-level finals, unconditional exact event handlers with plain targets (including aliases and inheritance). Combine `stateIn`, `previouslyIn`, `previouslyAccepted` and booleans. Guards, actions, workers, timers, parallelism, data comparisons and other unsupported constructs cannot earn a static proof.
+- `evidence`, `searchStatus`, `observations` and `triggers` describe **only** bounded TypeScript testing. `proofEvidence` and each `proof` identify the [checked application](../specs/verification.md#local-proof-required-gate). The theorem does not certify TypeScript, compiler correctness, successful sample initialization or external effects.
+- Exit **1** requires a replayed violation. Exit **3** means incomplete proof: unsupported input, no proposal within 32 points, open obligations or resource limit. Try a smaller chart or reproduce a suspected failure with more samples; more samples cannot prove a rule. Exit **2** means an error, including absent tools, invalid requests or proof/replay contradictions. See the [driver and limits](../formal/lean/Static.md#local-driver-and-limits).
 
 ## Inspect a timeline
 

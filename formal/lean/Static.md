@@ -145,11 +145,59 @@ theorem generated : rule.Safe chart :=
    artifact. It does not authenticate the digest. Never transfer results by
    version, fingerprint alone, or matching abstract points.
 
+## Local driver and limits
+
+The [author and CI command](../../src/README.md#require-a-kernel-proof)
+uses [this adapter](../../scripts/verify-proof.mjs), not the native bridge.
+It requires a trusted local checkout, build cache, PATH, tools and build ID.
+It builds only the in-tree application module and its dependencies with
+Lake (rehash, no downloaded build cache), then runs a fresh Lean process per
+rule. No author-supplied build, path, package, module or argument is evaluated.
+Lean is not a sandbox; use an isolated job with no credentials. Verify only
+trusted, size-limited, unique-key JSON files, not an untrusted repository.
+The [parsed JSON boundary](../../specs/core.md#source-language) applies.
+
+1. [prepareTargets](../../src/verification/target.ts) revalidates the **whole**
+   companion against the full compilation, checks identity against the live
+   search and pins each property by index. Keep these targets private.
+   The author inputs and translated rule have [separate digests](../../specs/verification.md#local-proof-required-gate).
+2. Only hex-encoded canonical UTF-8 data varies in the fixed stdin command.
+   [Target.read and Target.rule](Reprise/Proofs/Verification/Target.lean)
+   compare the Lean compilation with the artifact and translate the original
+   rule. A negative preflight can decline to prove, never certify a result.
+   [Application](Reprise/Proofs/Verification/Application.lean) constructs
+   string literal syntax nodes for `compiled%` and `property%` and reserializes
+   the resulting typed values. The Bun adapter checks the digests, including
+   its independent expectation for the translated syntax.
+3. `Reprise.Local.checked` specializes `verify_sound` by kernel reduction in
+   that process. `Application.audit` requires the precise closed statement
+   and walks transitive axioms. Require success with warnings treated as
+   errors. Reuse the data boundary and audit for other checkers, but supply
+   the independently expected statement and bind any additional specification
+   and build inputs. The command name or a digest alone certifies nothing.
+
+Proof mode accepts regular UTF-8 requests up to 1 MiB, nesting depth 96
+for start, search and individual rules, at most 16 rules of 256 JSON values
+each (including containers), and search bounds of 128 depth, 512 states and
+4096 attempts. Over-budget requests are input errors. Per application the
+target may use up to 128 KiB. Lean uses two threads, a 2048 MB memory
+setting, 8192 recursion depth, five million heartbeats and a 60 s process
+timeout (180 s total specialization budget). Exceeding these limits never
+passes; recognized exhaustion gives **Unknown**, build/driver failures are
+errors. The 32-point proposal limit does not bound the safety theorem.
+
 Focused checks inside the pinned shell from `formal/lean/`:
 
 ```sh
 export LEAN_NUM_THREADS=2
-lake build Reprise.Proofs.Verification.Static.Order Reprise.Proofs.Verification.Static.Propose --wfail
+lake build Reprise.Proofs.Verification.Static.Order Reprise.Proofs.Verification.Application --wfail
 lake env lean -DwarningAsError=true tests/KernelAxioms.lean
 lake env lean -DwarningAsError=true --run tests/Static.lean
+bun tests/target.mjs
+bun tests/proof.mjs
 ```
+
+The [differential checks](tests/target.mjs) compare translated syntax, full
+decisions and every prefix report, including refusals, rollback and positive
+shipping. These and the [end-to-end checks](tests/proof.mjs) test the trusted
+boundary; they are not a refinement proof.

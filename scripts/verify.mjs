@@ -7,8 +7,9 @@ import { keys } from '../src/runtime/decision.ts';
 import { openCounterexample, searchProperties } from '../src/verification.ts';
 
 const usage = `Set VERIFIER_BUILD to the exact source and toolchain ID.
-bun scripts/verify.mjs REQUEST.json [--witness RULE NEW_FILE [--draft NEW_FILE]]
-bun scripts/verify.mjs --demo order|broken-order|booking|broken-booking [same options]
+bun scripts/verify.mjs [--require-proof] REQUEST.json [--witness RULE NEW_FILE [--draft NEW_FILE]]
+bun scripts/verify.mjs [--require-proof] --demo order|broken-order|booking|broken-booking [same options]
+--require-proof checks every rule with the pinned Lean toolchain. Otherwise search is bounded only.
 REQUEST.json contains {start, companion, search}. Outputs are private. See src/README.md.`;
 
 function save(path, value) {
@@ -35,19 +36,25 @@ async function main(args) {
     console.log(usage);
     return 0;
   }
+  const required = args[0] === '--require-proof';
+  if (required) args.shift();
   const source = args.shift();
   const demo = source === '--demo' ? args.shift() : null;
   if (!source || !process.env.VERIFIER_BUILD?.trim() || !validOutput(args)) {
     console.error(usage);
     return 2;
   }
-  const request = demo === null ? JSON.parse(readFileSync(source, 'utf8')) : verificationExample(demo);
+  const backend = required ? await import('./verify-proof.mjs') : null;
+  const request = demo !== null ? verificationExample(demo)
+    : backend ? backend.readRequest(source) : JSON.parse(readFileSync(source, 'utf8'));
   if (!keys(request, 'start', 'companion', 'search')) throw new Error('Invalid request');
-  const report = await searchProperties(request.start, request.companion, request.search, process.env.VERIFIER_BUILD);
-  if (!report.ok) {
-    console.error(JSON.stringify({ error: 'Invalid companion', codes: report.diagnostics.map(d => d.code) }));
+  backend?.checkLimits(request);
+  const search = await searchProperties(request.start, request.companion, request.search, process.env.VERIFIER_BUILD);
+  if (!search.ok) {
+    console.error(JSON.stringify({ error: 'Invalid companion', codes: search.diagnostics.map(d => d.code) }));
     return 2;
   }
+  const report = backend ? await backend.prove(request, search) : search;
   const { results } = report;
   if (args.length) {
     const [, id, file, , draftFile] = args;
@@ -60,10 +67,11 @@ async function main(args) {
   }
   await printSummary(report);
   if (results.some(rule => rule.status === 'Violated')) return 1;
-  return results.some(rule => rule.status === 'Unknown') ? 3 : 0;
+  const success = required ? 'Proved' : 'Bounded';
+  return results.length && results.every(rule => rule.status === success) ? 0 : 3;
 }
 
-async function printSummary({ evidence, results }) {
+async function printSummary({ evidence, proofEvidence, results }) {
   // Allowlist: new private evidence fields must not silently become CI output.
   const { machine, profile, fingerprint: pinned, artifactDigest, semantics, propertiesDigest,
     verifierBuild, executionModel, assumptions, domain } = evidence;
@@ -74,14 +82,16 @@ async function printSummary({ evidence, results }) {
       verifierBuild, executionModel, assumptions,
       domain: { kind, start, sampleCount: samples.length, samplesDigest,
         maxDepth, maxStates, maxSteps, depth, states, steps, limits, outcomes } },
-    results: results.map(({ id, path, status, reason, observations, triggers, firstFailure, sampleIndexes }) =>
-      ({ id, path, status, reason, observations, triggers, firstFailure, sampleIndexes })),
+    proofEvidence,
+    results: results.map(({ id, path, status, reason, observations, triggers, firstFailure, sampleIndexes,
+      searchStatus, searchReason, proof }) => ({ id, path, status, reason, observations, triggers, firstFailure,
+      sampleIndexes, searchStatus, searchReason, proof })),
   }, null, 2));
 }
 
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch {
-  console.error('Verification error. Check local input, build ID, replay integrity and unused output paths. See --help.');
+  console.error('Verification error. Check input, build/toolchain, proof and replay integrity, and unused output paths. See --help.');
   process.exitCode = 2;
 }
