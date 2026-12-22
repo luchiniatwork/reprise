@@ -2,7 +2,7 @@
 
 The Lake library and private native process implement the [local compiler and interpreter contract](../../specs/core.md), [tree semantics](../../specs/extended.md) and [JSON shapes](../../src/contract.ts) alongside TypeScript. The separate [native host](host/README.md) uses that library directly, without a TypeScript fallback, CLI subprocess or JS gateway. Lean owns [HTTP and WebSocket handlers](host/public/README.md), decisions and [SQLite commits](host/commit/README.md); the [workers](host/workers/README.md) are simulated.
 
-The [local journal](Runtime.md) is a Lean library, not a public endpoint. See [decision proofs](KernelProofs.md), [replay, fork and timer proofs](Evolution.md), [single-root host proofs](HostProofs.md) and [recorded parity](host/bench/README.md) for evidence and limits. Atomic durability and faithful reload are assumptions, not verified properties of SQLite or the IO implementation.
+The [local journal](Runtime.md) is a Lean library, not a public endpoint. See [decision proofs](KernelProofs.md), [machine property semantics](Verification.md), [replay, fork and timer proofs](Evolution.md), [single-root host proofs](HostProofs.md) and [recorded parity](host/bench/README.md) for evidence and limits. Atomic durability and faithful reload are assumptions, not verified properties of SQLite or the IO implementation.
 
 ## Build and check
 
