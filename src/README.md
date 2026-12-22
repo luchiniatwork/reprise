@@ -37,7 +37,7 @@ Import `createActor`, `importJournal` and `Divergence` from [runtime.ts](runtime
 
 ## Check a recorded run
 
-Write rules next to the machine, not inside it. See the [Order](../examples/order.properties.json) and [Booking](../examples/booking.properties.json) companions and the [syntax and results](../specs/verification.md). The verifier reads a private journal and checks only settled, accepted turns. It does not search other runs or prove a rule.
+Write rules next to the machine, not inside it. See the [Order](../examples/order.properties.json) and [Booking](../examples/booking.properties.json) companions and the [syntax and results](../specs/verification.md). `verifyJournal` reads a private journal and checks only settled, accepted turns. It does not search other runs or prove a rule.
 
 Try this from a clean checkout with Bun 1.4.4. Use the actual build identity for your code and toolchain; the verifier records what you supply.
 
@@ -65,7 +65,64 @@ Expect `paid-before-shipping Bounded 3 1 null`. The rejected dispatch occupies a
 
 `ok` distinguishes valid rules from diagnostics, **not** passing from failing rules. Read each status. For a violation, inspect `archive.entries[rule.firstFailure.position].cause` locally. The assertion pointer refers to the companion; state and transition pointers refer to the authored machine. A damaged archive throws instead of reporting a result. Never publish the archive, errors or private checks as a public view.
 
-Internal consumers: use [monitorEntries](verification/monitor.ts) on verified entries from genesis, or `startMonitor(program)` then `advanceMonitor(program, before, entry)` for each decision, including initialization. Treat programs and monitor states as immutable. Check results **before** deduplicating. Pair the private snapshot key with `monitorKey(after)` for the same program; that key includes referenced history facts, not positions or counts. Only [verifyJournal](verification.ts) checks the recording itself.
+Internal consumers: use [monitorEntries](verification/monitor.ts) on verified entries from genesis, or `startMonitor(program)` then `advanceMonitor(program, before, entry)` for each decision, including initialization. Treat programs and monitor states as immutable. Check results **before** deduplicating. Pair the private snapshot key with `monitorKey(after)` for the same program; that key includes referenced history facts, not positions or counts. The monitor alone does not verify a recording.
+
+## Search for a counterexample
+
+Run the [local CLI](../scripts/verify.mjs) from a clean checkout with Bun 1.4.4. These [examples](../examples/counterexamples.mjs) modify disposable copies only. The two broken demos intentionally exit **1**. Use an unused, private directory; the CLI will not overwrite files.
+
+```sh
+export VERIFIER_BUILD="$(git rev-parse HEAD):bun-$(bun --version)"
+mkdir -p -m 700 .local
+bun scripts/verify.mjs --demo broken-order --witness paid-before-shipping .local/order.json --draft .local/order.draft.json
+bun scripts/verify.mjs --demo order
+bun scripts/verify.mjs --demo broken-booking --witness reserved-has-id .local/booking.json
+bun scripts/verify.mjs --demo booking
+```
+
+Moving `DISPATCHED` to `open` lets Order ship without payment at p1/r1. Look for `sampleIndexes: [0]` and `/machine/states/open/on/DISPATCHED`. The unchanged chart refuses that command before payment and ships after payment (one trigger). In broken Booking, `reserve/1.error` reaches `reserved` without an ID at p2/r2. Fork at p1/r1 and simulate success instead. A fork cannot change the chart. Re-run from initialization on the corrected definition.
+
+For your own machine, pass `bun scripts/verify.mjs REQUEST.json` with the same optional outputs. The file contains exactly `{start, companion, search}` as parsed data, **not paths**. For example, assemble it locally in Bun:
+
+```js
+import machine from './examples/order.machine.json';
+import companion from './examples/order.properties.json';
+import { searchProperties } from './src/verification.ts';
+
+const start = { timeline: 'order/check', machine, input: { customerId: 'C7' } };
+const search = {
+  samples: ['DISPATCHED', 'PAYMENT_RECEIVED', 'CANCEL'].map(type =>
+    ({ recorded: { kind: 'event', event: { type } } })),
+  maxDepth: 2, maxStates: 16, maxSteps: 48,
+};
+const request = { start, companion, search };
+const report = await searchProperties(start, companion, search, process.env.VERIFIER_BUILD);
+```
+
+Supply `start.bindings` for workers. To explore a recorded prefix instead, set `start` to `{archive: await actor.export(), revision: 1, timeline: 'fresh/check'}`. Use a fresh namespace including its `/witness/` descendants. Include the exact worker capture with each reply, as in the Booking demo. See [search options and scope](../specs/verification.md#bounded-search). The private report includes every supplied sample. The CLI prints a JSON summary with the count and digest instead; it excludes raw inputs, captures, receipts, journals and private error details. Even counts and digests can disclose information. Keep sensitive checks local.
+
+Exit **0** means all rules are **Bounded**, **1** means a reproduced violation, **2** means an error (including bad arguments or an unavailable requested witness), and **3** means **Unknown**. Zero triggers do not establish reachability. Never use exit 0 to satisfy a proof requirement. No command here proves a property.
+
+### Open a private witness
+
+Import [openCounterexample](verification/counterexample.ts) from [verification.ts](verification.ts) in Bun or a browser. Pass parsed trusted local data from the CLI's witness file or a violated search result's `counterexample`. Limit file size before parsing. Reject errors; never fall back to displaying unverified metadata.
+
+```js
+import { openCounterexample } from './src/verification.ts';
+const parsed = await Bun.file('.local/order.json').json();
+const { actor, rule, previous, draft, omittedPositions } = await openCounterexample(parsed);
+const failure = rule.firstFailure;
+const entry = actor.inspect().entries[failure.position];
+if (previous) {
+  const alternative = actor.fork(previous.revision, 'local/pay-first');
+  alternative.send({ type: 'PAYMENT_RECEIVED' });
+  alternative.send({ type: 'DISPATCHED' });
+}
+```
+
+For an inspector integration, treat the returned actor as read-only even though its journal has sandbox lineage. Select **position** `failure.position`, not the latest entry or the first matching revision. Highlight root `take` items in `entry.decision.trace`; `failure.transitions` gives the corresponding machine pointers. Offer a sandbox fork at `previous.position` only if non-null. Keep the original evidence unchanged. See the [private handoff contract](../specs/verification.md#replay-and-private-handoff).
+
+`--draft` writes the same `draft`: an incomplete, private [case](../specs/core.md#language-neutral-cases) through the failure. Review `omittedPositions` for local-only refusals. Replace the broken source with the intended fix, redact sensitive values, and add independent `compile` and per-turn `expect` entries, including `/outcome` and `/intents`. Test a positive path too, as in [Order shipping](../tests/cases/order-ship.case.json). Do not check the private files into source control.
 
 ## Inspect a timeline
 

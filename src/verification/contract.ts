@@ -1,4 +1,5 @@
 import type { Definition, Diagnostic, Guard } from '../contract.ts';
+import type { Archive, Decision, Options, Search } from '../runtime.ts';
 
 // These leaves extend conditions only. They are not scalar expressions or machine guards.
 export type Condition =
@@ -55,11 +56,45 @@ export type PropertyResult = Coverage & (
   | { status: 'Unknown'; firstFailure: null; reason: 'no-accepted-initialization' }
 );
 
-export type Evidence = Identity & {
+export type JournalDomain = { kind: 'journal'; entries: number; digest: string };
+
+export type Evidence<Domain = JournalDomain> = Identity & {
   verifierBuild: string;
   executionModel: string;
   assumptions: string[];
-  domain: { kind: 'journal'; entries: number; digest: string };
+  domain: Domain;
 };
 
 export type VerificationResult = { ok: true; evidence: Evidence; results: PropertyResult[] } | InvalidProperties;
+
+export type SearchStart = Options | { archive: unknown; revision: number; timeline: string };
+export type SearchDomain = Search & {
+  kind: 'search';
+  start: { kind: 'initialize' | 'prefix'; position: number; revision: number | null; digest: string };
+  limits: ('maxDepth' | 'maxStates' | 'maxSteps')[];
+  states: number;
+  depth: number;
+  steps: number;
+  outcomes: Partial<Record<Decision['outcome'], number>>;
+};
+
+export const COUNTEREXAMPLE = 'reprise-counterexample/1';
+type Violation = Extract<PropertyResult, { status: 'Violated' }>;
+export type Counterexample = {
+  format: typeof COUNTEREXAMPLE;
+  archive: Archive;
+  companion: Companion;
+  identity: Identity;
+  journalDigest: string;
+  rule: Violation;
+};
+
+export type SearchPropertyResult =
+  | Exclude<PropertyResult, Violation>
+  | (Violation & { sampleIndexes: number[]; counterexample: Counterexample });
+
+export type SearchResult = {
+  ok: true;
+  evidence: Evidence<SearchDomain>;
+  results: SearchPropertyResult[];
+} | InvalidProperties;
