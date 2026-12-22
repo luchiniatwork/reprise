@@ -1,0 +1,15 @@
+{
+  "machine": { "id": "Order", "version": "2" },
+  "properties": [
+    {
+      "id": "paid-before-shipping",
+      "when": { "stateIn": "shipped" },
+      "assert": { "previouslyAccepted": "PAYMENT_RECEIVED" }
+    },
+    {
+      "id": "no-shipping-after-cancellation",
+      "when": { "previouslyIn": "cancelled" },
+      "assert": { "not": { "stateIn": "shipped" } }
+    }
+  ]
+}

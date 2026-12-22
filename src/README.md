@@ -35,6 +35,38 @@ An `invoke` intent captures a request; `stop` ends the local lifetime, not the e
 
 Import `createActor`, `importJournal` and `Divergence` from [runtime.ts](runtime.ts). See the [local journal contract](../specs/runtime.md) for separate public and trusted ingress, checkpoint verification, sandbox identity and bounded exploration. Run `bun examples/local.mjs` for a [booking and Order demo](../examples/local.mjs). The journal is private, in memory and exportable as JSON; recording or branching never dispatches an intent.
 
+## Check a recorded run
+
+Write rules next to the machine, not inside it. See the [Order](../examples/order.properties.json) and [Booking](../examples/booking.properties.json) companions and the [syntax and results](../specs/verification.md). The verifier reads a private journal and checks only settled, accepted turns. It does not search other runs or prove a rule.
+
+Try this from a clean checkout with Bun 1.4.4. Use the actual build identity for your code and toolchain; the verifier records what you supply.
+
+```sh
+BUILD="$(git rev-parse HEAD):bun-$(bun --version)" bun - <<'JS'
+import machine from './examples/order.machine.json';
+import companion from './examples/order.properties.json';
+import { createActor } from './src/runtime.ts';
+import { verifyJournal } from './src/verification.ts';
+
+const actor = await createActor({ machine, timeline: 'order/o1', input: { customerId: 'C7' } });
+actor.send({ type: 'DISPATCHED' }); // unhandled at p1/r0
+actor.send({ type: 'PAYMENT_RECEIVED' });
+actor.send({ type: 'DISPATCHED' });
+const archive = await actor.export();
+const report = await verifyJournal(archive, companion, process.env.BUILD);
+if (!report.ok) throw new Error(JSON.stringify(report.diagnostics));
+for (const rule of report.results) {
+  console.log(rule.id, rule.status, rule.observations, rule.triggers, rule.firstFailure);
+}
+JS
+```
+
+Expect `paid-before-shipping Bounded 3 1 null`. The rejected dispatch occupies a position but adds no observation. The cancellation rule has zero triggers. To check a sandbox, pass its own export: the verifier rebuilds history from its retained prefix. To validate rules without running a journal, call `await compileProperties(definition, companion)` with a trusted compiler result.
+
+`ok` distinguishes valid rules from diagnostics, **not** passing from failing rules. Read each status. For a violation, inspect `archive.entries[rule.firstFailure.position].cause` locally. The assertion pointer refers to the companion; state and transition pointers refer to the authored machine. A damaged archive throws instead of reporting a result. Never publish the archive, errors or private checks as a public view.
+
+Internal consumers: use [monitorEntries](verification/monitor.ts) on verified entries from genesis, or `startMonitor(program)` then `advanceMonitor(program, before, entry)` for each decision, including initialization. Treat programs and monitor states as immutable. Check results **before** deduplicating. Pair the private snapshot key with `monitorKey(after)` for the same program; that key includes referenced history facts, not positions or counts. Only [verifyJournal](verification.ts) checks the recording itself.
+
 ## Inspect a timeline
 
 Follow the [build and walkthrough](../README.md#open-the-local-inspector). The [browser entry](../examples/inspector.ts) compiles [the same scripted examples](../examples/histories.ts) used by the CLI, plus the [Proof tree](../examples/proof.machine.json) and [binding schemas](../examples/proof.bindings.json).

@@ -1,0 +1,10 @@
+{
+  "machine": { "id": "booking", "version": "1" },
+  "properties": [
+    {
+      "id": "reserved-has-id",
+      "when": { "stateIn": "reserved" },
+      "assert": { "not": { "eq": ["$context.reservationId", null] } }
+    }
+  ]
+}

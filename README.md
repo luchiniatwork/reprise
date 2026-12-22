@@ -67,6 +67,7 @@ When calling the core directly, wrap public commands in `kind: 'event'` yourself
 - [Statechart contract](specs/core.md) — compiler, interpreter, binding schemas and JSON case format.
 - [Tree semantics](specs/extended.md) — parallel regions, history targets, deterministic owned children and virtual time.
 - [Local runtime](specs/runtime.md) — journal, verified replay, sandbox forks and bounded exploration.
+- [Safety properties](specs/verification.md) — [check a recorded run](src/README.md#check-a-recorded-run) against companion rules for Order or Booking.
 - [Actor protocol v1](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
 - [Roadmap](docs/roadmap.md) — build order and acceptance scenarios.
 - [Lean kernel](formal/lean/README.md) — native compiler, interpreter and private conformance CLI. See the [verification plan](docs/lean.md) for proof coverage and open goals.
@@ -80,7 +81,7 @@ Use [Bun](https://bun.sh/) for dependency management, scripts and tests. The ver
 ```sh
 bun test tests/conformance.test.mjs  # Execute the hand-authored JSON cases
 bun test                             # Bun suites including runtime, inspector and docs
-bun check --strict --target=esnext --module=preserve --allowImportingTsExtensions --resolveJsonModule --lib esnext,dom src/compiler.ts src/core.ts src/runtime.ts examples/inspector.ts
+bun check --strict --target=esnext --module=preserve --allowImportingTsExtensions --resolveJsonModule --lib esnext,dom src/compiler.ts src/core.ts src/runtime.ts src/verification.ts examples/inspector.ts
 bun run build                        # Run tests, then assemble static build/examples/
 ```
 
