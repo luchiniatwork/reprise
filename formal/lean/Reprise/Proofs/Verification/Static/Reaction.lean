@@ -5,19 +5,19 @@ has to re-establish the invariant; faults cannot be published. -/
 namespace Reprise.Verification.Static
 open Core
 
-structure Single (s : Snapshot) (a : Actor) : Prop where
+structure Single (s : Snapshot) (a : Actor) (pendingWork : Array Invocation := #[]) : Prop where
   actors : s.actors = #[a]
   root : a.incarnation = 0
   parent : a.parent = none
-  pending : a.pending = #[]
+  pending : a.pending = pendingWork
   queue : a.queue = #[]
   timers : s.timers = #[]
   mail : s.mail = #[]
 
-theorem Single.root_eq {s a} (h : Single s a) : s.actor? 0 = some a := by
+theorem Single.root_eq {s a p} (h : Single s a p) : s.actor? 0 = some a := by
   simp [Snapshot.actor?, h.actors, h.root]
 
-structure Frame (c : Chart) (s : Draft) (a : Actor) : Prop extends Single s.snapshot a where
+structure Frame (c : Chart) (s : Draft) (a : Actor) (pendingWork : Array Invocation := #[]) : Prop extends Single s.snapshot a pendingWork where
   lookup : s.charts.get? 0 = some c
 
 def At (c : Chart) (v : Array String) (s : Draft) : Prop :=
@@ -25,13 +25,13 @@ def At (c : Chart) (v : Array String) (s : Draft) : Prop :=
 
 variable {s t : Draft} {a : Actor} {c : Chart} {v : Array String}
 
-theorem Frame.chart (h : Frame c s a) : (Tree.chart 0).run s = .ok c s := by
+theorem Frame.chart {p} (h : Frame c s a p) : (Tree.chart 0).run s = .ok c s := by
   simp only [Tree.chart, h.lookup, EStateM.run_bind, EStateM.run_get, EStateM.run_pure]
 
-theorem Frame.actor (h : Frame c s a) : (Tree.actor 0).run s = .ok a s := by
+theorem Frame.actor {p} (h : Frame c s a p) : (Tree.actor 0).run s = .ok a s := by
   simp [Tree.actor, Tree.find?, h.root_eq, EStateM.run_bind]
 
-theorem Frame.log (h : Frame c s a) (xs : Array Trace) : Frame c {s with trace := xs} a :=
+theorem Frame.log {p} (h : Frame c s a p) (xs : Array Trace) : Frame c {s with trace := xs} a p :=
   ⟨h.toSingle, h.lookup⟩
 
 /-- Partial correctness suffices. In particular, a limit fault during a
@@ -117,7 +117,7 @@ private theorem enter {n : Node} (hn : quietNode c n) :
   rw [eq] at run; cases run
   exact ⟨a, h.log _, hv⟩
 
-private theorem stop (h : Frame c s a) : (Tree.stopDescendants 0).run s = .ok () s := by
+theorem stop {p} (h : Frame c s a p) : (Tree.stopDescendants 0).run s = .ok () s := by
   rw [show s = {s with snapshot := {s.snapshot with actors := #[{a with parent := none}]}}
     by rw [← h.parent]; change s = {s with snapshot := {s.snapshot with actors := #[a]}}; rw [← h.actors]]
   rfl

@@ -16,7 +16,7 @@ def ingress (start : Draft) (recorded : Json) : Except Outcome Command := do
     let delivery ← readRecorded envelope chart.definition actor.pending
     return .deliver actor.incarnation delivery
 
-private def actions (id : Nat) (edges : Array Edge) (extra : Scopes) : TreeM Unit := do
+def actions (id : Nat) (edges : Array Edge) (extra : Scopes) : TreeM Unit := do
   for edge in edges do Tree.act id edge.toActions extra
 
 /-- Empty edges mean initial entry. Targetless winners alone do not disturb

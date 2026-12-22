@@ -115,4 +115,6 @@ The scope is the Lean kernel, not validation of authored JSON, the compiler,
 archive or timeline checks, host, TypeScript equivalence, delivery or progress.
 The executable examples here are finite tests. The separate [static checker](Static.md)
 proves both Order rules over all kernel histories for the pinned artifact. It
-does not prove the Booking data predicate or request-site safety.
+does not prove the Booking data predicate or request-site safety. For a
+separate data checker and the settled Booking proof, see [inductive
+certificates](Invariants.md).

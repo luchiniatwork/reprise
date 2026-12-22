@@ -23,7 +23,7 @@ private theorem once {tick : TreeM Bool} (h : tick.run s = .ok false t) :
   simp only [EStateM.run_bind, h]
   rfl
 
-private theorem drain (h : s.snapshot.mail = #[]) : Turn.drain.run s = .ok () s := by
+theorem drain (h : s.snapshot.mail = #[]) : Turn.drain.run s = .ok () s := by
   unfold Turn.drain
   apply once
   simp [Tree.popMail, h, EStateM.run_bind]
@@ -33,12 +33,12 @@ private def choose (ev : Option Fields) : TreeM Selection := do
   Tree.appendTrace sel.trace
   return sel
 
-private theorem choose_run (h : Frame c s a) (ev) :
+private theorem choose_run {p} (h : Frame c s a p) (ev) :
     (choose ev).run s = .ok (c.select a ev) {s with trace := s.trace ++ (c.select a ev).trace} := by
   simp [choose, EStateM.run_bind, h.chart, h.actor, Tree.appendTrace]
   rfl
 
-private theorem settle (h : Frame c s a) (ha : a.value = #[leaf]) (no : stable c leaf) :
+theorem settle {p} (h : Frame c s a p) (ha : a.value = #[leaf]) (no : stable c leaf) :
     ∃ xs, (Turn.settle 0).run s = .ok () {s with trace := xs} := by
   by_cases done : (a.status == .done) = true
   · refine ⟨s.trace, ?_⟩
@@ -62,8 +62,8 @@ private theorem finish (ha : At c #[leaf] s) (no : stable c leaf)
   cases run
   exact ⟨a,h.log xs,hv⟩
 
-private theorem resume {d prev} (h : Single prev a) (hc : compatible? d prev = some s) :
-    Frame (Chart.build d) s a := by
+theorem resume {d prev p} (h : Single prev a p) (hc : compatible? d prev = some s) :
+    Frame (Chart.build d) s a p := by
   have res : Tree.resume d prev = .ok
       {snapshot := prev, charts := Std.TreeMap.ofList [(0, Chart.build d)]} := by
     simp [Tree.resume, h.actors, h.root, ← Array.forIn_toList]
@@ -74,7 +74,7 @@ private theorem resume {d prev} (h : Single prev a) (hc : compatible? d prev = s
   repeat' first | split at hc | cases hc
   exact ⟨h,rfl⟩
 
-private theorem routed {x prev envelope actor} (h : Single prev a)
+theorem routed {x prev envelope actor p} (h : Single prev a p)
     (hr : readOuter x prev = .ok (.recorded actor envelope)) : actor = a := by
   have only : ∀ id b, prev.actor? id = some b → b = a := by
     intro id b hb

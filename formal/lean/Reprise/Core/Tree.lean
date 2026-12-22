@@ -96,7 +96,7 @@ def exit (id : Nat) (node : Node) : TreeM Unit := do
   if let some spec := node.child? then stopSlot id spec.child
   cancel id (some node.id)
 
-private def invoke (id : Nat) (machine : Definition) (worker : Invoke) (scopes : Scopes) : TreeM Unit := do
+def invoke (id : Nat) (machine : Definition) (worker : Invoke) (scopes : Scopes) : TreeM Unit := do
   let some schema := workerSchema? machine worker.src "request" | throw .type
   let request ← checked (evaluate worker.input schema scopes)
   let generation ← increment (← get).snapshot.generation
