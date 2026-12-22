@@ -40,7 +40,7 @@ export function checkLimits({ start, companion, search }) {
 // Hash the checked-out sources as well as recording the caller's trusted build ID.
 // This deliberately overbinds to the two libraries, not just a guessed import graph.
 function sourceDigest() {
-  const paths = ['scripts/verify.mjs', 'scripts/verify-proof.mjs', 'examples/counterexamples.mjs',
+  const paths = ['scripts/verify.mjs', 'scripts/verify-proof.mjs', 'scripts/verify-summary.mjs', 'examples/counterexamples.mjs',
     'package.json', 'bun.lock', 'flake.nix', 'flake.lock', 'formal/lean/lean-toolchain',
     'formal/lean/lakefile.toml', 'formal/lean/lake-manifest.json'];
   for (const pattern of ['src/**/*.ts', 'formal/lean/Reprise/**/*.lean']) {
@@ -81,6 +81,10 @@ function check(input, timeout) {
     cwd, env: { ...baseEnv, LEAN_PATH: join(cwd, '.lake/build/lib/lean') },
     input, timeout, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024, encoding: 'utf8',
   });
+  return checkedOutput(result);
+}
+
+export function checkedOutput(result) {
   if (result.error?.code === 'ETIMEDOUT' || result.signal === 'SIGKILL') return null;
   if (result.status !== 0 && /maximum (number of heartbeats|recursion depth)|out of memory/i.test(result.stdout)) {
     return null;
@@ -91,13 +95,13 @@ function check(input, timeout) {
 
 const checkerName = checker => `Reprise.Verification.${checker}.verify_sound`;
 
-async function specialize({ data, targetDigest, ruleDigest, checker }, artifactDigest, deadline) {
+async function specialize({ data, targetDigest, ruleDigest, checker }, artifactDigest, deadline, run) {
   const binding = { targetDigest, ruleDigest, checker: checkerName(checker) };
   const unknown = reason => ({ ...binding, status: 'Unknown', reason });
   const timeout = Math.min(60_000, Math.floor(deadline - performance.now()));
   if (timeout <= 0 || Buffer.byteLength(data) > 128 * 1024) return unknown('resource-limit');
   const input = application(data);
-  const result = check(input, timeout);
+  const result = run(input, timeout);
   if (result === null) return unknown('resource-limit');
   requireData(result.artifactDigest === artifactDigest && result.targetDigest === targetDigest &&
     result.ruleDigest === ruleDigest && result.checker === binding.checker, 'Mismatched proof input');
@@ -116,20 +120,26 @@ async function specialize({ data, targetDigest, ruleDigest, checker }, artifactD
 
 // Evidence is output only. The gate always recompiles and specializes all rules,
 // including any for which search found a counterexample.
-export async function prove({ start, companion }, search, reads) {
+export function prove(request, search, reads) {
+  return proveInJob(request, search, reads, build, check);
+}
+
+// Private trusted driver hooks: the isolated job builds a fresh library once and
+// runs the same fixed applications and validation inside its namespaces.
+export async function proveInJob({ start, companion }, search, reads, prepare, run) {
   requireData((search || reads) && Boolean(search) === (companion !== undefined), 'Missing search');
   requireData(!search || !reads || search.evidence.verifierBuild === reads.evidence.verifierBuild, 'Build mismatch');
   requireData((search?.results.length ?? 0) + (reads?.results.length ?? 0) <= 16, 'Obligation budget exceeded');
   const rules = search && await prepareTargets(start, companion, search);
   const requests = reads && await prepareReadTargets(start, reads);
-  const inputs = { toolchain: build(), sourceDigest: await sourceDigest() };
+  const inputs = { toolchain: prepare(), sourceDigest: await sourceDigest() };
   const deadline = performance.now() + 180_000;
-  const report = rules ? await proveSet(rules, search, inputs, deadline, false) : {};
-  if (requests) report.requests = await proveSet(requests, reads, inputs, deadline, true);
+  const report = rules ? await proveSet(rules, search, inputs, deadline, false, run) : {};
+  if (requests) report.requests = await proveSet(requests, reads, inputs, deadline, true, run);
   return report;
 }
 
-async function proveSet({ identity, targets }, search, inputs, deadline, reads) {
+async function proveSet({ identity, targets }, search, inputs, deadline, reads, run) {
   const checkers = [...new Set(targets.map(t => t.checker))];
   const proofEvidence = { ...identity, verifierBuild: search.evidence.verifierBuild, ...inputs,
     executionModel: 'Reprise Lean kernel', checker: checkers.length === 1 ? checkerName(checkers[0]) : 'per-result',
@@ -143,7 +153,7 @@ async function proveSet({ identity, targets }, search, inputs, deadline, reads) 
       'Trusted checkout, build and Lean toolchain; no TypeScript equivalence or external effects claim'] };
   const results = [];
   for (const [i, target] of targets.entries()) {
-    const proof = await specialize(target, identity.artifactDigest, deadline);
+    const proof = await specialize(target, identity.artifactDigest, deadline, run);
     const { status: searchStatus, reason: searchReason, ...result } = search.results[i];
     requireData(searchStatus !== 'Violated' || proof.status !== 'Proved', 'Replay contradicts proof');
     const status = searchStatus === 'Violated' ? searchStatus : proof.status;

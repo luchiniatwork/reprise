@@ -10,6 +10,7 @@ import Reprise.Proofs.Verification.Static.Order
 import Reprise.Proofs.Verification.Requests
 import Reprise.Proofs.Verification.Invariants.Booking
 import Reprise.Proofs.Verification.Application
+import Reprise.Custom.V1.Booking
 import Reprise.Compiler.Policies
 
 /-! Audit every theorem (even private helpers) imported from the proof
@@ -25,7 +26,8 @@ run_cmd do
   let mut booking : Nat := 0
   let mut used : Array Name := #[]
   for mod in header.moduleNames, data in header.moduleData do
-    unless (`Reprise.Proofs).isPrefixOf mod || mod == `Reprise.Compiler.Policies do continue
+    unless (`Reprise.Proofs).isPrefixOf mod || (`Reprise.Custom.V1).isPrefixOf mod ||
+        mod == `Reprise.Compiler.Policies do continue
     for decl in data.constants do
       if let .axiomInfo _ := decl then throwError "axiom in {mod}: {decl.name}"
       unless decl.isTheorem do continue

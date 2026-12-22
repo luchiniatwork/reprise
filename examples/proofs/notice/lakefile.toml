@@ -1,0 +1,10 @@
+name = "notice"
+defaultTargets = ["Proof"]
+
+[[require]]
+name = "reprise"
+path = "../../../formal/lean"
+
+[[lean_lib]]
+name = "Proof"
+roots = ["Statement", "Proof"]

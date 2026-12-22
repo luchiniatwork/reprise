@@ -86,6 +86,22 @@ export async function prepareTargets(start: SearchStart, companion: unknown, sea
   return { identity, targets };
 }
 
+/** Only a trusted registration selects the reviewed source. No package metadata
+ * is read from the machine, journal, search or proof request. */
+export async function prepareCustomTarget(start: SearchStart, id: string, statementDigest: string) {
+  const { machine, definition } = await recompile(copy(start));
+  const semantics = 'reprise-custom/1';
+  const property = { semantics, id, statementDigest };
+  const data = canonical({ machine, definition, ...property });
+  const [targetDigest, artifactDigest, propertiesDigest] = await Promise.all([
+    fingerprint(data), fingerprint(canonical(definition)), fingerprint(canonical(property)),
+  ]);
+  const { profile, fingerprint: pinned, version } = definition;
+  return { data, targetDigest, artifactDigest,
+    identity: { machine: { id: definition.id, version }, profile, fingerprint: pinned,
+      artifactDigest, semantics, propertiesDigest } };
+}
+
 export async function prepareReadTargets(start: SearchStart, search: Awaited<ReturnType<typeof searchRequests>>) {
   const { machine, definition } = await recompile(copy(start));
   const { identity, sites } = await requestProgram(definition);

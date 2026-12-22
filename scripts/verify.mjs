@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { verificationExample } from '../examples/counterexamples.mjs';
 import { canonical } from '../src/compiler/data.ts';
-import { fingerprint } from '../src/compiler/definition.ts';
+import { summarize } from './verify-summary.mjs';
 import { keys } from '../src/runtime/decision.ts';
 import { openCounterexample, searchProperties } from '../src/verification.ts';
 import { searchRequests } from '../src/verification/requests.ts';
@@ -87,26 +87,6 @@ async function main(args) {
   if (requests && !report.requests.results.length) return 3;
   const success = required ? 'Proved' : 'Bounded';
   return results.length && results.every(rule => rule.status === success) ? 0 : 3;
-}
-
-async function summarize({ evidence, proofEvidence, results }) {
-  // Allowlist: new private evidence fields must not silently become CI output.
-  const { machine, profile, fingerprint: pinned, artifactDigest, semantics, propertiesDigest,
-    verifierBuild, executionModel, assumptions, domain } = evidence;
-  const { kind, start, samples, maxDepth, maxStates, maxSteps, depth, states, steps, limits, outcomes } = domain;
-  const samplesDigest = await fingerprint(canonical(samples));
-  return {
-    ...(!results.length && { reason: 'no-required-id-reads' }),
-    evidence: { machine, profile, fingerprint: pinned, artifactDigest, semantics, propertiesDigest,
-      verifierBuild, executionModel, assumptions,
-      domain: { kind, start, sampleCount: samples.length, samplesDigest,
-        maxDepth, maxStates, maxSteps, depth, states, steps, limits, outcomes } },
-    proofEvidence,
-    results: results.map(({ id, path, status, reason, observations, triggers, firstFailure, sampleIndexes,
-      searchStatus, searchReason, proof, site, binding, derivation, journalDigest }) => ({ id, path, status, reason,
-      observations, triggers, firstFailure, sampleIndexes, searchStatus, searchReason, proof,
-      site, binding, derivation, journalDigest })),
-  };
 }
 
 try {

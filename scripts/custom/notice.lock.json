@@ -1,0 +1,11 @@
+{
+  "pins": {
+    "supportDigest": "sha256:d5bc2034c512ccc2e43e75ee8db6800a8b55119ed99e8ef86f9b1cba123eccb3",
+    "toolchainDigest": "sha256:309241c9f7c705e302cc164d758e499b0dbcb2e3c4ba64a48a581613cc918efc",
+    "packageDigest": "sha256:4dc9e11560e9679ade10efff1e3ef6f5700ecc3c5fe2391ba1e59e04050ccc93",
+    "statementDigest": "sha256:699a51f7f1aef0fed0971e1b906fcf3dd03be543893a00c30c473f95786ce4bc",
+    "observerDigest": "sha256:2ab1340194c8a5e74328115c43551b8f4152fffd13ccc7f906574c698d03092b",
+    "driverDigest": "sha256:e5a2a3be91c1808ba32de9fe5f0257d7626db6261f939dfab0f732d96160e2eb"
+  },
+  "targetDigest": "sha256:3749ddd3a8559994f7edd431a4a2ce213927978f20d652453e1e7343499b6160"
+}

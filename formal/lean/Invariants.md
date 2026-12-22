@@ -164,7 +164,8 @@ provides `event_checked`, `assign_preserved`, `assign_from` and
 the stored field; `Booking.notice_capture` relates entry at `notifying` to
 the captured request field. These local lemmas do not establish that every
 notice has a particular earlier success. Prove that history assertion and
-exclude other sources of notices separately.
+exclude other sources of notices separately. The [specialist guide](Custom.md)
+shows how a separate package does this for the complete Booking artifact.
 
 From `formal/lean/` in the [pinned environment](README.md#build-and-check):
 
