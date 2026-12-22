@@ -1,4 +1,4 @@
-# Lean verification plan
+# Lean verification: coverage and open goals
 
 **Local implementation available.** The [Lean 4 kernel](../formal/lean/README.md) compiles and runs the same `statechart/1` definitions as TypeScript. The [Lean journal](../formal/lean/Runtime.md) supports replay, archives, forks and bounded exploration. The [native host](../formal/lean/host/README.md) implements the [milestone 3 actor protocol](../specs/protocol.md) locally. Live rewind remains a proposal.
 
@@ -11,7 +11,15 @@ Follow the [verification commands](../README.md#milestone-3-checks). The Lean su
 
 The host owns execution. Remote clients exchange commands, receipts and authorized projections, never private checkpoints. The local TypeScript interpreter and offline inspector remain independent of Lean.
 
-For business rules on individual charts, see the [machine verification proposal](verification/README.md). Its [first verified checker](verification/03-verified-analysis.md) would connect a control-flow analysis to the executable Lean kernel. The existing decision proofs alone do not prove those rules.
+## Machine properties
+
+The [author guide](verification/README.md) separates bounded TypeScript checks from the [proof-required gate](../specs/verification.md#local-proof-required-gate). Eligible rules use checked applications of soundness theorems over [executable kernel histories](../formal/lean/Verification.md), not just a graph traversal or a sample run.
+
+- [Static certificates](../formal/lean/Static.md) prove both Order rules, including payment strictly before shipping. The proof covers every finite sequence of raw step attempts after accepted initialization; [positive shipping](../tests/cases/order-ship.case.json) is a separate test.
+- [Inductive certificates](../formal/lean/Invariants.md) prove Booking's settled ID invariant and required ID reads. The latter cover actual evaluation before possible rollback, including failed initialization. They do not prove where the ID came from.
+- The [specialist notice proof](../formal/lean/Custom.md) relates the published ID to the latest earlier correlated reservation success for one reviewed target. This is a separate trusted, isolated check, not part of ordinary CI.
+
+See [supported subsets and checks](verification/README.md#implementation-and-limits). None of these proofs certifies source translation or provider behavior.
 
 ## First deliverable: one booking through confirmation
 
@@ -76,6 +84,6 @@ Export versioned fixtures with the definition, recorded inputs and expected deci
 
 ## What counts as verified
 
-For each claim, record the specification section, supported subset, assumptions, Lean theorem and matching conformance case. Count a theorem only after CI checks it without `sorry`, `admit` or unreviewed axioms. Label bounded searches and fixture comparisons as tests, not proofs. A separate implementation is not proved correct unless a refinement proof connects it to the model.
+For each claim, record the specification section, supported subset, assumptions, Lean theorem and matching conformance case. Count an in-tree theorem only after CI checks it without `sorry`, `admit` or unreviewed axioms. Require the same standard for custom theorems in the [separate isolated gate](../formal/lean/Custom.md#what-the-verifier-trusts); never load consumer packages in ordinary CI. Label bounded searches and fixture comparisons as tests, not proofs. A separate implementation is not proved correct unless a refinement proof connects it to the model.
 
 When behavior changes, update the relevant spec first, then the model, proofs, examples and checks together. If a proof exposes an ambiguity, resolve it in the spec rather than silently choosing a rule in Lean.

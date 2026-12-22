@@ -28,7 +28,7 @@ See the [decision proofs](../formal/lean/KernelProofs.md) and [replay, fork and 
 
 ## Machine verification for authors
 
-The [five-phase proposal](verification/README.md) builds on the local journal and Lean kernel independently of the host milestones. Start by finding and replaying an unpaid shipment in a deliberately broken Order chart. Then prove the rule for the original chart and extend verification to Booking worker requests and custom Lean proofs.
+All five [machine verification phases](verification/README.md#implementation-and-limits) have local implementations, independent of the host milestones. [Start with Bun](verification/README.md#find-an-unpaid-shipment) to replay an unpaid shipment. Require [Lean proofs](verification/README.md#require-proofs) for eligible Order rules and Booking ID reads. A [separate isolated proof](../formal/lean/Custom.md) checks that the notice carries the right ID on the pinned Booking chart. See the [acceptance checklist](verification/README.md#acceptance-checklist). These checks neither authorize live recovery nor establish external effects.
 
 ## Discovery acceptance scenario
 

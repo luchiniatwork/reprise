@@ -6,6 +6,18 @@ Compile a JSON statechart, record a run, then replay or fork it locally. The [in
 
 For a shared run, use the [milestone 3 host](#run-the-native-host) and [TypeScript client](src/remote/README.md). The host persists decisions and runs simulated workers. Production providers, live rewind and cross-language SDKs remain [roadmap work](docs/roadmap.md).
 
+## Verify a machine
+
+Can an order ship without an earlier accepted payment? Check the [Order rules](examples/order.properties.json) with Bun 1.4.4 from a clean checkout. No Lean, install or services needed:
+
+```sh
+export VERIFIER_BUILD="$(git rev-parse HEAD):bun-$(bun --version)"
+bun scripts/verify.mjs --demo order
+bun scripts/verify.mjs --demo broken-order  # Expected exit 1: unpaid shipment at p1/r1
+```
+
+The first search is **Bounded**, not a proof. Follow the [machine verification guide](docs/verification/README.md) to replay the failure, check required worker IDs without a property file, or require Lean proofs for supported rules. The [custom Booking proof](formal/lean/Custom.md) is a separate, isolated specialist job.
+
 ## Open the local inspector
 
 From the repository root with Bun 1.4.4, no install or server:
@@ -72,8 +84,8 @@ When calling the core directly, wrap public commands in `kind: 'event'` yourself
 - [Safety properties](specs/verification.md) — [check a recorded run](src/README.md#check-a-recorded-run), [search for a counterexample](src/README.md#search-for-a-counterexample), [check required worker IDs](src/README.md#check-required-worker-ids) or [require a Lean kernel proof](src/README.md#require-a-kernel-proof) for eligible charts.
 - [Actor protocol v1](specs/protocol.md) — hosting, permissions, subscriptions and [machine-scoped queries](specs/protocol.md#machine-scoped-queries).
 - [Roadmap](docs/roadmap.md) — build order and acceptance scenarios.
-- [Lean kernel](formal/lean/README.md) — native compiler, interpreter and private conformance CLI. See the [verification plan](docs/lean.md) for proof coverage and open goals.
-- [Machine verification proposal](docs/verification/README.md) — five phases for checking business rules, replaying counterexamples and proving properties of user-defined charts.
+- [Lean kernel](formal/lean/README.md) — native compiler, interpreter and private conformance CLI. See [proof coverage and open goals](docs/lean.md).
+- [Machine verification](docs/verification/README.md) — author guide, supported subsets and [acceptance checklist](docs/verification/README.md#acceptance-checklist).
 - [XState research](research/XSTATE.md) — v4, v5 and v6 beta behavior and a reproducible experiment.
 
 ## Local commands

@@ -36,7 +36,7 @@ function validOutput(args) {
 function readSource(source, demo, requests, backend) {
   if (demo !== null) return verificationExample(demo, { requests });
   if (backend) return backend.readRequest(source);
-  return JSON.parse(readFileSync(source, 'utf8'));
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(source)));
 }
 
 async function main(args) {
