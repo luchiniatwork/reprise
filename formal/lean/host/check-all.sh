@@ -27,6 +27,9 @@ for suite in store commit workers; do
   timeout 60 "$work/$suite/test" reopen "$db"
 done
 
+source "$host_src/fence/check.sh"
+check_fence "$work/fence"
+
 mkdir "$work/public"
 (cd "$public_src" && lean -DwarningAsError=true -o "$host_out/Vectors.olean" \
   -c "$host_out/Vectors.c" ./Vectors.lean)

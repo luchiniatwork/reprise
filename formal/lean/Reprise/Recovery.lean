@@ -258,4 +258,12 @@ def planRewind (registry : Host.Resident.Registry) (cut : Cut) : Except String P
   let identity ← J.canonical (json% {planner:"booking-rewind/1",definition:$(d),cut:$(cut),result:$(result)})
   return ⟨identity, result⟩
 
+/-- Final pure acceptance gate. The host binds the offer to its authority,
+scope and source, hashes its private identity and samples trusted time. Only
+the planner rerun on the writer's cut can supply the current result. -/
+def accepts (identity fingerprint digest : String) (now expires : Nat) (current : Plan) : Bool :=
+  match current.result with
+  | .blocked _ => false
+  | .ready _ => now < expires && fingerprint == digest && identity == current.identity
+
 end Reprise.Recovery

@@ -122,6 +122,20 @@ One root and its owned tree share a serialization order. Pin compiled artifacts 
 3. Reserve a stable effect ID (scope, root, epoch, originating revision, actor incarnation, intent ordinal) before dispatch. Claim durably, call outside the transaction. Preserve adapter version, immutable request, attempts, result/error and receipt. Deduplicate provider events by effect and provider event ID; save evidence and enqueue a correlated input atomically. Match scope, root, epoch, timeline, incarnation, invocation ID, generation, source and request against current pending work. Never apply stale success to a replacement; retain it for reconciliation. Stops are not proof of reversal. `unknown` keeps work pending; `error` requires confirmed no change. After ambiguous dispatch or expired claim use provider lookup, retry the same key **only if safe**, or pause for review. No exactly-once provider guarantee.
 4. Persist timer occurrences and the mapping from trusted clock to logical ticks. Before processing fresh inputs at a due tick, commit a separate trusted `advance` first, then check the command head. Drain by `(deadline, occurrence)` including new due work, honoring cancellation and settling each reaction [as specified](extended.md#ingress-checkpoint-and-budgets). Recheck on wake/restart. After a failed live advance, return authorized saved results first. Block fresh commands (`unavailable`, no reservation), automatic wakes and inbox consumption on that root, even across restart or clock rollback. Only a successful explicit trusted advance clears the fence. Reject a backwards recovery tick before recording a turn; another budget failure records a failure and keeps the fence. Do not append polling ticks or an advance per request. In matched histories use only the supplied recorded advances, once each, including explicit equal ticks. No-timer Booking stays at r2 until `CONFIRM`.
 
+### Booking recovery progress
+
+The private [simulated Booking fence](recovery.md#native-acceptance-local-simulation-only) adds **observations only**, not a wire operation. At a recovery boundary use a host label in both `value` and `paths` (one element), `status:"active"`, the original declared view only and the tags below. These are not business chart nodes. Never include `awaiting-entry`, private evidence, operator identity, remedy inputs, provider IDs or review reasons. Discovery and feed edits use the previous **public** item, not the frozen business projection. Fresh commands during a fence return `unavailable` without reserving IDs; authorized saved replies still work.
+
+| Durable phase | Public label | Tags | Example epoch/revision |
+| --- | --- | --- | --- |
+| fenced | recovering | fenced | 1/5 |
+| released | recovering | released | 1/6 |
+| corrected | recovering | corrected | 1/7 |
+| needsReview | needsReview | last confirmed progress tag, or none | stays fenced in epoch 1 |
+| resumed | draft (ordinary chart projection) | ordinary chart tags | 2/8 |
+
+Only the first boundary is implemented at acceptance. Later success boundaries require validated receipts, in order. A reserved-only recovery skips correction. Resume is the **only** epoch transition: the next contiguous revision, incremented epoch and verified idle draft with cleared seat. See [the example](../examples/booking.rewind.json). Do not infer a release or correction from a request or an elapsed timeout.
+
 ### Order migration fixture
 
 Only a trusted host operation may migrate the [v1 fixture](../examples/protocol/v1/order.machine.json) to [v2](../examples/order.machine.json). Require the pinned v1 fingerprint, epoch 1, r0 `pending` at tick 0, one idle root without pending work, children, timers or messages. Check the exact head. Initialize pinned v2 with unchanged `customerId`; require idle `open.awaitingPayment` at time 0 with no intents. Use that settled tree and projection with revision **1**, preserving ref, scope and epoch. No client event or second creation.

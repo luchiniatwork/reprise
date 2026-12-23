@@ -1,3 +1,4 @@
+/- Enqueue stays live during recovery. Mutation of ordinary work does not. -/
 import StoreBase
 
 open Lean Reprise.Sqlite
@@ -30,6 +31,7 @@ private def addIntent (db : Connection) (root : Root) (h : Head) (ordinal : Nat)
 /-- Derive the durable side tables from the kernel output, never client data. -/
 def replaceWork (db : Connection) (root : Root) (prior : Option Head) (h : Head)
     (intents : Array Intent) (adapterFor : String → String) : IO Unit := do
+  requireOrdinary db root
   for i in [:intents.size], intent in intents do addIntent db root h i intent adapterFor
   if let some old := prior then
     for effect in Runtime.pending old.snapshot old.timeline do
@@ -56,6 +58,7 @@ def timers (db : Connection) (root : Root) : IO (Array Timer) := do
     must be fenced to lookup, never automatically made dispatchable again. -/
 def claim (db : Connection) (root : Root) (effect token : String) (expiresMs : Nat)
     (lookup := false) : IO Nat := do
+  requireOrdinary db root
   let expiry ← num expiresMs
   let #[#[n]] ← db.query "UPDATE work SET status='claimed',attempts=attempts+1,claim=?,expires_ms=?
     WHERE effect=? AND status=? AND effect IN (SELECT effect FROM outbox
@@ -67,9 +70,10 @@ def claim (db : Connection) (root : Root) (effect token : String) (expiresMs : N
 
 def expireClaims (db : Connection) (nowMs : Nat) : IO Unit := do
   exec db "UPDATE work SET status='lookup',claim=NULL,expires_ms=NULL
-    WHERE status='claimed' AND expires_ms<=?" #[← num nowMs]
+    WHERE status='claimed' AND expires_ms<=? AND effect IN (SELECT effect FROM unfenced_outbox)" #[← num nowMs]
 
 def finishClaim (db : Connection) (root : Root) (effect token status : String) : IO Unit := do
+  requireOrdinary db root
   unless ["paused","lookup","complete","pending"].contains status do invalid
   conditional db "UPDATE work SET status=?,claim=NULL,expires_ms=NULL WHERE effect=?
     AND claim=? AND status='claimed' AND effect IN (SELECT effect FROM outbox
@@ -97,6 +101,7 @@ def enqueue (db : Connection) (root : Root) (effect event : String) (outcome evi
     unless (← db.query "SELECT 1 FROM inbox WHERE effect=? AND provider_event=?
       AND evidence=? AND cause=?" args) == #[#[.integer 1]] do invalid
     return false
+  if ← fenced db root then return true -- evidence only, no lease mutation
   -- Fence the existing lease. Do not dispatch again while an outcome awaits settlement.
   exec db "UPDATE work SET status='paused',claim=NULL,expires_ms=NULL
     WHERE effect=? AND status NOT IN ('stopped','complete')" #[.text effect]
@@ -113,6 +118,7 @@ def inputs (db : Connection) (root : Root) (count := 100) : IO (Array Input) := 
 /-- Consumption belongs to the decision transaction. Stale/unknown facts remain
     available for reconciliation. They cannot complete a replacement. -/
 def consume (db : Connection) (root : Root) (epoch seq : Nat) (entry : Runtime.Entry) : IO Unit := do
+  requireOrdinary db root
   let applied := entry.decision.outcome == .accepted
   conditional db "UPDATE inbox SET consumed_position=?,reconciliation=? WHERE seq=? AND cause=?
     AND consumed_position IS NULL AND effect IN (SELECT effect FROM outbox

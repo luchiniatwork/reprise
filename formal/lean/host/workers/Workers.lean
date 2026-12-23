@@ -1,3 +1,4 @@
+/- Only unfenced forward work participates in ordinary dispatch and delivery. -/
 import Dispatch
 
 open Lean Reprise.Sqlite
@@ -30,6 +31,7 @@ private def next? (e : Engine) (scan : Scan) (high query : String) : IO (Option 
   return some (⟨⟨t,env⟩,ref⟩,row.extract 4 row.size)
 
 private def blocked (db : Connection) (r : Root) : IO Bool := do
+  if ← Store.fenced db r then return true
   let some s ← Store.stamp? db r | invalid
   Commit.failedAdvance db r s
 
@@ -57,7 +59,7 @@ private def dispatch (e : Engine) (scan : Scan) : IO Unit := do
   e.recover
   let some (r,#[.text key]) ← next? e scan
     "SELECT coalesce(max(rowid),0) FROM work"
-    "SELECT w.rowid,o.tenant,o.environment,o.ref,w.effect FROM work w JOIN outbox o USING(effect)
+    "SELECT w.rowid,o.tenant,o.environment,o.ref,w.effect FROM work w JOIN unfenced_outbox o USING(effect)
       WHERE w.rowid>? AND w.rowid<=? AND w.status IN ('pending','lookup') ORDER BY w.rowid LIMIT 1"
     | return
   e.dispatch r key
@@ -66,10 +68,11 @@ private def deliver (e : Engine) (scan : Scan) : IO Unit := do
   let some (r,#[n,.text key,.text src,epoch,timeline]) ← next? e scan
     "SELECT coalesce(max(seq),0) FROM inbox"
     "SELECT i.seq,o.tenant,o.environment,o.ref,i.seq,i.effect,o.src,o.epoch,o.timeline
-      FROM inbox i JOIN outbox o USING(effect)
+      FROM inbox i JOIN unfenced_outbox o USING(effect)
       WHERE i.seq>? AND i.seq<=? AND i.consumed_position IS NULL AND i.reconciliation='pending'
       ORDER BY i.seq LIMIT 1" | return
   let eligible ← e.host.db.read fun db => do
+    if ← Store.fenced db r then return some false
     let #[#[currentEpoch,currentTimeline]] ← db.query
       "SELECT epoch,timeline FROM heads WHERE tenant=? AND environment=? AND ref=?" r.params | invalid
     if currentEpoch != epoch || currentTimeline != timeline then return none
@@ -80,6 +83,7 @@ private def deliver (e : Engine) (scan : Scan) : IO Unit := do
     return some (first == #[#[n]] && !(← blocked db r))
   let some ready := eligible | do
     e.write fun db => do
+      Store.requireOrdinary db r
       Store.conditional db "UPDATE inbox SET reconciliation='review' WHERE seq=?
         AND consumed_position IS NULL AND reconciliation='pending' AND effect IN (
           SELECT o.effect FROM outbox o JOIN heads h USING(tenant,environment,ref)

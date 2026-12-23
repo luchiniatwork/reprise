@@ -3,6 +3,11 @@
   "environment": "test",
   "ref": "booking/b42",
   "target": 0,
+  "fence": {
+    "ref": "booking/b42", "epoch": "1", "revision": "5", "machine": "booking", "version": "1",
+    "status": "active", "value": ["recovering"], "paths": ["recovering"], "tags": ["fenced"],
+    "view": { "showId": "S9", "seatId": "A1" }
+  },
   "reserved": {
     "status": "ready",
     "steps": [

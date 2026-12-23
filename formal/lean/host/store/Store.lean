@@ -1,5 +1,5 @@
-import StoreFeed
-import StoreWork
+/- Conditional host writes. Recovery has its own boundary, never a kernel turn. -/
+import StoreRecovery
 
 open Lean Reprise.Sqlite
 namespace Reprise.Host.Store
@@ -73,6 +73,7 @@ private def validate (db : Connection) (root : Root) (b : Bundle) (prior : Optio
     use `applyCommand` so the receipt is checked first and saved in this transaction. -/
 def commit (db : Connection) (root : Root) (principal action : String) (b : Bundle) : IO Written := do
   unless b.root == root do invalid
+  requireOrdinary db root
   let prior ← match b.prior with
     | none => head? db root
     | some h => do
@@ -150,6 +151,7 @@ private def commandReply (c : Command) (s : Stamp) (outcome : Outcome) : IO Repl
 def applyCommand (db : Connection) (root : Root) (c : Command)
     (build : Option Stamp → IO Bundle) : IO Result := do
   if let some r ← receipt? db root c then return {reply := r}
+  requireOrdinary db root
   let .str op := Runtime.field c.request "op" | invalid
   let expected ← stamp? db root
   let conflict := fun code response => do
@@ -190,6 +192,7 @@ private def idleOrder (s : Snapshot) (p : Projection) (version leaf : String) : 
     rebased to revision 1. This record is deliberately not a Runtime.Entry. -/
 def migrateOrder (db : Connection) (root : Root) (principal : String) (expected : Stamp)
     (target : Artifact) (mapped : Decision) : IO Written := do
+  requireOrdinary db root
   let some old ← head? db root | lost
   unless old.stamp == expected do lost
   let some s := mapped.snapshot | invalid
@@ -213,5 +216,31 @@ def migrateOrder (db : Connection) (root : Root) (principal : String) (expected 
   audit db root principal "order-1-to-2" (toJson source.input) "accepted"
   let seq ← indexChange db root stamp.epoch (some old.projection) p
   return ⟨stamp,some seq⟩
+
+/-- First recovery boundary only. The caller authorizes, supplies the hash of
+the sealed offer and samples the live clock again before returning to COMMIT.
+The plan itself always comes from the writer cut, never the caller. -/
+def appendBoundary (db : Connection) (reg : Resident.Registry) (r : Root) (a : Approval)
+    (id identity digest : String) (now : Nat) : IO Result := do
+  let c : Command := ⟨a.principal,a.request id⟩
+  if let some reply ← receipt? db r c then return {reply}
+  let some h ← head? db r | invalid
+  unless a.matches r h do invalid
+  checkSource db r h
+  let .ok plan := Recovery.planRewind reg (← readEvidence db reg r) | invalid
+  unless Recovery.accepts identity a.fingerprint digest now a.expiresMs plan do invalid
+  let b ← fenceBoundary reg h
+  let s := b.after.stamp
+  let reply : Reply := ⟨200,a.response id⟩
+  save db r c reply
+  installHead db r (some a.source) b.after
+  insertRecord db r s "booking-recovery" "accepted" (b.evidence a id now)
+  conditional db "INSERT INTO recovery VALUES(?,?,?,?,?,?,?,?,'fenced',?,?,?,NULL)
+    ON CONFLICT(tenant,environment,ref) DO NOTHING RETURNING 1"
+    (r.params ++ #[.text a.principal,.text id,← encode a,.text plan.identity,← num now,
+      ← num s.epoch,← num s.revision,← num s.position])
+  audit db r a.principal "approveRewind" c.request b.phase
+  let seq ← indexChange db r s.epoch (some b.prior) b.visible
+  return ⟨reply,some ⟨s,some seq⟩⟩
 
 end Reprise.Host.Store

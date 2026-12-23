@@ -1,3 +1,4 @@
+/- Directory and feed store the public host projection, not the private head. -/
 import StoreBase
 
 open Lean Reprise.Sqlite
@@ -14,7 +15,7 @@ structure Change where
   before : Option Projection
   item : Item
 
-/-- Sequence numbers belong to one scope. No feed pruning in schema 1. -/
+/-- Sequence numbers belong to one scope. No feed pruning in schema 2. -/
 def highWater (db : Connection) (s : Scope) : IO Nat := do
   let #[#[n]] ← db.query "SELECT coalesce(max(seq),0) FROM feed WHERE tenant=? AND environment=?"
     s.params | invalid
@@ -72,11 +73,19 @@ def candidates (db : Connection) (s : Scope) (f : Filter) (afterRef := "") (coun
     args := args ++ s.params ++ #[.text f.machine,.text field,.text value]
   readItems (← db.query (sql ++ " ORDER BY ref LIMIT ?") (args.push (← num count)))
 
-/-- Only called for a newly accepted decision or the Order boundary. -/
+/-- Only called for a newly accepted decision or verified host boundary. -/
 def indexChange (db : Connection) (root : Root) (epoch : Nat) (before : Option Projection)
     (p : Projection) : IO Nat := do
   let e ← num epoch
   let data ← encode p
+  if ← fenced db root then
+    -- Only the checked recovery boundary at the current phase may publish.
+    let #[#[record]] ← db.query "SELECT j.evidence FROM recovery r JOIN journal j
+      USING(tenant,environment,ref,position,revision) WHERE tenant=? AND environment=? AND ref=?
+      AND r.epoch=? AND r.revision=? AND j.kind='booking-recovery' AND j.outcome='accepted'"
+      (root.params ++ #[e,← num p.revision]) | invalid
+    let j ← decode record
+    unless Runtime.field j "prior" == toJson before && Runtime.field j "visible" == toJson p do invalid
   exec db "INSERT INTO directory VALUES(?,?,?,?,?,?,?) ON CONFLICT(tenant,environment,ref)
     DO UPDATE SET machine=excluded.machine,version=excluded.version,epoch=excluded.epoch,
     projection=excluded.projection" (root.params ++ #[.text p.machine,.text p.version,e,data])

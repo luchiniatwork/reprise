@@ -1,3 +1,4 @@
+/- Ordinary dispatch only. Recovery leases never live in the forward work table. -/
 import Simulated
 
 open Lean Reprise.Sqlite
@@ -47,6 +48,7 @@ private def acquire (e : Engine) (r : Root) (key : String) : IO (Option Lease) :
   unless ← e.settings.enabled r j.src do return none
   e.settings.hook "beforeClaim" r key
   let result ← e.write fun db => do
+    if ← Store.fenced db r then return none
     let #[#[.text status,n]] ← db.query "SELECT status,attempts FROM work WHERE effect=?" #[.text key]
       | invalid
     unless status == "pending" || status == "lookup" do return none
@@ -68,6 +70,7 @@ private def acquire (e : Engine) (r : Root) (key : String) : IO (Option Lease) :
   return result
 
 private def owns (e : Engine) (db : Connection) (l : Lease) : IO Bool := do
+  if ← Store.fenced db l.job.root then return false
   let rows ← db.query "SELECT 1 FROM work WHERE effect=? AND status='claimed' AND claim=? AND expires_ms>?"
     #[.text l.job.effect,.text l.token,← num (← e.settings.nowMs)]
   return !rows.isEmpty
@@ -111,7 +114,10 @@ private def settle (e : Engine) (l : Lease) (answer : Simulated.Answer) : IO Uni
   let saved ← e.write fun db => do
     -- A lost lease cannot finish or re-arm work. Independent truth survives:
     -- the next lookup (including a stop's lookup) will retrieve it.
-    unless ← owns e db l do return false
+    unless ← owns e db l do
+      if ← Store.fenced db j.root then
+        if let .receipt result := answer then discard <| save db j resultEvent result
+      return false
     let finish := Store.finishClaim db j.root j.effect l.token
     let log := audit db j.root "worker" "settle" (json% {effect:$(j.effect),attempt:$(l.attempt)})
     match answer with
@@ -153,6 +159,7 @@ def Engine.dispatch (e : Engine) (r : Root) (key : String) : IO Unit := do
 /-- Explicit trusted review action: never requeue directly for dispatch. -/
 def Engine.requestLookup (e : Engine) (r : Root) (key : String) : IO Unit :=
   e.write fun db => do
+    Store.requireOrdinary db r
     conditional db "UPDATE work SET status='lookup' WHERE effect=? AND status='paused'
       AND NOT EXISTS (SELECT 1 FROM inbox WHERE effect=work.effect AND consumed_position IS NULL)
       AND effect IN (SELECT effect FROM outbox WHERE tenant=? AND environment=? AND ref=?) RETURNING 1"
@@ -163,10 +170,11 @@ def Engine.requestLookup (e : Engine) (r : Root) (key : String) : IO Unit :=
     an expired dispatch failed. Unknown after lookup requires manual review. -/
 def Engine.recover (e : Engine) : IO Unit := e.write fun db => do
   exec db "UPDATE work SET status='lookup',claim=NULL,expires_ms=NULL WHERE effect=(
-    SELECT effect FROM work WHERE status='claimed' AND expires_ms<=? ORDER BY expires_ms LIMIT 1)"
+    SELECT effect FROM work JOIN unfenced_outbox USING(effect)
+    WHERE status='claimed' AND expires_ms<=? ORDER BY expires_ms LIMIT 1)"
     #[← num (← e.settings.nowMs)]
   exec db "UPDATE work SET status='lookup' WHERE effect=(
-    SELECT i.effect FROM inbox i JOIN work w USING(effect) JOIN outbox o USING(effect)
+    SELECT i.effect FROM inbox i JOIN work w USING(effect) JOIN unfenced_outbox o USING(effect)
       JOIN journal j ON j.tenant=o.tenant AND j.environment=o.environment AND j.ref=o.ref
         AND j.position=i.consumed_position
     WHERE i.reconciliation='review' AND j.outcome='unknown' AND w.status='paused'
@@ -174,7 +182,7 @@ def Engine.recover (e : Engine) : IO Unit := e.write fun db => do
       AND NOT EXISTS (SELECT 1 FROM claims WHERE effect=i.effect AND attempt=w.attempts AND mode='lookup')
     ORDER BY i.seq LIMIT 1)"
   exec db "UPDATE inbox SET reconciliation='resolved' WHERE seq=(
-    SELECT i.seq FROM inbox i JOIN outbox o USING(effect)
+    SELECT i.seq FROM inbox i JOIN unfenced_outbox o USING(effect)
       JOIN journal j ON j.tenant=o.tenant AND j.environment=o.environment AND j.ref=o.ref
         AND j.position=i.consumed_position
     WHERE i.reconciliation='review' AND j.outcome='unknown'

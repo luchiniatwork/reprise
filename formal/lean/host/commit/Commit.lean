@@ -61,6 +61,9 @@ structure Settings where
   adapterFor : String → String := id
   notify : Store.Root → Nat → IO Unit := fun _ _ => pure ()
   tests : TestHooks := {}
+  /-- Private simulation only. Revalidate the live session and explicit root grant.
+      Not implied by ordinary event grants. No public policy enables this. -/
+  rewind : Principal → Store.Root → IO Bool := fun _ _ => pure false
 
 structure Service where
   private mk ::
@@ -163,7 +166,7 @@ private def denial (s : Service) (r : Store.Root) (c : Client) (rows : List Load
   | .forbidden => return some (failure 403 "forbidden")
   | .granted =>
     for l in rows do
-      let item : Store.Item := ⟨r.ref,l.row.stamp.epoch,l.row.projection⟩
+      let item : Store.Item := ⟨r.ref,l.row.stamp.epoch,l.visible⟩
       unless ← s.policy.observe c.principal r item do return some missing
     return none
 
@@ -180,6 +183,7 @@ private structure Cut where
   saved : Option Store.Reply := none
   fact : Option Proofs.Host.Fact := none
   blocked : Bool := false
+  fenced : Bool := false
 
 private def readCut (s : Service) (r : Store.Root) (a : Action) : IO Cut :=
   s.db.read fun db => do
@@ -188,13 +192,14 @@ private def readCut (s : Service) (r : Store.Root) (a : Action) : IO Cut :=
       | some c => Store.receipt? db r c.command
       | none => pure none
     let prior ← load db s.registry s.cache r
+    if prior.any (·.fenceView.isSome) then return {prior,saved,fenced := true}
     let fact ← match a with
       | .trusted (.deliver seq) => fact? db r seq
       | _ => pure none
     let blocked ← match prior, saved with
       | some l, none => failedAdvance db r l.row.stamp
       | _, _ => pure false
-    return ⟨prior,saved,fact,blocked⟩
+    return {prior,saved,fact,blocked}
 
 private inductive Mutation where
   | publicCommand (command : Store.Command) (turn : Option Store.Bundle)
@@ -274,7 +279,7 @@ private def prepare (s : Service) (r : Store.Root) (a : Action) (cut : Cut) : IO
   if let some reply := cut.saved then return .inl (.inl reply)
   -- Never allocate a new sequence from a truncated prefix, even on create
   -- or migration. Reads and authorized saved results need no new sequence.
-  unless s.db.intact r.toScope do
+  unless !cut.fenced && s.db.intact r.toScope do
     return .inl (if a.client.isSome then .inl unavailable else .inr .unavailable)
   if cut.blocked then
     match a with
@@ -308,6 +313,7 @@ private def writePlan (db : Connection) (r : Store.Root) (a : Action) (cut : Cut
   -- triggered by a client. BEGIN IMMEDIATE holds this cut through COMMIT.
   if let some c := a.client then
     if (← Store.receipt? db r c.command).isSome then Store.lost
+  Store.requireOrdinary db r
   unless sameStamp (cut.prior.map (·.row.stamp)) (← Store.stamp? db r) do Store.lost
   match plan.mutation with
   | .publicCommand c b =>
@@ -439,5 +445,131 @@ def Service.trusted (s : Service) (r : Store.Root) (op : Trusted) : BaseIO (Admi
   s.serializer.submit (residentRoot r) fun _ => do
     let .inr result ← run s r (.trusted op) | return .unknownCommit
     return result
+
+/-- Private recovery jobs share the command stripe. Do not wait for another
+root job or perform provider IO inside the callback. -/
+def Service.recoveryJob (s : Service) (r : Store.Root) (job : IO α) : BaseIO (Admission α) :=
+  s.serializer.submit (residentRoot r) fun _ => job
+
+/-- Call only on confirmed boundary writes. Reload via the same verified cold
+path as a restart; a failed notification cannot roll back a durable feed. -/
+def Service.boundaryCommitted (s : Service) (r : Store.Root) (w : Store.Written) : IO Unit := do
+  s.evict r
+  let some l ← s.db.read (load · s.registry s.cache r) | invalid
+  unless l.row.stamp == w.stamp do invalid
+  let some seq := w.change | invalid
+  discard <| (s.settings.notify r seq).toBaseIO
+
+/-- Host-issued and private. No client decoder, expiry parameter or supplied steps. -/
+structure Offer where
+  private mk ::
+  approval : Store.Approval
+  identity : String
+  steps : Array Recovery.Step
+
+inductive Preview where
+  | ready (offer : Offer)
+  | blocked (block : Recovery.Block)
+  | unavailable
+
+private def granted (s : Service) (p : Principal) (r : Store.Root) : IO Bool := do
+  unless p.scope == r.toScope && !p.id.isEmpty && !p.generation.isEmpty && !p.session.isEmpty &&
+      (residentRoot r).machine? == some "booking" do return false
+  s.settings.rewind p r
+
+private def authorize (db : Connection) (s : Service) (p : Principal) (r : Store.Root) : IO Unit := do
+  unless ← granted s p r do invalid
+  let some item ← Store.item? db r | invalid
+  unless ← s.policy.observe p r item do invalid
+
+private def boundTo (a : Store.Approval) (p : Principal) (r : Store.Root) : Bool :=
+  a.tenant == r.tenant && a.environment == r.environment && a.ref == r.ref &&
+  a.principal == p.id && a.generation == p.generation
+
+/-- Read only. Do not hold a SQLite transaction across the external hash helper. -/
+def Service.previewRewind (s : Service) (p : Principal) (r : Store.Root) : BaseIO (Admission Preview) :=
+  s.recoveryJob r do
+    try
+      let .live _ now := s.settings.clock | return .unavailable
+      unless s.db.intact r.toScope do return .unavailable
+      let (h,plan) ← s.db.read fun db => do
+        authorize db s p r
+        let some h ← Store.head? db r | invalid
+        let .ok plan := Recovery.planRewind s.registry (← Store.readEvidence db s.registry r) | invalid
+        if let .ready _ := plan.result then Store.checkSource db r h
+        return (h,plan)
+      let digest ← Compiler.fingerprint plan.identity
+      let expires := (← now) + 60000
+      if expires > maxSafe then return .unavailable
+      s.db.read (authorize · s p r)
+      match plan.result with
+      | .blocked block => return .blocked block
+      | .ready steps =>
+        let a : Store.Approval := ⟨r.tenant,r.environment,r.ref,p.id,p.generation,h.stamp,h.timeline,
+          0,0,"booking-rewind/1",digest,expires⟩
+        return .ready ⟨a,plan.identity,steps⟩
+    catch _ => return .unavailable
+
+/-- Read back only this authority's already accepted offer after a process
+restart. Not a fresh preview; no TTL extension or replacement run. -/
+def Service.acceptedOffer (s : Service) (p : Principal) (r : Store.Root) : BaseIO (Admission (Option Offer)) :=
+  s.recoveryJob r do
+    try
+      s.db.read fun db => do
+        authorize db s p r
+        let run ← Store.loadRecovery db s.registry r
+        unless boundTo run.approval p r do return none
+        authorize db s p r
+        return some ⟨run.approval,run.identity,run.steps⟩
+    catch _ => return none
+
+/-- Authorize saved replies before new work, even after expiry, a changed head
+or lost COMMIT confirmation. Never turn an ambiguous commit into a fresh run. -/
+def Service.approveRewind (s : Service) (p : Principal) (r : Store.Root) (id : String) (offer : Offer) :
+    BaseIO (Admission Store.Reply) := s.recoveryJob r do
+  let a := offer.approval
+  let command : Store.Command := ⟨p.id,a.request id⟩
+  let check := fun db => do
+    unless boundTo a p r do invalid
+    authorize db s p r
+  let saved := s.db.read fun db => do
+    check db
+    Store.receipt? db r command
+  let hooks := s.settings.tests
+  let uncertain ← IO.mkRef false
+  try
+    unless !id.isEmpty && id.length <= 64 do return unavailable
+    let .live _ now := s.settings.clock | return unavailable
+    if let some reply ← saved then return reply
+    unless s.db.intact r.toScope do return unavailable
+    let digest ← Compiler.fingerprint offer.identity
+    for _ in [:2] do
+      hooks.prepared r "approveRewind"
+      let outcome ← s.db.write fun db => do
+        check db
+        let result ← Store.appendBoundary db s.registry r a id offer.identity digest (← now)
+        hooks.beforeCommit r "approveRewind"
+        check db
+        if result.written.isSome && (← now) >= a.expiresMs then invalid
+        return result
+      match outcome with
+      | .error .retry => s.evict r
+      | .error (.unavailable _) => s.evict r; return unavailable
+      | .error (.unknownCommit _) => uncertain.set true
+      | .ok result =>
+        uncertain.set true
+        try
+          hooks.afterCommit r "approveRewind"
+          if let some w := result.written then s.boundaryCommitted r w
+          s.db.read check
+          return result.reply
+        catch _ => pure ()
+      if ← uncertain.get then
+        s.evict r
+        return (← saved).getD unknownCommit
+    return unavailable
+  catch _ =>
+    s.evict r
+    return if ← uncertain.get then unknownCommit else unavailable
 
 end Reprise.Host.Commit

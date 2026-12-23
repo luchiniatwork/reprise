@@ -119,7 +119,7 @@ The chart's `reserve` policy maps `$receipt.reservationId` to release input. A c
 
 ### Live rewind is itself a state machine
 
-The [private Booking preview](recovery.md) defines the first executable part: planning only, for one pinned simulated booking. It does not approve or run this workflow.
+The [private Booking preview and fence](recovery.md) implement planning and durable acceptance for one pinned simulated booking. Remedy execution and resume are separate stages.
 
 `preview → authorized → fenced → reconciling → remedying → verifying → resumed` with `blocked`, `retrying` and `needsReview` branches. Use the same journal and inspector for this machine. Recovery actions are recorded as durable facts, not recursively undone by the next rewind.
 

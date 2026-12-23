@@ -26,7 +26,7 @@ CREATE TABLE heads (
 CREATE TABLE journal (
   tenant TEXT NOT NULL, environment TEXT NOT NULL, ref TEXT NOT NULL,
   position INTEGER NOT NULL CHECK(position>=0), revision INTEGER NOT NULL CHECK(revision>=0),
-  kind TEXT NOT NULL CHECK(kind IN ('entry','order-1-to-2')),
+  kind TEXT NOT NULL CHECK(kind IN ('entry','order-1-to-2','booking-recovery')),
   outcome TEXT NOT NULL, evidence TEXT NOT NULL,
   PRIMARY KEY(tenant,environment,ref,position),
   FOREIGN KEY(tenant,environment,ref) REFERENCES heads
@@ -131,3 +131,44 @@ CREATE TABLE inbox (
 CREATE INDEX ready_inputs ON inbox(seq) WHERE consumed_position IS NULL;
 
 CREATE INDEX review_inputs ON inbox(reconciliation,seq);
+
+CREATE TABLE recovery (
+  tenant TEXT NOT NULL, environment TEXT NOT NULL, ref TEXT NOT NULL,
+  principal TEXT NOT NULL, command_id TEXT NOT NULL,
+  approval TEXT NOT NULL, identity TEXT NOT NULL, accepted_ms INTEGER NOT NULL CHECK(accepted_ms>=0),
+  phase TEXT NOT NULL CHECK(phase IN ('fenced','released','corrected','needsReview','resumed')),
+  epoch INTEGER NOT NULL, revision INTEGER NOT NULL, position INTEGER NOT NULL, reason TEXT,
+  PRIMARY KEY(tenant,environment,ref),
+  FOREIGN KEY(tenant,environment,ref,principal,command_id) REFERENCES receipts,
+  FOREIGN KEY(tenant,environment,ref,position) REFERENCES journal,
+  CHECK((phase='needsReview')=(reason IS NOT NULL))
+) STRICT;
+
+CREATE VIEW unfenced_outbox AS SELECT o.* FROM outbox o WHERE NOT EXISTS (
+  SELECT 1 FROM recovery r WHERE r.tenant=o.tenant AND r.environment=o.environment
+    AND r.ref=o.ref AND r.phase!='resumed'
+);
+
+CREATE TABLE remedies (
+  tenant TEXT NOT NULL, environment TEXT NOT NULL, ref TEXT NOT NULL,
+  ordinal INTEGER NOT NULL CHECK(ordinal IN (0,1)), effect TEXT PRIMARY KEY,
+  forward_effect TEXT NOT NULL UNIQUE REFERENCES outbox, adapter TEXT NOT NULL, request TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','claimed','lookup','complete','review')),
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 9007199254740991),
+  claim TEXT, expires_ms INTEGER, outcome TEXT,
+  UNIQUE(tenant,environment,ref,ordinal),
+  FOREIGN KEY(tenant,environment,ref) REFERENCES recovery,
+  CHECK((status='claimed')=(claim IS NOT NULL)), CHECK((claim IS NULL)=(expires_ms IS NULL))
+) STRICT;
+
+CREATE TABLE remedy_claims (
+  effect TEXT NOT NULL REFERENCES remedies, attempt INTEGER NOT NULL, claim TEXT NOT NULL,
+  expires_ms INTEGER NOT NULL, mode TEXT NOT NULL CHECK(mode IN ('dispatch','lookup')),
+  PRIMARY KEY(effect,attempt), UNIQUE(effect,claim)
+) STRICT;
+
+CREATE TABLE remedy_facts (
+  seq INTEGER PRIMARY KEY, effect TEXT NOT NULL REFERENCES remedies, attempt INTEGER NOT NULL,
+  provider_event TEXT NOT NULL, evidence TEXT NOT NULL,
+  FOREIGN KEY(effect,attempt) REFERENCES remedy_claims, UNIQUE(effect,provider_event)
+) STRICT;

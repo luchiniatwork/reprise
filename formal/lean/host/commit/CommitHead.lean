@@ -1,3 +1,4 @@
+/- Cold recovery checks the host boundary before restoring a real business projection. -/
 import Store
 import Reprise.Host.Resident
 import Reprise.Proofs.Host.Rules
@@ -17,11 +18,14 @@ def storeStamp (s : Resident.Stamp) : Store.Stamp :=
 structure Loaded where
   head : Resident.Head
   row : Store.Head
+  fenceView : Option Projection := none
+
+def Loaded.visible (l : Loaded) : Projection := l.fenceView.getD l.row.projection
 
 def loaded (h : Resident.Head) (clock : Store.Clock) : IO Loaded := do
   let some s := h.accepted.snapshot | invalid
   let some p := h.accepted.projection | invalid
-  return ⟨h,⟨storeStamp h.stamp,h.timeline,s,p,clock⟩⟩
+  return ⟨h,⟨storeStamp h.stamp,h.timeline,s,p,clock⟩,none⟩
 
 def artifact (reg : Resident.Registry) (pin : Resident.Pin) : IO Store.Artifact := do
   let a ← IO.ofExcept (reg.resolve pin)
@@ -90,7 +94,9 @@ private def cold (db : Connection) (reg : Resident.Registry) (r : Store.Root) (r
     discard <| checkEntry row s.position outcome last.evidence
   let j ← decode data
   let d ← if kind == "entry" then checkEntry row p "accepted" j
-    else if kind == "order-1-to-2" then checkBoundary db reg r row p j else invalid
+    else if kind == "order-1-to-2" then checkBoundary db reg r row p j
+    else if kind == "booking-recovery" then pure (← Store.loadRecovery db reg r).boundary.decision
+    else invalid
   unless d.snapshot == some row.snapshot && d.projection == some row.projection do invalid
   return d
 
@@ -105,11 +111,16 @@ def load (db : Connection) (reg : Resident.Registry) (cache : Resident.Cache) (r
   let clock : Store.Clock := ⟨← Store.nat origin,← Store.nat tick⟩
   let stamp : Resident.Stamp := ⟨pin,s.epoch,s.revision,s.position⟩
   let root := residentRoot r
-  if let some h ← cache.lookup root timeline stamp then return some (← loaded h clock)
+  let fenceView ← if ← Store.fenced db r then do
+      let some item ← Store.item? db r | invalid
+      unless item.epoch == s.epoch && item.projection.revision == s.revision do invalid
+      pure (some item.projection)
+    else pure none
+  if let some h ← cache.lookup root timeline stamp then return some {← loaded h clock with fenceView}
   let some row ← Store.head? db r | invalid
   let h ← IO.ofExcept (Resident.Head.restore reg root timeline stamp (← cold db reg r row))
   discard <| cache.installCommitted h stamp
-  return some ⟨h,row⟩
+  return some ⟨h,row,fenceView⟩
 
 /-- Do not let a clock rollback or a restart hide a failed advance from a
     fresh input. No scan over preceding attempts, even on a long refusal run. -/

@@ -1,4 +1,4 @@
-# Reprise SQLite store · schema 1
+# Reprise SQLite store · schema 2
 
 Private native library for the [single-process host](../../../../specs/protocol.md#one-process-first), not a server. `import Store`; names below are in `Reprise.Host.Store`. The DB and **all** callback inputs are trusted; protect the file, WAL, backups, and diagnostic access. Do not expose SQL, handles, causes, snapshots or provider data over the wire.
 
@@ -27,7 +27,7 @@ leanc -o "$out/server" "$out/Main.o" "${store_link[@]}"
 
 ## Transaction boundary
 
-- Start **one** `Database.start path` at startup (one [writer](../sqlite/README.md), default two independent readers, maximum 16, bounded queue per connection). Use local storage with working WAL and sync. `Database.stop` drains and joins. [StoreBase.lean](StoreBase.lean) installs [schema.sql](schema.sql) only in an empty DB, otherwise checks exact catalog DDL and `store_version`. No automatic upgrade, pruning or other schema users. Keep the v1 DDL frozen. Validation is not data authentication or a full replay.
+- Start **one** `Database.start path` at startup (one [writer](../sqlite/README.md), default two independent readers, maximum 16, bounded queue per connection). Use local storage with working WAL and sync. `Database.stop` drains and joins. [StoreBase.lean](StoreBase.lean) installs [schema.sql](schema.sql) only in an empty DB, otherwise checks exact catalog DDL and `store_version`. No automatic upgrade, pruning or other schema users. Use a fresh disposable actor and simulator pair. Old catalogs are incompatible. Validation is not data authentication or a full replay.
 - `d.submit` takes `Sqlite.Connection → IO α` and returns `IO (Task (Except Store.Failure α))`. `d.write` waits for that same result. `submitRead`/`read` use round-robin read-only transactions; errors are IO errors. A callback **is** the transaction. Do not escape the connection, catch write errors inside it, nest jobs, dispatch or wait on external work there. Returning a normal value (even `Except.error` as data) requests COMMIT. Throw to abort. SQL helpers all take the borrowed connection first.
 - **Only** `.ok` after task resolution permits ack, cache replacement, publication or dispatch. `.retry` means lost condition: discard the speculative result and start over with key and head checks. `.unavailable` is a known pre-commit failure (including admission failure); `.unknownCommit` conservatively covers errors after the callback returned. Reload the head and look up the receipt on a new cut; never assume rollback. Don't block the socket loop on task waits. Never disclose exception text.
 

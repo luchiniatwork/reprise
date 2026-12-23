@@ -1,4 +1,4 @@
-/- Run with check.sh: seed and reopen are separate native processes. -/
+/- Run with check.sh: seed and reopen are separate processes on a disposable schema 2 store. -/
 import Store
 
 open Lean hiding Command
@@ -237,10 +237,10 @@ def main (args : List String) : IO Unit := do
   finally d.stop
   if mode == "reopen" then
     let .error (.unavailable _) ← d.write (fun _ => pure ()) | invalid
-    alter path (fun db => exec db "UPDATE store_version SET version=2")
+    alter path (fun db => exec db "UPDATE store_version SET version=1")
     mustReject path
     alter path fun db => do
-      exec db "UPDATE store_version SET version=1"
+      exec db "UPDATE store_version SET version=2"
       exec db "DROP INDEX dimension"
     mustReject path
   IO.println s!"Store {mode} passed"

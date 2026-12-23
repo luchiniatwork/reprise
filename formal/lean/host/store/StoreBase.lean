@@ -1,3 +1,4 @@
+/- Install schema 2 only in an empty store. Never migrate an existing catalog. -/
 import Sqlite
 import Reprise.Runtime
 import Std.Sync.Mutex
@@ -20,13 +21,13 @@ structure Stamp where
   position : Nat
   profile : String
   fingerprint : String
-  deriving BEq, ToJson
+  deriving BEq, ToJson, FromJson
 
 /-- Logical tick zero is the trusted Unix millisecond origin, not process start. -/
 structure Clock where
   originMs : Nat
   tickMs : Nat
-  deriving BEq, ToJson
+  deriving BEq, ToJson, FromJson
 
 structure Head where
   stamp : Stamp
@@ -34,7 +35,7 @@ structure Head where
   snapshot : Snapshot
   projection : Projection
   clock : Clock
-  deriving BEq, ToJson
+  deriving BEq, ToJson, FromJson
 
 structure Artifact where
   authored : Json
@@ -83,9 +84,9 @@ private def install (db : Connection) : IO Unit := do
   let objects := db.query "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY rowid"
   if (← objects).isEmpty then
     for sql in schema do exec db sql
-    exec db "INSERT INTO store_version VALUES(1,1)"
+    exec db "INSERT INTO store_version VALUES(1,2)"
   unless (← objects) == (schema.map fun sql => #[Value.text sql]).toArray &&
-      (← db.query "SELECT singleton,version FROM store_version") == #[#[.integer 1,.integer 1]] do
+      (← db.query "SELECT singleton,version FROM store_version") == #[#[.integer 1,.integer 2]] do
     throw (IO.userError "Unsupported Reprise database schema")
 
 /-- One check under exclusive host ownership before opening admission. Each
@@ -181,6 +182,14 @@ def Stamp.params (s : Stamp) : IO Params := do
 private def readStamp : Params → IO Stamp
   | #[e,r,p,.text profile,.text fp] => do return ⟨← nat e, ← nat r, ← nat p, profile, fp⟩
   | _ => invalid
+
+/-- Durable pause, independent of the resident checkpoint and of any worker lease. -/
+def fenced (db : Connection) (root : Root) : IO Bool := do
+  return !(← db.query "SELECT 1 FROM recovery WHERE tenant=? AND environment=? AND ref=?
+    AND phase!='resumed'" root.params).isEmpty
+
+def requireOrdinary (db : Connection) (root : Root) : IO Unit := do
+  if ← fenced db root then lost
 
 def stamp? (db : Connection) (root : Root) : IO (Option Stamp) := do
   match ← db.query "SELECT epoch,revision,position,profile,fingerprint FROM heads
