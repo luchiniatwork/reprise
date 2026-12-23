@@ -1,0 +1,51 @@
+{
+  "tenant": "t",
+  "environment": "test",
+  "ref": "booking/b42",
+  "target": 0,
+  "reserved": {
+    "status": "ready",
+    "steps": [
+      {
+        "policy": "reserve",
+        "effect": "[\"t\",\"test\",\"booking/b42\",1,1,0,0]",
+        "src": "inventory.release@1",
+        "request": { "reservationId": "R7" },
+        "after": [],
+        "residual": null
+      }
+    ],
+    "block": null
+  },
+  "confirmed": {
+    "status": "ready",
+    "steps": [
+      {
+        "policy": "reserve",
+        "effect": "[\"t\",\"test\",\"booking/b42\",1,1,0,0]",
+        "src": "inventory.release@1",
+        "request": { "reservationId": "R7" },
+        "after": [],
+        "residual": null
+      },
+      {
+        "policy": "notice",
+        "effect": "[\"t\",\"test\",\"booking/b42\",1,3,0,0]",
+        "src": "mail.correct@1",
+        "request": { "inReplyTo": "M8", "customerId": "C7" },
+        "after": ["[\"t\",\"test\",\"booking/b42\",1,1,0,0]"],
+        "residual": "The original confirmation and the correction remain in the recipient's inbox."
+      }
+    ],
+    "block": null
+  },
+  "admitted": {
+    "status": "blocked",
+    "steps": [],
+    "block": {
+      "code": "boundary",
+      "effect": "[\"t\",\"test\",\"booking/b42\",1,5,0,0]",
+      "reason": "A person has already entered the venue."
+    }
+  }
+}

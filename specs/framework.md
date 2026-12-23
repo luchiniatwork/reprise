@@ -119,6 +119,8 @@ The chart's `reserve` policy maps `$receipt.reservationId` to release input. A c
 
 ### Live rewind is itself a state machine
 
+The [private Booking preview](recovery.md) defines the first executable part: planning only, for one pinned simulated booking. It does not approve or run this workflow.
+
 `preview → authorized → fenced → reconciling → remedying → verifying → resumed` with `blocked`, `retrying` and `needsReview` branches. Use the same journal and inspector for this machine. Recovery actions are recorded as durable facts, not recursively undone by the next rewind.
 
 1. **Plan before modifying.** Check the requested historical configuration against declared landing rules. Walk the effect ledger and downstream dependencies, including work requested *before* the target but completed *after* it. Account for later edits by other users. Show affected people, exact work, residuals and boundaries. No partial execution of a blocked plan. Offer a different safe target only for explicit confirmation.

@@ -33,6 +33,7 @@ sha256sum --version | grep -F 'GNU coreutils'
   bun tests/compiler.mjs
   bun tests/selection.mjs
   bun tests/runtime.mjs
+  bun tests/recovery.mjs
   node tests/bridge.mjs
   bun tests/bridge.mjs
   bun tests/audit.mjs
