@@ -47,7 +47,7 @@ bash formal/lean/host/transport/link.sh "$out" "$out/server" \
 ```
 
 [build.sh](build.sh) prepends a directory to the existing `LEAN_PATH` and
-sets `workers_link` to **only** Simulated, Dispatch and Workers objects.
+sets `workers_link` to **only** Simulated, Dispatch, Remedies and Workers objects.
 Don't rebuild Commit or link SQLite, Reprise or transport twice. No transport
 needed for standalone tests. Lake alone does not discover the scratch oleans.
 
@@ -71,9 +71,9 @@ finally s.stop
   and drain Commit. `stop` waits for in-progress jobs, **not** an empty outbox.
   No provider call runs in a host DB callback, serializer stripe or network
   loop. Two dedicated tasks scan work and timers/inbox independently. The
-  provider has a dedicated SQLite worker with capacity 4. One dispatch per
-  sweep; one timer root and one inbox candidate per timer/inbox sweep. Each
-  loop sleeps `pollMs` (default 50, range 1–1000) between sweeps, even on
+  provider has a dedicated SQLite worker with capacity 4. One forward
+  dispatch and one approved recovery action per work sweep; one timer root
+  and one inbox candidate per timer/inbox sweep. Each loop sleeps `pollMs` (default 50, range 1–1000) between sweeps, even on
   failure. `w.errors` counts background exceptions without disclosing payloads.
   Queue refusal leaves durable work eligible. Never wait on the network loop.
 - `Settings.nowMs : IO Nat` must be the **same trusted Unix-ms source** as
@@ -88,13 +88,14 @@ finally s.stop
   evidence, lookup and stop work; unrelated roots can still progress.
 - `manual := true` starts **no scan loops**. Call `w.step : IO Unit` off the
   socket loop to consider one timer root, recover one row per recovery class,
-  try one effect, then consider one inbox input. It can do nothing. Check the
-  durable head, not step count, for progress. Errors propagate; retry by
+  try one forward effect, then consider one inbox input and one approved
+  recovery action. It can do nothing. Check the durable head, not step
+  count, for progress. Errors propagate; retry by
   rescanning durable state. Cursors are volatile keysets with a fixed upper
   cut per lap, not an eligibility ledger. No global root order. Blocked,
   disabled and future roots do not pin other roots. An input may not overtake
-  an earlier pending input on its root. SQL result and mutation counts are
-  bounded; SQLite scan/sort cost and retained evidence are not bounded in size.
+  an earlier pending input on its root. Scan/sort cost and retained evidence
+  are not bounded. Recovery reads the whole scoped history.
 - For `booking/b42`, create S9/C7 and `RESERVE` A1 through Commit. Supply
   `enabled := fun _ src => pure (src != "mail.confirm@1")` (default all
   enabled) before seeding. This gates both claim and delivery, not already
@@ -106,6 +107,13 @@ finally s.stop
   G9. These are fixture labels, **not provider keys**. Other refs use ledger
   sequence suffixes. The client sees only Commit's authorized receipts and
   projections/feed; no test controls, work, private receipts or time inputs.
+
+[Remedies.lean](Remedies.lean) consumes only durable approved runs through a
+separate lease and evidence ledger. Ordinary dispatch, callbacks and manual
+lookup cannot select a remedy. See the [execution fixture](../execution/README.md)
+for the private hooks and [recovery contract](../../../../specs/recovery.md)
+for expiry, restart and review. The following worker details concern the
+ordinary forward outbox.
 
 ## Durability, review and crash handoff
 

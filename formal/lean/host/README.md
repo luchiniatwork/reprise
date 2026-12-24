@@ -94,7 +94,8 @@ bash formal/lean/host/check-all.sh
 The suite runs serially. After isolated [transport](transport/check.sh)
 and [SQLite](sqlite/check.sh) probes, it shares one host build across
 [store](store/README.md), [commit](commit/README.md), [workers](workers/README.md),
-[public API](public/README.md), Booking, [Bun client](client/check.mjs),
+[public API](public/README.md), Booking, [private simulated rewind](execution/README.md),
+[Bun client](client/check.mjs),
 [crash and restore](crash/README.md) and [parity](bench/README.md#checks-before-samples)
 drivers. Parity runs `--check` only. The host uses the
 [pinned SQLite 3.54.0 with the WAL reset fix](sqlite/README.md#pins-and-linkage).

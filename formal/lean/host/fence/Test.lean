@@ -85,11 +85,16 @@ private def enqueueLate (s : Commit.Service) (r : Store.Root) : IO Nat := do
     return fact.seq) | invalid
   return seq
 
+-- Exercise the acceptance cut in isolation. The execution suite separately
+-- enables the real recovery scanner against the same seed.
+private def forwardOnly : Workers.Settings :=
+  {enabled := fun _ src => pure (src != "inventory.release@1" && src != "mail.correct@1")}
+
 private def reopen (dir : String) : IO Unit := do
   let live ← IO.mkRef true
   let s ← start dir (pure 90000) live.get
   try
-    let w ← manual s dir (pure 90000)
+    let w ← manual s dir (pure 90000) forwardOnly
     try
       verifySeed s
       let some o ← wait (← s.acceptedOffer operator booking) | invalid
@@ -175,7 +180,7 @@ private def races (dir : String) : IO Unit := do
     beforeCommit := fun _ op => do if op == "approveRewind" then (← before.get) }
   let s ← start dir clock.get live.get hooks
   try
-    let w ← manual s dir clock.get
+    let w ← manual s dir clock.get forwardOnly
     try
       stage s w booking
       let o ← offer s booking

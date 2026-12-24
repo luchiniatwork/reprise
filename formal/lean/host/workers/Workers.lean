@@ -1,5 +1,5 @@
 /- Only unfenced forward work participates in ordinary dispatch and delivery. -/
-import Dispatch
+import Remedies
 
 open Lean Reprise.Sqlite
 namespace Reprise.Host.Workers
@@ -64,6 +64,14 @@ private def dispatch (e : Engine) (scan : Scan) : IO Unit := do
     | return
   e.dispatch r key
 
+private def recovery (e : Engine) (scan : Scan) : IO Unit := do
+  let some (r,_) ← next? e scan
+    "SELECT coalesce(max(rowid),0) FROM recovery"
+    "SELECT rowid,tenant,environment,ref FROM recovery
+      WHERE rowid>? AND rowid<=? AND phase IN ('fenced','released','corrected')
+      ORDER BY rowid LIMIT 1" | return
+  e.advanceRecovery r
+
 private def deliver (e : Engine) (scan : Scan) : IO Unit := do
   let some (r,#[n,.text key,.text src,epoch,timeline]) ← next? e scan
     "SELECT coalesce(max(seq),0) FROM inbox"
@@ -99,6 +107,7 @@ private structure Pump where
   timers : Scan
   work : Scan
   inputs : Scan
+  runs : Scan
   closed : Std.Mutex Bool
   failures : Std.Mutex Nat
 
@@ -122,13 +131,14 @@ structure Service where
 def start (s : Commit.Service) (ledger : String) (settings : Settings := {}) : IO Service := do
   if settings.pollMs < 1 || settings.pollMs > 1000 || settings.leaseMs == 0 ||
      (← settings.nowMs) + settings.leaseMs > maxSafe then invalid
-  let fresh ← s.db.read fun db => do return (← db.query "SELECT 1 FROM claims LIMIT 1").isEmpty
+  let fresh ← s.db.read fun db => do
+    return (← db.query "SELECT 1 FROM claims UNION ALL SELECT 1 FROM remedy_claims LIMIT 1").isEmpty
   let provider ← Simulated.start ledger fresh
   let p : Pump := ⟨⟨s,provider,settings⟩,← IO.mkRef {},← IO.mkRef {},← IO.mkRef {},
-    ← Std.Mutex.new false,← Std.Mutex.new 0⟩
+    ← IO.mkRef {},← Std.Mutex.new false,← Std.Mutex.new 0⟩
   let gate ← Std.Mutex.new ()
   if settings.manual then return ⟨p,gate,[]⟩
-  let d ← IO.asTask (prio := .dedicated) (p.run [dispatch p.engine p.work])
+  let d ← IO.asTask (prio := .dedicated) (p.run [dispatch p.engine p.work,recovery p.engine p.runs])
   let t ← IO.asTask (prio := .dedicated) (p.run [wake p.engine p.timers,deliver p.engine p.inputs])
   return ⟨p,gate,[d,t]⟩
 
@@ -136,12 +146,13 @@ private def Service.use (w : Service) (f : Pump → IO α) : IO α := w.gate.ato
   if ← w.pump.closed.atomically get then throw (IO.userError "Workers closed")
   f w.pump
 
-/-- Manual mode only. At most one timer root, one effect and one inbox input. -/
+/-- Manual mode only. At most one timer root, one forward effect, one input and one recovery action. -/
 def Service.step (w : Service) : IO Unit := w.use fun p => do
   unless p.engine.settings.manual do invalid
   wake p.engine p.timers
   dispatch p.engine p.work
   deliver p.engine p.inputs
+  recovery p.engine p.runs
 
 def Service.callback (w : Service) (r : Root) (key event : String) (outcome : Json) : IO Bool :=
   w.use fun p => p.engine.callback r key event outcome

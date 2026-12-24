@@ -8,6 +8,12 @@
     "status": "active", "value": ["recovering"], "paths": ["recovering"], "tags": ["fenced"],
     "view": { "showId": "S9", "seatId": "A1" }
   },
+  "execution": [
+    { "revision": "5", "epoch": "1", "value": ["recovering"], "tags": ["fenced"], "seatId": "A1" },
+    { "revision": "6", "epoch": "1", "value": ["recovering"], "tags": ["released"], "seatId": "A1" },
+    { "revision": "7", "epoch": "1", "value": ["recovering"], "tags": ["corrected"], "seatId": "A1" },
+    { "revision": "8", "epoch": "2", "value": ["draft"], "tags": [], "seatId": null }
+  ],
   "reserved": {
     "status": "ready",
     "steps": [

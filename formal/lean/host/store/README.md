@@ -40,6 +40,17 @@ leanc -o "$out/server" "$out/Main.o" "${store_link[@]}"
 3. For trusted turns use `commit db root principal action bundle` directly. Supply a settled `Runtime.Entry` from the resident kernel; the store checks consistency and conditions, not reachability. `Written.change` is the scope feed sequence only on acceptance. A refusal records the complete attempt and advances only position; an inbox attempt also marks that input consumed. `applyCommand` returns `Result.reply` and `written := none` for no new turn. Save the public response, not the private entry, on the client.
 4. `migrateOrder` is trusted only. Verify the fixture pins **before** calling; supply the pinned v1 expected stamp, v2 artifact and idle v2 initialization with unchanged input and snapshot/projection revisions set to 1. The store checks idle shapes, versions, identity, input and CAS, retains both definitions and records `order-1-to-2` with full before/after heads and input. Replay must recompute this mapping, not call `Runtime.step` for the boundary.
 
+## Simulated Booking boundaries
+
+[StoreRecovery.lean](StoreRecovery.lean) verifies the approved ordinary prefix,
+rebuilds accepted host boundaries from [remedy claims and facts](StoreRemedy.lean)
+and verifies subsequent ordinary turns independently. The head remains a real
+kernel checkpoint. During recovery use the directory projection, not that
+frozen business state, for current public progress. [Store.lean](Store.lean)
+records the approval and each later visible change in its own conditional
+transaction, preserving command keys and all prior evidence. See the
+[contract](../../../../specs/recovery.md) and [native checks](../execution/README.md).
+
 ## Worker and feed seams
 
 [StoreWork.lean](StoreWork.lean) derives `outbox` (immutable intent, invocation capture, `adapterFor src` defaulting to versioned src), `work` and `timers` from accepted decisions. `effectId` encodes `[tenant,environment,ref,epoch,revision,actor,ordinal]` canonically. Stops have separate IDs and fence their original work, not its evidence. On restart scan `work JOIN outbox USING(effect)` by status, `inbox JOIN outbox USING(effect)` by unconsumed seq or reconciliation state, and `timers JOIN heads USING(tenant,environment,ref)` by scope/root. Use bounded batches. `Clock.originMs` is trusted Unix milliseconds at tick zero, `tickMs` positive, fixed per root; calculate due ticks with checked arithmetic outside SQLite. Recheck current occurrences with `timers` and the stamp before a separate advance.

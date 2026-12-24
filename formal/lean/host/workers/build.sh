@@ -8,7 +8,7 @@ build_workers() {
   out=$(cd "$1" && pwd)
   export LEAN_PATH="$out:$LEAN_PATH"
   workers_link=()
-  for module in Simulated Dispatch Workers; do
+  for module in Simulated Dispatch Remedies Workers; do
     (cd "$workers_src" && lean -DwarningAsError=true -o "$out/$module.olean" \
       -c "$out/$module.c" "./$module.lean")
     leanc -O2 -c "$out/$module.c" -o "$out/$module.o"

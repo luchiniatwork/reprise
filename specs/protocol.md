@@ -134,7 +134,7 @@ The private [simulated Booking fence](recovery.md#native-acceptance-local-simula
 | needsReview | needsReview | last confirmed progress tag, or none | stays fenced in epoch 1 |
 | resumed | draft (ordinary chart projection) | ordinary chart tags | 2/8 |
 
-Only the first boundary is implemented at acceptance. Later success boundaries require validated receipts, in order. A reserved-only recovery skips correction. Resume is the **only** epoch transition: the next contiguous revision, incremented epoch and verified idle draft with cleared seat. See [the example](../examples/booking.rewind.json). Do not infer a release or correction from a request or an elapsed timeout.
+Acceptance installs only the fence. The [simulated worker](recovery.md#remedy-execution-and-resume) publishes later success boundaries only for validated receipts, in order. A reserved-only recovery skips correction. Resume is the **only** epoch transition: the next contiguous revision, incremented epoch and verified idle draft with cleared seat. See [the example](../examples/booking.rewind.json). Do not infer a release or correction from a request or an elapsed timeout.
 
 ### Order migration fixture
 

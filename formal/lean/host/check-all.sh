@@ -29,6 +29,8 @@ done
 
 source "$host_src/fence/check.sh"
 check_fence "$work/fence"
+source "$host_src/execution/check.sh"
+check_execution "$work/execution"
 
 mkdir "$work/public"
 (cd "$public_src" && lean -DwarningAsError=true -o "$host_out/Vectors.olean" \

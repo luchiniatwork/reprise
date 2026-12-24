@@ -243,4 +243,103 @@ def appendBoundary (db : Connection) (reg : Resident.Registry) (r : Root) (a : A
   let seq ← indexChange db r s.epoch (some b.prior) b.visible
   return ⟨reply,some ⟨s,some seq⟩⟩
 
+/-- Recovery steps publish under the same CAS as acceptance. Check the
+staged ledger and boundary again before allowing any part to commit. -/
+private def publishRecovery (db : Connection) (reg : Resident.Registry) (r : Root)
+    (run : Run) (b : Boundary) (reason : Option String := none) : IO Written := do
+  let prior := run.boundary
+  let old := prior.after.stamp
+  let s := b.after.stamp
+  unless b.before == prior.after && b.prior == prior.visible do invalid
+  installHead db r (some old) b.after
+  insertRecord db r s "booking-recovery" "accepted" (b.evidence run.approval run.commandId run.acceptedMs)
+  conditional db "UPDATE recovery SET phase=?,epoch=?,revision=?,position=?,reason=?
+    WHERE tenant=? AND environment=? AND ref=? AND phase=? AND epoch=? AND revision=? AND position=?
+    AND identity=? RETURNING 1" (#[.text b.phase,← num s.epoch,← num s.revision,← num s.position,
+      (reason.map Value.text).getD .null] ++ r.params ++ #[.text prior.phase,← num old.epoch,
+      ← num old.revision,← num old.position,.text run.identity])
+  audit db r "worker" "booking-recovery" b.facts b.phase
+  let seq ← indexChange db r s.epoch (some b.prior) b.visible
+  discard (loadRecovery db reg r)
+  return ⟨s,some seq⟩
+
+private def recordObservation (db : Connection) (m : Remedy) : IO Unit := do
+  let result ← if m.status == "complete" || m.status == "review" then encode m.answer else pure Value.null
+  conditional db "UPDATE remedies SET status=?,claim=NULL,expires_ms=NULL,outcome=?
+    WHERE effect=? AND status='claimed' AND claim=? AND expires_ms=? AND attempts=? RETURNING 1"
+    #[.text m.status,result,.text m.effect,.text m.token,← num m.expires,← num m.attempts]
+  exec db "INSERT INTO remedy_facts(effect,attempt,provider_event,evidence) VALUES(?,?,?,?)"
+    #[.text m.effect,← num m.attempts,.text m.token,← encode m.observation]
+
+/-- Only the single local recovery scanner can hold this lease. Expiry
+changes settlement to lookup even when the provider returned a receipt. -/
+def ownsRemedy (run : Run) (lease : Remedy) : Bool :=
+  run.active.any fun m => m.status == "claimed" && m.effect == lease.effect &&
+    m.token == lease.token && m.expires == lease.expires && m.mode == lease.mode &&
+    toJson m.step == toJson lease.step
+
+def finishRemedy (db : Connection) (reg : Resident.Registry) (r : Root) (lease : Remedy)
+    (answer : Json) (now : Nat) : IO (Option Written) := do
+  let run ← loadRecovery db reg r
+  let some current := run.active | lost
+  unless ownsRemedy run lease && run.action != .idle do lost
+  let m := current.observe (current.expires <= now) run.fresh answer
+  recordObservation db m
+  if let some reason := m.reason then
+    let b ← reviewBoundary reg run.boundary reason (some m)
+    return some (← publishRecovery db reg r run b (some reason))
+  if m.status == "complete" then
+    let b ← confirmedBoundary reg run.boundary m
+    return some (← publishRecovery db reg r run b)
+  return none
+
+/-- One scanner turn: review, resume, or durably claim the next step. Never
+call the provider here. An abandoned claim must go through lookup. -/
+def prepareRemedy (db : Connection) (reg : Resident.Registry) (r : Root) (now leaseMs : Nat) :
+    IO (Option Remedy × Option Written) := do
+  let run ← loadRecovery db reg r
+  match run.action with
+  | .idle => return (none,none)
+  | .review =>
+    if run.fresh then invalid
+    let why := "forwardChanged"
+    -- A restart can find both an abandoned call and changed forward
+    -- evidence. Close the lease without claiming absence or replaying it.
+    let mut active := run.active
+    if let some m := active then
+      if m.status == "claimed" then
+        if m.expires > now then return (none,none)
+        let closed := m.observe true false (json% {kind:"unknown"})
+        recordObservation db closed
+        active := some closed
+    let b ← reviewBoundary reg run.boundary why active
+    return (none,some (← publishRecovery db reg r run b (some why)))
+  | .resume =>
+    let b ← resumeBoundary reg run.boundary run.original run.steps
+    return (none,some (← publishRecovery db reg r run b))
+  | .release | .correct => pure ()
+  let mut m ← match run.active with
+    | some current => pure current
+    | none => do
+      let n := run.confirmed.size
+      let some step := run.steps[n]? | invalid
+      let m ← Remedy.new r run.boundary.after.stamp.revision n step
+      exec db "INSERT INTO remedies(tenant,environment,ref,ordinal,effect,forward_effect,adapter,request,status)
+        VALUES(?,?,?,?,?,?,?,?,'pending')" (r.params ++ #[← num n,.text m.effect,.text step.effect,
+          .text step.src,← encode step.request])
+      pure m
+  if m.status == "claimed" then
+    if m.expires > now then return (none,none)
+    m := m.observe true true (json% {kind:"unknown"})
+    recordObservation db m
+  unless m.status == "pending" || m.status == "lookup" do invalid
+  let lease := m.lease (now + leaseMs)
+  let expiry ← num lease.expires
+  conditional db "UPDATE remedies SET status='claimed',attempts=attempts+1,claim=?,expires_ms=?
+    WHERE effect=? AND status=? AND attempts=? RETURNING 1"
+    #[.text lease.token,expiry,.text m.effect,.text m.status,← num m.attempts]
+  exec db "INSERT INTO remedy_claims VALUES(?,?,?,?,?)"
+    #[.text m.effect,← num lease.attempts,.text lease.token,expiry,.text lease.mode]
+  return (some lease,none)
+
 end Reprise.Host.Store

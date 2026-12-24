@@ -1,6 +1,5 @@
 import StoreFeed
-import StoreWork
-import Reprise.Recovery
+import StoreRemedy
 
 open Lean Reprise.Sqlite
 namespace Reprise.Host.Store
@@ -151,6 +150,51 @@ def checkSource (db : Connection) (r : Root) (h : Head) : IO Unit := do
     AND ref=? ORDER BY seq DESC LIMIT 1" r.params
   unless rows == #[#[← num h.stamp.epoch,← num h.stamp.revision,← encode p]] do invalid
 
+/-- Build exactly one host boundary. Only resume changes the configuration:
+copy the verified target actors, not the historical revision, time or counters. -/
+private def progress (reg : Resident.Registry) (prior : Boundary) (phase : String)
+    (facts : Json) (tags : Array String) (target : Option Snapshot := none) : IO Boundary := do
+  let some pin := reg.pin? "booking" "1" | invalid
+  let d := (← IO.ofExcept (reg.resolve pin)).definition
+  let h := prior.after
+  let s := h.stamp
+  let epoch := if target.isSome then s.epoch+1 else s.epoch
+  let stamp := {s with revision := s.revision+1, position := s.position+1, epoch}
+  let snapshot := {h.snapshot with revision := stamp.revision, actors := (target.getD h.snapshot).actors}
+  let some start := Core.compatible? d snapshot | invalid
+  let .ok projection := Core.project start snapshot | invalid
+  let label := if phase == "needsReview" then "needsReview" else "recovering"
+  let visible := if target.isSome then projection else
+    {projection with value := #[label], paths := #[label], tags}
+  return ⟨h,{h with stamp,snapshot,projection},prior.visible,visible,phase,facts⟩
+
+def confirmedBoundary (reg : Resident.Registry) (prior : Boundary) (m : Remedy) : IO Boundary := do
+  unless m.status == "complete" && Recovery.Execution.success m.step m.answer do invalid
+  let phase := if m.ordinal == 0 then "released" else "corrected"
+  progress reg prior phase (json% {observation:$(m.observation),residual:$(m.step.residual)}) #[phase]
+
+def reviewBoundary (reg : Resident.Registry) (prior : Boundary) (reason : String)
+    (active : Option Remedy) : IO Boundary := do
+  let mut tags := if prior.phase == "fenced" then #[] else prior.visible.tags
+  if let some m := active then
+    if reason == "forwardChanged" && Recovery.Execution.success m.step m.answer &&
+        field m.observation "expired" == .bool false then
+      tags := #[if m.ordinal == 0 then "released" else "corrected"]
+  let facts := json% {reason:$(reason),observation:$(active.map (·.observation))}
+  progress reg prior "needsReview" facts tags
+
+def resumeBoundary (reg : Resident.Registry) (prior : Boundary) (cut : Recovery.Cut)
+    (steps : Array Recovery.Step) : IO Boundary := do
+  let some entry := cut.entries[0]? | invalid
+  let .ok target := (fromJson? (field (field entry "decision") "snapshot") : Except String Snapshot)
+    | invalid
+  let some root := target.actor? 0 | invalid
+  let some source := prior.after.snapshot.actor? 0 | invalid
+  unless root.value == #["draft"] && root.input == source.input && target.revision == 0 &&
+      root.pending.isEmpty && target.timers.isEmpty && target.mail.isEmpty do invalid
+  let facts := json% {target:0,targetPosition:0,residuals:$(steps.filterMap (·.residual))}
+  progress reg prior "resumed" facts #[] (some target)
+
 /-- Re-read this under the writer at each recovery transition. A changed
 forward fact must not hide the committed fence or authorize continuation. -/
 structure Run where
@@ -162,11 +206,35 @@ structure Run where
   steps : Array Recovery.Step
   boundary : Boundary
   fresh : Bool
+  confirmed : Array Json
+  active : Option Remedy
+
+def Run.action (run : Run) : Recovery.Execution.Action :=
+  Recovery.Execution.next run.fresh run.boundary.phase run.steps.toList run.confirmed.toList
+
+/-- Ordinary turns can follow resume, including refusals that leave the last
+accepted revision at the resume boundary. Do not bind them to the old plan. -/
+private def verifyTail (reg : Resident.Registry) (r : Root) (b : Boundary)
+    (current : Recovery.Cut) (start : Nat) : IO Unit := do
+  let some pin := reg.pin? "booking" "1" | invalid
+  let d := (← IO.ofExcept (reg.resolve pin)).definition
+  let mut last := b.decision
+  let mut h := b.after
+  for j in current.entries.extract start current.entries.size do
+    unless b.phase == "resumed" do invalid
+    let position := h.stamp.position + 1
+    let .ok entry := Runtime.decide d (some last) r.ref position (field j "cause") | invalid
+    unless toJson entry == j do invalid
+    if entry.decision.outcome == .accepted then last := entry.decision
+    let some snapshot := last.snapshot | invalid
+    let some projection := last.projection | invalid
+    h := {h with snapshot,projection,stamp := {h.stamp with position, revision := snapshot.revision}}
+  unless current.head == toJson h do invalid
 
 /-- Replay the immutable approved prefix and independently verify the current
 host boundary. Compare live forward evidence, not recovery's own ledger. -/
 def loadRecovery (db : Connection) (reg : Resident.Registry) (r : Root) : IO Run := do
-  let #[#[.text principal,.text id,data,.text identity,ms,.text phase,e,rev,pos,.null]] ← db.query
+  let #[#[.text principal,.text id,data,.text identity,ms,.text phase,e,rev,pos,reason]] ← db.query
     "SELECT principal,command_id,approval,identity,accepted_ms,phase,epoch,revision,position,reason
       FROM recovery WHERE tenant=? AND environment=? AND ref=?" r.params | invalid
   let a : Approval ← decode data
@@ -179,17 +247,50 @@ def loadRecovery (db : Connection) (reg : Resident.Registry) (r : Root) : IO Run
   unless a.principal == principal && (← encode a) == data && a.matches r source &&
       original.tenant == r.tenant && original.environment == r.environment && original.ref == r.ref &&
       identity == plan.identity && accepted < a.expiresMs do invalid
-  let b ← fenceBoundary reg source
   let current ← readEvidence db reg r
+  unless current.entries.take original.entries.size == original.entries do invalid
+  let effects := if phase == "resumed" then current.effects.take original.effects.size else current.effects
+  let fresh := toJson effects == toJson original.effects && current.conflicts == original.conflicts
+  let mut b ← fenceBoundary reg source
+  let mut chain := #[b.evidence a id accepted]
+  let mut confirmed : Array Json := #[]
+  let mut active : Option Remedy := none
+  let rows ← db.query "SELECT ordinal,effect,forward_effect,adapter,request,status,attempts,claim,
+    expires_ms,outcome FROM remedies WHERE tenant=? AND environment=? AND ref=? ORDER BY ordinal" r.params
+  for row in rows do
+    let n := confirmed.size
+    let some step := steps[n]? | invalid
+    let action := Recovery.Execution.next true b.phase steps.toList confirmed.toList
+    unless active.isNone && (action == .release || action == .correct) do invalid
+    let m ← readRemedy db (← Remedy.new r b.after.stamp.revision n step) row
+    if m.status == "complete" then
+      b ← confirmedBoundary reg b m
+      confirmed := confirmed.push m.answer
+      chain := chain.push (b.evidence a id accepted)
+    else active := some m
+  if phase == "needsReview" then
+    let .text why := reason | invalid
+    let failure := active.bind (·.reason)
+    unless failure.getD "forwardChanged" == why && (why != "forwardChanged" || !fresh) do invalid
+    b ← reviewBoundary reg b why active
+    chain := chain.push (b.evidence a id accepted)
+  else
+    unless reason == .null && (active.bind (·.reason)).isNone do invalid
+    if phase == "resumed" then
+      unless active.isNone && Recovery.Execution.next true b.phase steps.toList confirmed.toList == .resume do
+        invalid
+      b ← resumeBoundary reg b original steps
+      chain := chain.push (b.evidence a id accepted)
   let s := b.after.stamp
   unless phase == b.phase && (← nat e) == s.epoch && (← nat rev) == s.revision && (← nat pos) == s.position &&
-      current.head == toJson b.after && current.boundaries == #[b.evidence a id accepted] &&
-      current.entries == original.entries do invalid
+      current.boundaries == chain do invalid
+  verifyTail reg r b current original.entries.size
   let replies ← db.query "SELECT request,status,response FROM receipts WHERE tenant=? AND environment=?
     AND ref=? AND principal=? AND command_id=?" (r.params ++ #[.text principal,.text id])
   unless replies == #[#[← encode (a.request id),.integer 200,← encode (a.response id)]] do invalid
-  unless (← item? db r) == some ⟨r.ref,s.epoch,b.visible⟩ do invalid
-  let fresh := toJson current.effects == toJson original.effects && current.conflicts == original.conflicts
-  return ⟨a,id,accepted,identity,original,steps,b,fresh⟩
+  let .ok live := (fromJson? current.head : Except String Head) | invalid
+  let visible := if phase == "resumed" then live.projection else b.visible
+  unless (← item? db r) == some ⟨r.ref,s.epoch,visible⟩ do invalid
+  return ⟨a,id,accepted,identity,original,steps,b,fresh,confirmed,active⟩
 
 end Reprise.Host.Store

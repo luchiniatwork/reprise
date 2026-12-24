@@ -67,6 +67,8 @@ private def terminal (j : Job) (id : Nat) (refused : Bool) : IO Json := do
     let r := json% {reservationId:$(label "R7")}
     return json% {kind:"done",result:$(r),receipt:$(r)}
   | "mail.confirm@1" => return json% {kind:"done",result:{},receipt:{messageId:$(label "M8")}}
+  | "inventory.release@1" => return json% {kind:"done",result:{},receipt:$(j.request)}
+  | "mail.correct@1" => return json% {kind:"done",result:{},receipt:{messageId:$(label "M9")}}
   | "gate.admit@1" => return json% {kind:"done",result:{},receipt:{admissionId:$(label "G9")}}
   | "layout.render@1" => return json% {kind:"done",result:{},receipt:{proofId:$(label "P1")}}
   | _ => invalid
@@ -79,8 +81,7 @@ inductive Answer where
 
 /-- A lookup cannot create a result. A key has at most one terminal observation,
     including confirmed refusal. Even lost replies commit before returning. -/
-def call (w : Worker) (j : Job) (lookup : Bool) (mode : Simulation) : IO Answer := do
-  unless j.supported do invalid
+private def run (w : Worker) (j : Job) (lookup : Bool) (mode : Simulation) : IO Answer := do
   if mode == .unavailable then return .ambiguous
   let answer ← transact w fun db => do
     let key := #[Value.text j.original]
@@ -104,6 +105,18 @@ def call (w : Worker) (j : Job) (lookup : Bool) (mode : Simulation) : IO Answer 
     exec db "UPDATE simulation_v1 SET outcome=? WHERE effect=?" #[← encode result,.text j.original]
     return .receipt result
   return if mode == .lostReply then .ambiguous else answer
+
+def call (w : Worker) (j : Job) (lookup : Bool) (mode : Simulation) : IO Answer := do
+  unless j.supported do invalid
+  run w j lookup mode
+
+/-- A separate allowlist. The simulator indexes by original, so both keys
+are the new remedy key, never the forward invocation it compensates. -/
+def remedy (w : Worker) (r : Root) (m : Store.Remedy) (mode : Simulation) : IO Answer := do
+  let src := m.step.src
+  unless ["inventory.release@1","mail.correct@1"].contains src && m.effect != m.step.effect do invalid
+  let j : Job := ⟨r,m.effect,m.effect,src,adapterFor src,toJson m.step.request,false⟩
+  run w j m.lookup mode
 
 end Simulated
 end Reprise.Host.Workers
