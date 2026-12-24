@@ -96,10 +96,34 @@ private def background (s : Commit.Service) (dir : String) (clock : IO Nat) : IO
   finally w.stop
   check ((← w.errors) == 0) "background worker error"
 
-private def exercise (s : Commit.Service) (dir op point : String) (clock : IO.Ref Nat) : IO Unit := do
+/-- Both requests wait on the same occupied stripe. Submit both before
+releasing it, in each FIFO order; never wait for another job inside it. -/
+private def race (s : Commit.Service) (gateFirst : Bool) : IO Unit := do
+  let o ← offer s booking
+  let gate := s.submit operator (send booking 4 "gate" (json% {type:"ADMIT"}))
+  let approve := s.approveRewind operator booking "rewind" o
+  let held : IO.Promise Unit ← IO.Promise.new
+  let blocker ← s.recoveryJob booking (discard (IO.wait held.result?))
+  let first ← if gateFirst then gate else approve
+  let second ← if gateFirst then approve else gate
+  held.resolve ()
+  wait blocker
+  check ((← wait first).status == 200 && (← wait second) == Commit.unavailable) "race result"
+  let .blocked b ← wait (← s.previewRewind operator booking) | invalid
+  check (b.code == (if gateFirst then .pending else .priorRecovery)) "race boundary"
+
+private def barrier (name : String) : IO Unit := do
+  IO.println ("blocked " ++ name)
+  (← IO.getStdout).flush
+  let never : IO.Promise Unit ← IO.Promise.new
+  discard <| IO.wait never.result?
+  never.resolve ()
+  invalid
+
+private def exercise (s : Commit.Service) (dir op point fault : String) (clock : IO.Ref Nat) : IO Unit := do
   let settings : Workers.Settings := {
     leaseMs := 100
-    simulate := fun src lookup => pure <| match op with
+    simulate := fun src lookup => pure <| match (if op == "barrier" then fault else op) with
       | "refuse" => if src == "mail.correct@1" then .refused else .normal
       | "refuse-release" => if src == "inventory.release@1" then .refused else .normal
       | "lost" => if lookup then .normal else .lostReply
@@ -111,13 +135,7 @@ private def exercise (s : Commit.Service) (dir op point : String) (clock : IO.Re
       | "inject" => late s
       | "expire" => clock.modify (· + 100)
       | "interrupt" => throw (IO.userError "interrupted")
-      | "barrier" =>
-        IO.println ("blocked " ++ name)
-        (← IO.getStdout).flush
-        let never : IO.Promise Unit ← IO.Promise.new
-        discard <| IO.wait never.result?
-        never.resolve ()
-        invalid
+      | "barrier" => barrier name
       | _ => pure () }
   let w ← manual s dir clock.get settings
   try
@@ -135,16 +153,21 @@ def main (args : List String) : IO Unit := do
   let some now := (rest.head?.getD "90000").toNat? | invalid
   let point := rest[1]?.getD ""
   let clock ← IO.mkRef now
-  let s ← start dir clock.get
+  let approval := fun name _ action => do
+    if op == "fence-barrier" && action == "approveRewind" && point == name then barrier name
+  let s ← start dir clock.get (pure true) {
+    prepared := approval "beforeApproval", beforeCommit := approval "ApprovalStaged"
+    afterCommit := approval "afterApproval" }
   try
     match op with
-    | "fence" => fence s booking
+    | "fence" | "fence-barrier" => fence s booking
+    | "gate-first" | "fence-first" => race s (op == "gate-first")
     | "background" => background s dir clock.get
     | "replay" => replay s; return
     | "retry" => retry s
     | "gates" => gates s
     | "late" => late s
-    | _ => exercise s dir op point clock
+    | _ => exercise s dir op point (rest[2]?.getD "") clock
     let h ← state s
     IO.println (Public.itemJson ⟨booking.ref,h.row.stamp.epoch,h.visible⟩).compress
   finally s.stop

@@ -247,13 +247,25 @@ private def preview (d : Definition) (c : Cut) : Check (Array Step) := do
     throw {code := .notLanding}
   schedule d successes
 
+/-- Positive clearance of each gate capture, independent of landing and
+policy order. No decision or later refusal can override a successful fact.
+Run this after correlation so the planner retains its precise diagnostics. -/
+def Work.gateClear (w : Work) : Bool :=
+  w.adapter != "gate.admit@1" || (w.status == "complete" &&
+    w.facts.any (fun f => f.reconciliation == "applied") &&
+    w.facts.all fun f =>
+      match field (field f.evidence "outcome") "kind" with
+      | .str "error" => f.reconciliation == "applied"
+      | .str "unknown" => f.reconciliation == "resolved"
+      | _ => false)
+
 /-- Canonical bytes, not a bearer credential. Keep this entire plan private.
 The writer must rerun this function on an authoritative cut under its fence CAS. -/
 def planRewind (registry : Host.Resident.Registry) (cut : Cut) : Except String Plan := do
   let some pin := registry.pin? "booking" "1" | throw "Missing Booking pin"
   let d := (← registry.resolve pin).definition
   let result := match preview d cut with
-    | .ok steps => Result.ready steps
+    | .ok steps => if cut.effects.all Work.gateClear then Result.ready steps else Result.blocked review
     | .error b => Result.blocked b
   let identity ← J.canonical (json% {planner:"booking-rewind/1",definition:$(d),cut:$(cut),result:$(result)})
   return ⟨identity, result⟩

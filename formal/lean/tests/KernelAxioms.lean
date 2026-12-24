@@ -5,6 +5,7 @@ import Reprise.Proofs.Journal
 import Reprise.Proofs.Fork
 import Reprise.Proofs.Advance
 import Reprise.Proofs.Host
+import Reprise.Proofs.Recovery
 import Reprise.Proofs.Verification
 import Reprise.Proofs.Verification.Static.Order
 import Reprise.Proofs.Verification.Requests
@@ -15,9 +16,15 @@ import Reprise.Compiler.Policies
 
 /-! Audit every theorem (even private helpers) imported from the proof
 modules and recovery policy scheduler, not just selected entry points. -/
-open Lean
+open Lean Reprise.Recovery
 
 run_cmd do
+  let required := [``Safety.stale_or_blocked, ``Safety.admission_blocks,
+    ``Safety.completion, ``Safety.retry, ``Safety.refused, ``Safety.refused_stays,
+    ``Safety.changed_forward, ``Safety.no_repeat, ``Safety.correction,
+    ``Safety.resume, ``Safety.failed_mail]
+  let mut recovery : Nat := 0
+  let mut missing := required
   let header := (← getEnv).header
   let mut checked : Nat := 0
   let mut host : Nat := 0
@@ -32,6 +39,9 @@ run_cmd do
       if let .axiomInfo _ := decl then throwError "axiom in {mod}: {decl.name}"
       unless decl.isTheorem do continue
       checked := checked + 1
+      if mod == `Reprise.Proofs.Recovery then
+        recovery := recovery + 1
+        missing := missing.erase decl.name
       if (`Reprise.Proofs.Host).isPrefixOf mod then host := host + 1
       if (`Reprise.Proofs.Verification).isPrefixOf mod then verification := verification + 1
       if [``Reprise.Verification.Static.Order.paid, ``Reprise.Verification.Static.Order.cancelled].contains decl.name then
@@ -49,4 +59,5 @@ run_cmd do
   if verification == 0 then throwError "no verification theorems audited"
   if applications != 2 then throwError "missing Order theorem in axiom audit"
   if booking != 3 then throwError "missing Booking theorem in axiom audit"
-  logInfo m!"Audited {checked} theorems ({host} host, {verification} verification). Axioms: {used}."
+  unless missing.isEmpty do throwError "missing recovery theorems in axiom audit: {missing}"
+  logInfo m!"Audited {checked} theorems ({host} host, {verification} verification, {recovery} recovery). Axioms: {used}."

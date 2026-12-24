@@ -34,7 +34,7 @@ its disposition from the immutable attempt history on disk. -/
 def Remedy.observe (m : Remedy) (expired fresh : Bool) (outcome : Json) : Remedy :=
   let verdict := assess m.step m.attempts m.lookup expired fresh m.terminal outcome
   let reason := match verdict with | .review why => some why | _ => none
-  let terminal := if [.str "done",.str "error"].contains (field outcome "kind") then some outcome else m.terminal
+  let terminal := remember m.terminal outcome
   let observation := json% {effect:$(m.effect),forward:$(m.step.effect),adapter:$(m.step.src),
     request:$(m.step.request),attempt:$(m.attempts),mode:$(m.mode),expiresMs:$(m.expires),
     expired:$(expired),fresh:$(fresh),outcome:$(outcome)}

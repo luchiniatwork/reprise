@@ -249,8 +249,7 @@ def loadRecovery (db : Connection) (reg : Resident.Registry) (r : Root) : IO Run
       identity == plan.identity && accepted < a.expiresMs do invalid
   let current ← readEvidence db reg r
   unless current.entries.take original.entries.size == original.entries do invalid
-  let effects := if phase == "resumed" then current.effects.take original.effects.size else current.effects
-  let fresh := toJson effects == toJson original.effects && current.conflicts == original.conflicts
+  let fresh := Recovery.Execution.sameForward phase original current
   let mut b ← fenceBoundary reg source
   let mut chain := #[b.evidence a id accepted]
   let mut confirmed : Array Json := #[]

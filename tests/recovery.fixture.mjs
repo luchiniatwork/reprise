@@ -70,13 +70,27 @@ export function cuts(d) {
   add('reserved', through(2), example.reserved);
   add('notifying', through(3), 'pending');
   add('confirmed', through(4), example.confirmed);
-  add('admitting', through(5), 'pending');
+  add('admitting', through(5), example.admitting);
   add('admitted', through(6), example.admitted);
-  add('unknownGate', [...through(5), { kind: 'unknown', id: 'entry', generation: 3 }], 'unknown');
+  const waiting = [...through(5), { kind: 'unknown', id: 'entry', generation: 3 }];
+  add('unknownGate', waiting, 'unknown');
+  add('lateAdmission', [...waiting, inputs[6]], example.admitted);
+  add('gateCleared', [...waiting, { ...retry.turns[11].input, generation: 3 }], example.confirmed);
+  add('claimedGate', through(5), 'unknown', c => {
+    const lease = claim(1);
+    Object.assign(c.effects[2], { status: 'claimed', claim: lease.claim, expiresMs: lease.expiresMs,
+      attempts: 1, claims: [lease] });
+  });
+  add('bufferedAdmission', through(5), 'review', c => {
+    const fact = history(d, through(6)).effects[2].facts[0];
+    Object.assign(c.effects[2], { status: 'paused', attempts: 1, claims: [claim(1)],
+      facts: [{ ...fact, consumedPosition: null, reconciliation: 'pending' }] });
+  });
   add('unknownMail', [...through(3), { kind: 'unknown', id: 'notice', generation: 2 }], 'unknown');
   add('refusedMail', [...through(3), { ...retry.turns[7].input, generation: 2 }], example.reserved);
   const retried = retry.turns.filter(t => t.expect['/outcome'] !== 'stale').map(t => t.input);
   add('retry', retried.slice(0, 11), 'ready'); // reserve, notice and gate each refused once
+  add('retryPending', retried.slice(0, -1), 'pending');
   add('retryAdmitted', retried, 'boundary');
   add('staleRefusal', retry.turns.slice(0, 6).map(t => t.input), 'review');
   const delayed = [0, 3, 4, 11, 15].map(i => correlation.turns[i].input);

@@ -5,6 +5,7 @@ execution_src=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 check_execution() {
   link_host "$execution_src/Driver.lean" "$1" "$host_out/Fixture.o"
   python3 -B "$execution_src/check.py" "$1"
+  python3 -B "$execution_src/crash.py" "$1"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

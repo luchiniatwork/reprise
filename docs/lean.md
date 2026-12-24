@@ -1,6 +1,6 @@
 # Lean verification: coverage and open goals
 
-**Local implementation available.** The [Lean 4 kernel](../formal/lean/README.md) compiles and runs the same `statechart/1` definitions as TypeScript. The [Lean journal](../formal/lean/Runtime.md) supports replay, archives, forks and bounded exploration. The [native host](../formal/lean/host/README.md) implements the [milestone 3 actor protocol](../specs/protocol.md) locally. Live rewind remains a proposal.
+**Local implementation available.** The [Lean 4 kernel](../formal/lean/README.md) compiles and runs the same `statechart/1` definitions as TypeScript. The [Lean journal](../formal/lean/Runtime.md) supports replay, archives, forks and bounded exploration. The [native host](../formal/lean/host/README.md) implements the [milestone 3 actor protocol](../specs/protocol.md) locally. Live rewind is limited to the [private Booking simulation](../specs/recovery.md).
 
 Follow the [verification commands](../README.md#milestone-3-checks). The Lean suite builds the conformance CLI, checks proofs and their axiom dependencies, and compares implementations. The separate host suite builds the server and native drivers.
 
@@ -74,9 +74,18 @@ Keep progress claims separate: eventual catch-up needs assumptions about reconne
 
 ### 4. Live recovery
 
-Model planning, approval, fencing, reconciliation and execution separately. Prove that a stale or blocked plan dispatches no remedies, unresolved admission prevents release, and a recorded admission blocks return to draft. Require evidence of release before sending a correction. Verify that failed correction cannot publish a clean draft or repeat a confirmed release.
+The [Booking safety proofs](../formal/lean/Reprise/Proofs/Recovery.lean) use the executable [planner and acceptance](../formal/lean/Reprise/Recovery.lean) and [reconciliation and progress gates](../formal/lean/Reprise/Recovery/Execution.lean). They cover decisions for the [private simulation](../specs/recovery.md#safety-boundary), not IO. The [axiom audit](../formal/lean/tests/KernelAxioms.lean) checks the whole proof module, including helper declarations.
 
-Run both paths: successful recovery appends revisions 5–8 without erasing revision 4; if `ADMIT` wins the race after preview, the old approval cannot authorize release, even while the gate receipt is delayed. Check the new epoch on resumption. Provider receipts are evidence under the adapter contract, not proof of physical events.
+| Gate | Checked implication in `Reprise.Recovery.Safety` | Matching checks |
+| --- | --- | --- |
+| New approval | `stale_or_blocked`: an expired offer, different identity or digest, or blocked plan fails `accepts`. `admission_clear` and `admission_blocks`: every gate capture in a ready plan must be complete with an applied refusal and no success. A pending or successful gate excludes approval of the whole return to draft. | [Planner cuts](../tests/recovery.fixture.mjs) include late admission, buffered success and a second gate after refusal. [Fence tests](../formal/lean/host/fence/Test.lean) change claims or conflicts without moving the head. |
+| Live forward evidence | `changed_forward`: a failed full effect or conflict comparison before resume permits only review or idle and prevents settlement from advancing. Approval expiry is **not** a live progress condition. | [Execution faults](../formal/lean/host/execution/check.py) inject late inventory before dispatch, after the provider and before resume. |
+| Ordering and resume | `correction` and `receipt`: the sole confirmed result must match the prerequisite release request. `resume` requires one validated success per approved step. `mail_receipt` checks the correction ID against the original. | [Executable fixtures](../formal/lean/tests/Recovery.lean) exercise a missing dependency, wrong reservation, original message ID and failed mail. |
+| Reconciliation | `completion` and `retry` require fresh evidence and a live lease. Retry requires bounded lookup with positive absence. `refused` and `refused_stays` exclude completion and retry, including after expiry and further lookups. `no_repeat`, `failed_mail` and `review` exclude another release or draft after failed correction. | [Process kills](../formal/lean/host/execution/crash.py) interrupt both remedies, including refused mail, lost replies and abandoned lookups. |
+
+Assume the host verifies authority, scope, root, pin, complete journal and cut, binds the accepted plan to the same run, and retains its exact steps and monotone confirmed prefix. Comparisons concern the executable canonical bytes and JSON predicates; the proofs do not certify parsing, hashing, the policy evaluator, database contents or provider behavior. A release receipt is evidence under the adapter contract, not proof of a physical event.
+
+The [native suite](../formal/lean/host/execution/README.md#process-kill-matrix) separately tests serialization, cold restart and epoch fencing with SQLite and the paired simulator. It races approval against `ADMIT` in both orders, checks revisions 5–8 without erasing revision 4, and attempts to complete new work with old-epoch evidence. These tests do not extend the fixed-epoch host proof above.
 
 ### 5. Cross-language conformance
 

@@ -8,10 +8,18 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-
 driver = sys.argv[1]
-example = json.loads(Path("examples/booking.rewind.json").read_text())
 release, correct = "inventory.release@1", "mail.correct@1"
+
+
+def decode(data):
+    try:
+        return json.loads(data)
+    except json.JSONDecodeError as exc:
+        raise AssertionError("invalid fixture JSON") from exc
+
+
+example = decode(Path("examples/booking.rewind.json").read_text())
 
 
 def run(directory, operation="step", ms=90000, point="", *, invalid=False):
@@ -19,9 +27,9 @@ def run(directory, operation="step", ms=90000, point="", *, invalid=False):
                             capture_output=True, text=True, timeout=10)
     if invalid:
         assert result.returncode != 0, result.stdout
-        return
+        return {}
     assert result.returncode == 0, (directory, operation, result.stderr)
-    return json.loads(result.stdout)
+    return decode(result.stdout)
 
 
 def rows(directory, sql, db="actors"):
@@ -76,30 +84,32 @@ def happy(root):
     assert len(remedies) == 2
     for i, (effect, forward, adapter, request, status, outcome) in enumerate(remedies):
         step = example["confirmed"]["steps"][i]
-        assert json.loads(effect) == ["t", "test", "booking/b42", 1, 5+i, 0, 0]
-        assert forward == step["effect"] and adapter == step["src"] and json.loads(request) == step["request"]
+        assert decode(effect) == ["t", "test", "booking/b42", 1, 5+i, 0, 0]
+        assert forward == step["effect"] and adapter == step["src"] and decode(request) == step["request"]
         assert status == "complete" and effects[2+i] == (effect, adapter, request, outcome)
         receipt = {"messageId": "M9"} if i else {"reservationId": "R7"}
-        assert json.loads(outcome) == {"kind": "done", "result": {}, "receipt": receipt}
+        assert decode(outcome) == {"kind": "done", "result": {}, "receipt": receipt}
     records = rows(d, "SELECT kind,outcome,evidence FROM journal ORDER BY position")
     assert len(records) == 9
-    before = json.loads(records[4][2])["decision"]
+    before = decode(records[4][2])["decision"]
     feed = rows(d, "SELECT seq,epoch,revision,before_projection,projection FROM feed ORDER BY seq")
     assert len(feed) == 9
+    b = None
     for revision in range(5, 9):
         kind, outcome, evidence = records[revision]
         assert (kind, outcome) == ("booking-recovery", "accepted")
-        b = json.loads(evidence)
+        b = decode(evidence)
         seq, epoch, rev, prior, visible = feed[revision]
         assert (seq, epoch, rev) == (revision+1, 2 if revision == 8 else 1, revision)
-        assert json.loads(prior) == json.loads(feed[revision-1][4]) == b["prior"]
-        assert json.loads(visible) == b["visible"]
+        assert decode(prior) == decode(feed[revision-1][4]) == b["prior"]
+        assert decode(visible) == b["visible"]
         assert b["before"]["clock"] == b["after"]["clock"]
         for counter in ("time", "generation", "occurrence", "incarnation"):
             assert b["after"]["snapshot"][counter] == before["snapshot"][counter]
+    assert b is not None
     assert b["facts"] == {"target": 0, "targetPosition": 0,
                           "residuals": [example["confirmed"]["steps"][1]["residual"]]}
-    assert b["after"]["snapshot"]["actors"] == json.loads(records[0][2])["decision"]["snapshot"]["actors"]
+    assert b["after"]["snapshot"]["actors"] == decode(records[0][2])["decision"]["snapshot"]["actors"]
     assert run(d, "replay")["value"] == ["confirmed"]
     assert rows(d, "SELECT kind,outcome,evidence FROM journal ORDER BY position") == records
     assert ledger(d) == effects and len(rows(d, "SELECT effect FROM outbox")) == 2
@@ -107,7 +117,7 @@ def happy(root):
     assert run(d, "retry")["epoch"] == "2" and run(d, "replay")["revision"] == "4"
     assert rows(d, "SELECT reconciliation,consumed_position FROM inbox WHERE provider_event='late/2'") == [
         ("review", None)]
-    assert json.loads(ledger(d)[-1][0]) == ["t", "test", "booking/b42", 2, 9, 0, 0]
+    assert decode(ledger(d)[-1][0]) == ["t", "test", "booking/b42", 2, 9, 0, 0]
 
     d = seed(root, "release-only", False)
     check_item(run(d), 4, "recovering", ["released"])
@@ -122,7 +132,7 @@ def faults(root):
     run(d)
     review(d, run(d, "refuse"), "refused", 7, ["released"])
     assert claims(d) == [(0, 1, "dispatch"), (1, 1, "dispatch")]
-    assert json.loads(ledger(d)[-1][3])["kind"] == "error"
+    assert decode(ledger(d)[-1][3])["kind"] == "error"
     d = seed(root, "no-release")
     review(d, run(d, "refuse-release"), "refused", 6, [])
     assert claims(d) == [(0, 1, "dispatch")]
@@ -183,7 +193,8 @@ def faults(root):
         assert len(ledger(d)) == 3
 
 
-with tempfile.TemporaryDirectory(dir=os.environ.get("REPRISE_TEST_DIR")) as scratch:
-    happy(Path(scratch))
-    faults(Path(scratch))
-print("Simulated Booking remedy execution, cold restart and private replay passed")
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=os.environ.get("REPRISE_TEST_DIR")) as scratch:
+        happy(Path(scratch))
+        faults(Path(scratch))
+    print("Simulated Booking remedy execution, cold restart and private replay passed")

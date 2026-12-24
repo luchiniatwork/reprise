@@ -68,6 +68,34 @@ pair past expiry and check lookups, not only the final public label.
   on abandoned claims become unknown before lookup. A refusal or unresolved
   lookup cannot advance to draft. No review resolution control exists.
 
-The [pure gates](../../Reprise/Recovery/Execution.lean) consume checked steps,
-receipts and a forward freshness comparison. The native checks exercise real
-storage and restarts, not a proof of IO or a power-loss guarantee.
+## Process-kill matrix
+
+The standalone script and `host/check-all.sh` also run [crash.py](crash.py).
+`gate-first` and `fence-first` queue both requests behind a held root stripe,
+then release it. In the first order the delayed gate response cannot reopen
+the stale approval. In the other, the command cannot cross the fence.
+
+Each scenario starts from a fresh, disposable pair. The harness waits for
+`blocked POINT`, sends `SIGKILL`, verifies the exit signal, checks both stopped
+databases and reopens the **same** pair. It never removes the WAL or reseeds
+an interrupted run. There are 36 kills:
+
+- 3 around approval (`fence-barrier` with `beforeApproval`, `ApprovalStaged`,
+  `afterApproval`). A rolled-back attempt leaves no key or work. A committed
+  approval survives loss of its reply and subsequent expiry.
+- 16 around claim, dispatch, provider and settlement for release and mail.
+  An unexpired abandoned claim must wait. Positive absence allows a same-key
+  dispatch. An existing result requires lookup, not another dispatch.
+- 6 in lost-reply, interrupted lookup and ambiguous lookup cases. `barrier`
+  takes an optional final fixture mode (`lost`, `unavailable` or `refuse`).
+- 4 after simulated mail refusal through settlement. Reopening cannot repeat
+  release or publish draft. The public label retains `released`.
+- 4 with changed inventory evidence, including a provider result ahead of the
+  actor and all three `RecoveryReview` boundaries.
+- 3 around resume, followed by retries, replay, an old-epoch command, a late
+  old delivery and a new epoch-2 reservation.
+
+Check the [proof scope](../../../../docs/lean.md#4-live-recovery) separately.
+The matrix compares committed effects, attempts, observations, heads and
+public changes at selected cuts. One terminal row per stable simulator key
+is not an exactly-once delivery guarantee, a proof of IO or a power-loss test.

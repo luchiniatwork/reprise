@@ -168,6 +168,14 @@ function evidence(d: Definition, c: Cut) {
   return ledger.successes;
 }
 
+// Each gate needs positive clearance, independent of landing and policy order.
+function gateClear(w: Work) {
+  return w.adapter !== 'gate.admit@1' || (w.status === 'complete' &&
+    w.facts.some(f => f.reconciliation === 'applied') && w.facts.every(f =>
+      (f.evidence.outcome.kind === 'error' && f.reconciliation === 'applied') ||
+      (f.evidence.outcome.kind === 'unknown' && f.reconciliation === 'resolved')));
+}
+
 function preview(d: Definition, c: Cut): Step[] {
   const snapshot = replay(d, c);
   const successes = evidence(d, c);
@@ -189,7 +197,7 @@ function preview(d: Definition, c: Cut): Step[] {
     steps.push({ policy: id, effect: s.effect, src: policy.with, request, after,
       residual: policy.mode === 'remedy' ? policy.residual : null });
   }
-  if (!steps.length || steps.length !== successes.size) stop('review');
+  if (!steps.length || steps.length !== successes.size || !c.effects.every(gateClear)) stop('review');
   return steps;
 }
 

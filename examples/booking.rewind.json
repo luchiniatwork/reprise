@@ -50,6 +50,18 @@
     ],
     "block": null
   },
+  "failedCorrection": {
+    "revision": "7", "epoch": "1", "value": ["needsReview"], "tags": ["released"], "seatId": "A1"
+  },
+  "admitting": {
+    "status": "blocked",
+    "steps": [],
+    "block": {
+      "code": "pending",
+      "effect": "[\"t\",\"test\",\"booking/b42\",1,5,0,0]",
+      "reason": null
+    }
+  },
   "admitted": {
     "status": "blocked",
     "steps": [],

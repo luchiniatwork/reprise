@@ -1,18 +1,36 @@
 import Reprise.Recovery
 
 /-! Pure gates for the pinned, simulated Booking run. The host supplies a
-verified ready plan, lease ownership and the result of comparing the entire
-forward cut with the approved one. Neither provider nor storage IO here. -/
+verified ready plan, lease ownership and the entire forward cut.
+Neither provider nor storage IO here. -/
 open Lean
 namespace Reprise.Recovery.Execution
 open Reprise.Runtime (field)
+
+/-- The host verifies journal entries and boundaries separately. Never
+truncate live effects; only a resumed run may have new-epoch work. -/
+def sameForward (phase : String) (original current : Cut) : Bool :=
+  let effects := if phase == "resumed" then current.effects.take original.effects.size else current.effects
+  toJson effects == toJson original.effects && current.conflicts == original.conflicts
+
+/-- Discriminate the tag explicitly. Lean's opaque JSON comparator checks
+whole payloads, but is not a proof of disjoint outcome constructors. -/
+def kind (answer : Json) : Option String := (field answer "kind").getStr?.toOption
+
+def agrees (a b : Json) : Bool := kind a == kind b && a == b
+
+/-- Keep an expired terminal observation across inconclusive lookups. -/
+def remember (prior : Option Json) (answer : Json) : Option Json :=
+  match kind answer with
+  | some "done" | some "error" => some answer
+  | _ => prior
 
 /-- The binding success shapes are closed. A release for a different
 reservation and a replay of the original confirmation are not remedies. -/
 def success (step : Step) (answer : Json) : Bool :=
   let request := toJson step.request
   let receipt := field answer "receipt"
-  answer == (json% {kind:"done",result:{},receipt:$(receipt)}) &&
+  agrees answer (json% {kind:"done",result:{},receipt:$(receipt)}) &&
     match step.src with
     | "inventory.release@1" =>
       receipt == request && Runtime.keys receipt ["reservationId"] &&
@@ -63,14 +81,14 @@ cannot commit progress. A lookup must agree with any earlier terminal fact. -/
 def assess (step : Step) (attempt : Nat) (lookup expired fresh : Bool)
     (prior : Option Json) (answer : Json) : Verdict :=
   if !fresh then .review "forwardChanged"
-  else if answer == (json% {kind:"unknown"}) then
+  else if agrees answer (json% {kind:"unknown"}) then
     if lookup && !expired then .review "ambiguousLookup" else .lookup
-  else if prior.any (· != answer) then .review "conflict"
+  else if prior.any (!agrees · answer) then .review "conflict"
   else if expired then .lookup
-  else if answer == (json% {kind:"absent"}) then
+  else if agrees answer (json% {kind:"absent"}) then
     if lookup && attempt < 4 then .retry else .review "noSafeRetry"
   else if success step answer then .complete
-  else if answer == (json% {kind:"error",error:{code:"REFUSED"}}) then .review "refused"
+  else if agrees answer (json% {kind:"error",error:{code:"REFUSED"}}) then .review "refused"
   else .review "invalidReceipt"
 
 end Reprise.Recovery.Execution
