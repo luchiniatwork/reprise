@@ -95,7 +95,7 @@ The suite runs serially. After isolated [transport](transport/check.sh)
 and [SQLite](sqlite/check.sh) probes, it shares one host build across
 [store](store/README.md), [commit](commit/README.md), [workers](workers/README.md),
 [public API](public/README.md), Booking, [private simulated rewind](execution/README.md),
-[Bun client](client/check.mjs),
+[Bun client](client/check.mjs), [two-client recovery](client/recovery.mjs),
 [crash and restore](crash/README.md) and [parity](bench/README.md#checks-before-samples)
 drivers. Parity runs `--check` only. The host uses the
 [pinned SQLite 3.54.0 with the WAL reset fix](sqlite/README.md#pins-and-linkage).
@@ -143,6 +143,11 @@ Nix headers or test-only Python packages. Do not add them to the private CLI.
 
 - Client: use the normal executable. No worker gate is needed; consume all
   durable changes even if the latest read is already at `confirmed`.
+- [Booking recovery](../../../src/remote/README.md#simulated-booking-recovery): a separate
+  test listener uses the same authority and manual simulated scans. The
+  private fixture approves and replays only while that listener is stopped.
+  Use fresh schema-2 stores and their paired simulators, never a user database.
+  There is no upgrade or public recovery endpoint.
 - Crash driver: `import Native`, `open Reprise.Host`, then
   `Native.withHost state run workers tests` with private `Workers.Settings`
   (including `nowMs`) and `Commit.TestHooks`. `run s a w` may serve with

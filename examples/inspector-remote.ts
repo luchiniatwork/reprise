@@ -1,5 +1,5 @@
 import { browserReader } from '../src/remote/http.ts';
-import { RemoteError, type Filter, type Item, type Ref } from '../src/remote/wire.ts';
+import { activeLeaf, bookingProgress, RemoteError, type Filter, type Item, type Ref } from '../src/remote/wire.ts';
 
 const bearer = document.querySelector<HTMLInputElement>('#bearer')!;
 const query = document.querySelector<HTMLSelectElement>('#query')!;
@@ -32,10 +32,23 @@ function render(item: Item) {
   const card = document.createElement('article');
   const heading = document.createElement('h3');
   heading.textContent = `${item.ref} · ${item.machine} v${item.version} · epoch ${item.epoch} · r${item.revision}`;
+  card.append(heading);
+  if (item.machine === 'booking') {
+    const phase = bookingProgress(item);
+    const summary = document.createElement('p');
+    if (phase === 'needsReview') {
+      summary.textContent = `Review required. Last confirmed recovery step: ${item.tags[0] ?? 'none'}.`;
+    } else if (phase) {
+      summary.textContent = `Recovery in progress: ${phase}. The seat shown is the original seat.`;
+    } else if (activeLeaf(item, 'draft') && item.view.seatId === null) {
+      summary.textContent = 'Draft. No seat selected.';
+    }
+    if (summary.textContent) card.append(summary);
+  }
   const detail = document.createElement('pre');
   const { status, value, paths, tags, view } = item;
   detail.textContent = JSON.stringify({ status, value, paths, tags, view }, null, 2);
-  card.append(heading, detail);
+  card.append(detail);
   return card;
 }
 function filter(): Filter {

@@ -4,7 +4,7 @@ Compile a JSON statechart, record a run, then replay or fork it locally. The [in
 
 **One format, one set of decision rules.** In `statechart/1`, `/1` identifies the JSON format version. [Booking](examples/booking.machine.json) has just a root actor. [Proof](examples/proof.machine.json) adds parallel regions, children and timers without changing the format or API. A machine’s own `version` identifies its business definition: [Order](examples/order.machine.json) is version 2 and still uses `statechart/1`.
 
-For a shared run, use the [milestone 3 host](#run-the-native-host) and [TypeScript client](src/remote/README.md). The host persists decisions and runs simulated workers. Production providers, live rewind and cross-language SDKs remain [roadmap work](docs/roadmap.md).
+For a shared run, use the [native host](#run-the-native-host) and [TypeScript client](src/remote/README.md). The host persists decisions and runs simulated workers. The [Booking recovery demo](src/remote/README.md#simulated-booking-recovery) returns a confirmed booking to draft without erasing the original confirmation. No production providers, public rewind controls or cross-language SDKs.
 
 ## Verify a machine
 
@@ -42,11 +42,11 @@ The head and cursor show public projections. Private inspection includes inputs,
 
 ## Run the native host
 
-Follow the [build, provision and restart instructions](formal/lean/host/README.md) on trusted local disk. One Lean process owns HTTP and WebSocket via [Boost.Beast FFI](formal/lean/host/transport/README.md), runs decisions and commits each turn to [SQLite](formal/lean/host/store/README.md). No JavaScript gateway or private CLI on the serving path. Keep the actor database and simulated provider ledger together. This is a loopback implementation, not a production deployment.
+Follow the [build, provision and restart instructions](formal/lean/host/README.md) on trusted local disk. One Lean process owns HTTP and WebSocket via [Boost.Beast FFI](formal/lean/host/transport/README.md), runs decisions and commits each turn to [SQLite](formal/lean/host/store/README.md). No JavaScript gateway or private CLI on the serving path. Start with a **fresh** schema-2 store; older actor databases are rejected, not upgraded. Keep the actor database and simulated provider ledger together. This is a loopback implementation, not a production deployment.
 
 - [Bun client](src/remote/README.md): create `booking/b42`, reserve A1, watch the show and subscribe to the booking. Wait for r2 before sending `CONFIRM`. The r3 receipt acknowledges the command; the simulated mail result takes the booking to r4. On a lost reply retry the identical request, not a new command.
 - [Remote inspector](src/remote/README.md#browser-reads): use the separate `inspector-remote.html` and script on a trusted same-origin HTTPS endpoint with a short-lived read-only credential. It reads authorized public snapshots on request, not private history or a live feed. The native listener does not terminate TLS. Plaintext is only for isolated loopback tests or the trusted private hop from TLS.
-- To exercise two clients, restart and missed updates without handling credentials, run the [native checks](#milestone-3-checks). See the [v1 protocol and limits](specs/protocol.md) before writing a client.
+- [Simulated recovery](src/remote/README.md#simulated-booking-recovery): run the [native checks](#milestone-3-checks) to see a disconnected phone catch up from confirmed r4 through release and correction to **epoch 2, draft r8**. Only the private test operator approves the rewind and replays r4 without sending mail. See the [v1 protocol and limits](specs/protocol.md) before writing a client.
 
 ## Try a booking
 
@@ -77,7 +77,7 @@ When calling the core directly, wrap public commands in `kind: 'event'` yourself
 
 ## Guides
 
-- [Framework proposal](specs/framework.md) — design goals, including future live recovery.
+- [Framework proposal](specs/framework.md) — design goals and the [implemented recovery subset](specs/recovery.md).
 - [Statechart contract](specs/core.md) — compiler, interpreter, binding schemas and JSON case format.
 - [Tree semantics](specs/extended.md) — parallel regions, history targets, deterministic owned children and virtual time.
 - [Local runtime](specs/runtime.md) — journal, verified replay, sandbox forks and bounded exploration.
@@ -125,7 +125,7 @@ bash formal/lean/check.sh
 bash formal/lean/host/check-all.sh
 ```
 
-The [flake](flake.nix) pins Lean with Lake, Bun and Node 24 for comparison. Flake checks cover a native smoke build and SQLite, not the application. The [Lean suite](formal/lean/README.md#build-and-check) checks proofs, axioms and conformance. The [host suite](formal/lean/host/README.md#native-checks-and-driver-integration) includes crash tests and parity preflight, not benchmark sampling. For both inspector walkthroughs, append the path to a trusted Chromium executable to the last command after building. Chromium is not in the flake. The flake also defines ARM64 Linux and Apple silicon macOS environments; this is not host validation on those platforms.
+The [flake](flake.nix) pins Lean with Lake, Bun and Node 24 for comparison. Flake checks cover a native smoke build and SQLite, not the application. The [Lean suite](formal/lean/README.md#build-and-check) checks proofs, axioms and conformance. The [host suite](formal/lean/host/README.md#native-checks-and-driver-integration) also runs the milestone 4 client demo, crash tests and parity preflight, not benchmark sampling. For both inspector walkthroughs, append the path to a trusted Chromium executable to the last command after building. Chromium is not in the flake. The flake also defines ARM64 Linux and Apple silicon macOS environments; this is not host validation on those platforms.
 
 ## Repository map
 

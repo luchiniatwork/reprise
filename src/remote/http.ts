@@ -67,7 +67,8 @@ export function session(origin: string, credential: string, revoke: () => void, 
   }
   async function get(ref: Ref): Promise<Item> {
     const result = await post(JSON.stringify({ v: 1, op: 'get', ref }));
-    if (result.op !== 'actor' || result.item.ref !== ref) throw new RemoteError('protocol');
+    if (result.op !== 'actor') throw new RemoteError('protocol');
+    checkItems({ ref }, [result.item]);
     return result.item;
   }
   async function window(filter: Filter, limit: number, page?: string) {

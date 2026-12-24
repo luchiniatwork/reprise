@@ -1,6 +1,6 @@
 # Rewindable statecharts
 
-The [local implementation](src/README.md) includes a compiler, interpreter, in-memory journal and inspector. Milestone 3 adds a [Lean-native host](formal/lean/host/README.md) with SQLite and simulated workers, plus a [Bun client and separate read-only inspector](src/remote/README.md). Live rewind and cross-language SDKs remain [roadmap work](docs/roadmap.md).
+The [local implementation](src/README.md) includes a compiler, interpreter, in-memory journal and inspector. Milestone 3 adds a [Lean-native host](formal/lean/host/README.md) with SQLite and simulated workers, plus a [Bun client and separate read-only inspector](src/remote/README.md). Milestone 4 adds a [local Booking recovery demo](src/remote/README.md#simulated-booking-recovery). Use only fresh disposable schema-2 stores and their paired simulators. No upgrades or public recovery controls. Production providers and cross-language SDKs remain [roadmap work](docs/roadmap.md).
 
 ## Git history
 
@@ -38,6 +38,6 @@ Run from the repository root with Bun 1.4.4 (pinned in `package.json`). Bun test
 
 For inspector changes, run `bun run build`. Open `build/examples/inspector.html` and follow the [inspector walkthrough](README.md#open-the-local-inspector).
 
-For native verification follow [milestone 3 checks](README.md#milestone-3-checks): the Lean proof and conformance suite and the Linux host suite are separate. The latter takes an optional Chromium path for the [browser walkthroughs](src/remote/README.md#checks).
+For native verification follow [the host checks](README.md#milestone-3-checks), including the two-client recovery test: the Lean proof and conformance suite and the Linux host suite are separate. The latter takes an optional Chromium path for the [browser walkthroughs](src/remote/README.md#checks).
 
 Only the [XState comparison](research/XSTATE.md) needs `bun install --frozen-lockfile` followed by `bun run probe:xstate`. Keep the `xstate5` and `xstate6` aliases confined to research.

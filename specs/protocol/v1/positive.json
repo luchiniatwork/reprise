@@ -269,6 +269,46 @@
         "view": {"showId":"S9","seatId":"A1"}
       }
     },
+    "fenced": {
+      "v": 1, "op": "snapshot", "sub": "b", "prev": "f_example4", "cursor": "f_example5",
+      "item": {
+        "ref": "booking/b42", "epoch": "1", "machine": "booking", "version": "1", "revision": "5",
+        "status": "active", "value": ["recovering"], "paths": ["recovering"], "tags": ["fenced"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
+    "released": {
+      "v": 1, "op": "snapshot", "sub": "b", "prev": "f_example5", "cursor": "f_example6",
+      "item": {
+        "ref": "booking/b42", "epoch": "1", "machine": "booking", "version": "1", "revision": "6",
+        "status": "active", "value": ["recovering"], "paths": ["recovering"], "tags": ["released"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
+    "corrected": {
+      "v": 1, "op": "snapshot", "sub": "b", "prev": "f_example6", "cursor": "f_example7",
+      "item": {
+        "ref": "booking/b42", "epoch": "1", "machine": "booking", "version": "1", "revision": "7",
+        "status": "active", "value": ["recovering"], "paths": ["recovering"], "tags": ["corrected"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
+    "draft": {
+      "v": 1, "op": "snapshot", "sub": "b", "prev": "f_example7", "cursor": "f_example8",
+      "item": {
+        "ref": "booking/b42", "epoch": "2", "machine": "booking", "version": "1", "revision": "8",
+        "status": "active", "value": ["draft"], "paths": ["draft"], "tags": [],
+        "view": {"showId":"S9","seatId":null}
+      }
+    },
+    "review": {
+      "v": 1, "op": "snapshot", "sub": "b", "prev": "f_example6", "cursor": "f_review",
+      "item": {
+        "ref": "booking/b42", "epoch": "1", "machine": "booking", "version": "1", "revision": "7",
+        "status": "active", "value": ["needsReview"], "paths": ["needsReview"], "tags": ["released"],
+        "view": {"showId":"S9","seatId":"A1"}
+      }
+    },
     "tag": {
       "v": 1,
       "op": "ready",

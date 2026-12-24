@@ -102,7 +102,26 @@ export function decode(name: 'ServerFrame' | 'Response', text: string): Frame | 
   } catch { throw new RemoteError('protocol'); }
 }
 
+export function activeLeaf(item: Item, name: string, tag?: string) {
+  return item.status === 'active' && item.value.length === 1 && item.value[0] === name
+    && item.paths.length === 1 && item.paths[0] === name
+    && (tag === undefined ? !item.tags.length : item.tags.length === 1 && item.tags[0] === tag);
+}
+
+// These labels belong to the host, not the chart. Check standalone baselines
+// too: the next edit may use a ready, enter or restored row as its predecessor.
+export function bookingProgress(item: Item) {
+  if (item.machine !== 'booking' || ![...item.value, ...item.paths].some(x => x === 'recovering' || x === 'needsReview')) return;
+  const tag = item.tags[0];
+  if (item.epoch === '1' && item.view.seatId !== null) {
+    if (activeLeaf(item, 'recovering', tag) && (tag === 'fenced' || tag === 'released' || tag === 'corrected')) return tag;
+    if (activeLeaf(item, 'needsReview', tag) && (!tag || tag === 'released' || tag === 'corrected')) return 'needsReview';
+  }
+  throw new RemoteError('protocol');
+}
+
 export function checkItems(target: Target, items: Item[]) {
+  items.forEach(bookingProgress);
   if ('ref' in target) {
     if (items.length !== 1 || items[0].ref !== target.ref) throw new RemoteError('protocol');
     return;

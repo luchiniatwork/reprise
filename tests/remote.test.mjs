@@ -120,6 +120,148 @@ test('disconnect during a command cannot acknowledge success; token expiry clear
   db.close();
 });
 
+const readyAt = ({ item, cursor }) => ({ ...frame.reserved, items: [item], cursor });
+const asUpdate = message => ({ ...message, op: 'update' });
+const recovery = [frame.fenced, frame.released, frame.corrected, frame.draft];
+
+test('direct and watch apply one contiguous recovery, including the epoch change, exactly once', () => {
+  const c = start(), root = [], show = [];
+  c.subscribe(req.get.ref, v => root.push(v));
+  c.watch(req.byShow.filter, v => show.push(v));
+  const [ws] = sockets;
+  ws.open();
+  for (const i of [0, 1]) ws.push(i, readyAt(frame.confirmed));
+  for (const entry of [...recovery, frame.draft]) {
+    ws.push(0, entry);
+    ws.push(1, asUpdate(entry));
+  }
+  assert.deepEqual(root, show);
+  assert.deepEqual(root.slice(2), recovery.map(({ item }) => ({ status: 'change', stale: false, items: [item] })));
+  ws.push(0, { ...frame.notifying, prev: frame.draft.cursor, item: { ...frame.notifying.item,
+    value: ['reserving'], paths: ['reserving'], epoch: '2', revision: '9' } });
+  assert.equal(root.at(-1).items[0].revision, '9');
+});
+
+test('durable release-only shortcut requires the observed reserved source, not a revision guess', async () => {
+  // A refused notice can bring reserved back at r4. Both histories have the same release item.
+  const reserved = { ...frame.reserved.items[0], revision: '4' };
+  const draft = { ...frame.draft, prev: frame.released.cursor, item: { ...frame.draft.item, revision: '7' } };
+  for (const source of [reserved, frame.confirmed.item]) {
+    const db = new Database(':memory:'), resume = owner(sqliteResume(db));
+    const a = start({ resume });
+    a.subscribe(req.get.ref, () => {});
+    a.watch(req.byShow.filter, () => {});
+    const first = sockets.at(-1);
+    first.open();
+    for (const i of [0, 1]) {
+      first.push(i, readyAt({ ...frame.confirmed, item: source }));
+      for (const step of recovery.slice(0, 2)) first.push(i, i ? asUpdate(step) : step);
+    }
+    a.disconnect();
+    globalThis.fetch = async () => reply({ v: 1, op: 'actor', item: draft.item });
+    for (const watch of [false, true]) {
+      const b = start({ resume }), views = [];
+      const listen = v => views.push(v);
+      if (watch) b.watch(req.byShow.filter, listen); else b.subscribe(req.get.ref, listen);
+      const next = sockets.at(-1);
+      next.open();
+      assert.equal(next.sent[0].after, frame.released.cursor);
+      next.push(0, { ...frame.resumed, cursor: frame.released.cursor });
+      assert.equal(views.at(-1).stale, true);
+      next.push(0, watch ? asUpdate(draft) : draft);
+      if (source === reserved) {
+        if (watch) {
+          assert.equal(views.at(-1).stale, true);
+          next.push(0, { ...frame.synced, prev: draft.cursor });
+        }
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(views.at(-1), { status: 'synced', stale: false, items: [draft.item] });
+      } else assert.equal(views.at(-2).status, 'reset');
+      b.disconnect();
+    }
+    db.close();
+  }
+});
+
+test('review can retain or record progress but cannot resume, even with a success tag', () => {
+  for (const [prior, tags] of [[frame.fenced, []], [frame.fenced, ['released']], [frame.released, ['released']],
+    [frame.released, ['corrected']], [frame.corrected, ['corrected']]]) {
+    const c = start(), views = [];
+    c.subscribe(req.get.ref, v => views.push(v));
+    const ws = sockets.at(-1);
+    ws.open(); ws.push(0, readyAt(prior));
+    const revision = Number(prior.item.revision) + 1;
+    const item = { ...frame.review.item, tags, revision: String(revision) };
+    ws.push(0, { ...frame.review, prev: prior.cursor, item });
+    assert.deepEqual(views.at(-1), { status: 'change', items: [item], stale: false });
+    ws.push(0, { ...frame.draft, prev: frame.review.cursor, item: { ...frame.draft.item, revision: String(revision + 1) } });
+    assert.equal(views.at(-2).status, 'reset');
+    c.disconnect();
+  }
+});
+
+test('bad recovery edges, gaps, audience mismatches and epoch jumps discard the pair before disclosure', () => {
+  const { corrected, draft, released, fenced, confirmed } = frame;
+  const changed = patch => ({ ...draft, item: { ...draft.item, ...patch } });
+  const cases = [
+    [corrected, { ...draft, prev: 'f_wrong' }], [corrected, changed({ revision: '9' })],
+    [corrected, changed({ epoch: '3' })], [corrected, changed({ epoch: '1' })],
+    [corrected, changed({ status: 'done' })], [corrected, changed({ value: ['reserved'] })],
+    [corrected, changed({ paths: ['draft', 'confirmed'] })], [corrected, changed({ tags: ['corrected'] })],
+    [corrected, changed({ view: corrected.item.view })], [corrected, changed({ ref: 'booking/other' })],
+    [corrected, changed({ view: { showId: 'S8', seatId: null } })],
+    [draft, { ...confirmed, prev: draft.cursor, item: { ...confirmed.item, revision: '9' } }],
+    [confirmed, { ...fenced, item: { ...fenced.item, epoch: '2' } }],
+    [confirmed, { ...fenced, item: { ...fenced.item, tags: ['released'] } }],
+    [fenced, { ...released, item: { ...released.item, tags: ['corrected'] } }],
+    [fenced, { ...released, item: { ...released.item, view: { showId: 'S9', seatId: 'A2' } } }],
+    [released, { ...changed({ revision: '7' }), prev: released.cursor }], // joined mid-run
+    [confirmed, { ...changed({ revision: '5' }), prev: confirmed.cursor }],
+    [confirmed, { ...fenced, item: { ...fenced.item, revision: '6' } }],
+  ];
+  for (const watch of [false, true]) for (const [before, bad] of cases) {
+    const db = new Database(':memory:'), views = [], c = start({ resume: owner(sqliteResume(db)) });
+    const listen = v => views.push(v);
+    if (watch) c.watch(req.byShow.filter, listen); else c.subscribe(req.get.ref, listen);
+    const ws = sockets.at(-1);
+    ws.open(); ws.push(0, readyAt(before));
+    ws.push(0, watch ? asUpdate(bad) : bad);
+    ws.push(0, draft); // queued on the fenced socket
+    assert.deepEqual(views.map(v => v.status), ['connecting', 'ready', 'reset', 'offline']);
+    assert.equal(db.query('SELECT count(*) n FROM reprise_views').get().n, 0);
+    c.disconnect(); db.close();
+  }
+});
+
+test('read-only snapshots and fresh feeds reject malformed host progress', async () => {
+  const c = start(), views = [];
+  c.subscribe(req.get.ref, v => views.push(v));
+  const [ws] = sockets;
+  ws.open();
+  globalThis.location = new URL(options.origin);
+  const reader = browserReader(options.token);
+  for (const patch of [{ epoch: '2' }, { status: 'done' }, { paths: ['confirmed'] }, { tags: ['fenced', 'released'] },
+    { tags: ['awaiting-entry'] }, { view: frame.draft.item.view }]) {
+    const item = { ...frame.fenced.item, ...patch };
+    globalThis.fetch = async () => reply({ v: 1, op: 'actor', item });
+    await assert.rejects(reader.get(item.ref), { code: 'protocol' });
+    globalThis.fetch = async () => reply({ v: 1, op: 'page', items: [item], next: null });
+    await assert.rejects(reader.find(req.byShow.filter), { code: 'protocol' });
+  }
+  reader.close();
+  ws.push(0, readyAt({ ...frame.review, item: { ...frame.review.item, tags: ['fenced'] } }));
+  assert.deepEqual(views.map(v => v.status), ['connecting', 'reset', 'offline']);
+});
+
+test('a watch refill cannot smuggle an epoch change for a retained row', () => {
+  const c = start(), views = [];
+  c.watch(req.byShow.filter, v => views.push(v));
+  const [ws] = sockets;
+  ws.open(); ws.push(0, readyAt(frame.confirmed));
+  ws.push(0, { ...frame.window, prev: frame.confirmed.cursor, items: [frame.draft.item] });
+  assert.equal(views.at(-2).status, 'reset');
+});
+
 test('multiplex Order watches: update, enter, leave, atomic refill, duplicate and cancellation', () => {
   const c = start(), tag = [], state = [], one = [];
   const cancel = c.watch(req.tag.filter, v => tag.push(v));

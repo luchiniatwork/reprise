@@ -55,6 +55,21 @@ def seed(port, token):
     conn.close()
 
 
+def recover(state, driver, review):
+    # Before starting Native only. No browser request invokes this driver.
+    policy = state / 'policy.json'
+    records = parse(policy.read_text())
+    for record in records:
+        record['tenant'] = 't'
+    policy.write_text(json.dumps(records))
+    operations = ['seed', 'fence', 'step'] + (['refuse'] if review else ['step', 'step'])
+    for op in operations:
+        subprocess.run([driver, state, op, '1000' if op in ('seed', 'fence') else '90000'],
+                       check=True, timeout=10, stdout=subprocess.DEVNULL)
+    frames = parse(Path('specs/protocol/v1/positive.json').read_text())['ServerFrame']
+    return frames['review' if review else 'draft']['item']
+
+
 class Browser:
     def __init__(self, proc):
         self.proc = proc
@@ -102,7 +117,20 @@ class Browser:
             await asyncio.sleep(.025)
         raise AssertionError('Timed out: ' + expression)
 
-    async def walkthrough(self, origin, token):
+    async def check_item(self, item):
+        if not item:
+            return
+        assert await self.evaluate('rows.querySelectorAll("article").length') == 1
+        assert await self.evaluate('rows.querySelector("h3").innerText') == (
+            f'booking/b42 · booking v1 · epoch {item["epoch"]} · r{item["revision"]}')
+        assert await self.evaluate('JSON.parse(rows.querySelector("pre").textContent)') == {
+            k: item[k] for k in ('status', 'value', 'paths', 'tags', 'view')}
+        summary = await self.evaluate('rows.querySelector("p").textContent')
+        assert summary == ('Draft. No seat selected.' if item['epoch'] == '2' else
+                           'Review required. Last confirmed recovery step: released.')
+        assert await self.evaluate('!rows.querySelector("button,input,a") && document.body.scrollWidth <= innerWidth')
+
+    async def walkthrough(self, origin, token, expected):
         target = await self.call('Target.createTarget', url='about:blank')
         self.session = (await self.call('Target.attachToTarget', targetId=target['targetId'], flatten=True))['sessionId']
         await self.call('Page.navigate', url=(BUILD / 'inspector.html').as_uri())
@@ -125,6 +153,7 @@ class Browser:
         await self.until('!refresh.disabled')
         assert await self.evaluate('''rows.innerText.includes('booking/b42') && !rows.innerText.includes('C7')
           && !bearer.value && document.activeElement === refresh && document.body.scrollWidth <= innerWidth''')
+        await self.check_item(expected)
         await self.call('Emulation.setVirtualTimePolicy', policy='advance', budget=31000)
         await self.until('document.getElementById("status").textContent.includes("Stale")')
         assert await self.evaluate('!rows.innerText')
@@ -132,6 +161,7 @@ class Browser:
         await self.until('rows.innerText.includes("booking/b42")')
         await self.evaluate('query.value="booking";query.onchange();document.getElementById("argument").value="S9";refresh.click()')
         await self.until('rows.innerText.includes("booking/b42")')
+        await self.check_item(expected)
         await self.evaluate('query.value="all";query.onchange();refresh.click()')
         await self.until('document.getElementById("status").textContent.includes("denied")')
         assert await self.evaluate('!rows.innerText && !bearer.value && !bearer.disabled && disconnect.disabled')
@@ -143,8 +173,9 @@ class Browser:
         print('PASS same-origin HTTPS get, stale, refresh, find, denial, disconnect, labels, mobile width and reduced motion')
 
 
-async def run(folder):
+async def run(folder, chromium, driver=None, review=False):
     state = provision(folder)
+    expected = recover(state, driver, review) if driver else None
     records = {x['principal']: x['token'] for x in parse((state / 'policy.json').read_text())}
     ctx, pin = certificate(folder)
 
@@ -159,16 +190,19 @@ async def run(folder):
         try:
             assert host.stdout
             port = int((await host.stdout.readline()).split()[1])
-            seed(port, records['phone'])
+            if not driver:
+                seed(port, records['phone'])
             # Chromium CDP on inherited pipes only. No listening debugger or shared profile.
             chrome = await asyncio.create_subprocess_exec('bash', '-c', 'exec "$@" 3<&0 4>&1 >/dev/null', '_',
-                *sys.argv[2:], '--headless', '--remote-debugging-pipe', '--no-first-run', '--disable-extensions',
+                *chromium, '--headless', '--remote-debugging-pipe', '--no-first-run', '--disable-extensions',
                 '--disable-sync', '--disable-background-networking', '--disable-gpu', '--no-proxy-server',
                 '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--user-data-dir=' + str(folder / 'profile'),
                 '--ignore-certificate-errors-spki-list=' + pin, 'about:blank', stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=1024 * 1024)
             try:
-                await Browser(chrome).walkthrough(origin, records['inspector'])
+                await Browser(chrome).walkthrough(origin, records['inspector'], expected)
+                if expected:
+                    print('PASS read-only Booking', expected['value'][0], 'epoch', expected['epoch'], 'r' + expected['revision'])
             finally:
                 assert chrome.stdin
                 chrome.stdin.close()
@@ -179,6 +213,12 @@ async def run(folder):
 
 
 if __name__ == '__main__':
+    if not __debug__:
+        raise RuntimeError('Assertions required')
     os.umask(0o077)
-    with tempfile.TemporaryDirectory() as scratch:
-        asyncio.run(asyncio.wait_for(run(Path(scratch).resolve()), 45))
+    recovery = sys.argv[2] == '--recovery'
+    driver = sys.argv[3] if recovery else None
+    chromium = sys.argv[4:] if recovery else sys.argv[2:]
+    for review in ([False, True] if recovery else [False]):
+        with tempfile.TemporaryDirectory() as scratch:
+            asyncio.run(asyncio.wait_for(run(Path(scratch).resolve(), chromium, driver, review), 45))

@@ -1,4 +1,4 @@
-# Reactive actor protocol · milestone 3
+# Reactive actor protocol · v1
 
 **V1 contract and [local implementation](../formal/lean/host/README.md).** One Lean-native process owns HTTP, WebSocket, decisions and SQLite transactions. No JS gateway. The [private CLI](../formal/lean/README.md#private-server-integration) is for conformance, not network ingress. The [local runtime](runtime.md) and inspector are unchanged. This contract adds neither a machine format nor a new interpreter.
 
@@ -136,6 +136,17 @@ The private [simulated Booking fence](recovery.md#native-acceptance-local-simula
 
 Acceptance installs only the fence. The [simulated worker](recovery.md#remedy-execution-and-resume) publishes later success boundaries only for validated receipts, in order. A reserved-only recovery skips correction. Resume is the **only** epoch transition: the next contiguous revision, incremented epoch and verified idle draft with cleared seat. See [the example](../examples/booking.rewind.json). Do not infer a release or correction from a request or an elapsed timeout.
 
+#### Applying recovery edits
+
+These rules apply both live and during catch-up. The host authorizes each observation as usual. Neither an epoch nor a progress tag grants access, proves a provider action or authorizes replay.
+
+- For a direct `snapshot` or watch `update`, require the current sub, cursor chain, same ref and **exactly** the next revision. Preserve the epoch except for the single transition below. A `window` can displace or refill rows, not change a retained row. `ready` and newly entering rows are authorized baselines, not evidence of earlier transitions.
+- For `booking@1` in epoch `"1"`, `reserved` or `confirmed` can become `recovering/fenced`, then `recovering/released`. Preserve the show and non-null seat throughout recovery. Only the confirmed path continues to `recovering/corrected`. `needsReview` is terminal; report the last confirmed tag (possibly a success recorded at the review boundary itself) or none. Never advance from review to draft.
+- Accept epoch `"1"` → `"2"` only from `recovering/corrected` or from `recovering/released` **on the reserved-only path**, to the same active Booking, `value` and `paths` both `["draft"]`, no tags, same show and null seat. Do not hard-code revisions: earlier attempts can vary. The client retains the observed public source (`reserved` or `confirmed`) with that row and cursor through fence and release, not in wire items. If attached mid-run and the released → draft shortcut cannot be distinguished, discard the pair and request a fresh authorized `ready` rather than assuming no mail was required.
+- On an invalid transition or gap do not publish or persist the incoming row. Clear that pair, fence queued frames and reopen without `after`. Revocation still purges the session. Persist valid rows with their cursor **before** notification. After `resumed`, keep data stale until the direct stream matches a fresh authorized `get` (the read never moves the cursor), or the watch receives its ordered `synced`. Neither an epoch change nor a matching watch window completes synchronization.
+
+[Public frames](protocol/v1/positive.json) continue `confirmed` through `fenced`, `released`, `corrected` and `draft`. The private operator can separately verify the original r4 prefix on the stopped disposable pair without workers. No history or replay request is available to clients.
+
 ### Order migration fixture
 
 Only a trusted host operation may migrate the [v1 fixture](../examples/protocol/v1/order.machine.json) to [v2](../examples/order.machine.json). Require the pinned v1 fingerprint, epoch 1, r0 `pending` at tick 0, one idle root without pending work, children, timers or messages. Check the exact head. Initialize pinned v2 with unchanged `customerId`; require idle `open.awaitingPayment` at time 0 with no intents. Use that settled tree and projection with revision **1**, preserving ref, scope and epoch. No client event or second creation.
@@ -152,6 +163,7 @@ Record one conditional host journal boundary `order-1-to-2` with old/new fingerp
 ## Exit tests for the host
 
 - Create `booking/b42` for S9/C7, `RESERVE` A1, trusted R7, evict. Two real clients discover the cold actor by `showId`, watch and attach at r2. Race distinct `CONFIRM` IDs at epoch 1/r2. Exactly one r3 `notifying`, one 409 `conflict` at r3, one `notice` effect. Lose the winning reply, restart, retry unchanged: original r3 receipt, no new turn. Resume from r2. Only matching mail success M8 produces r4 `confirmed` in this trace. Recheck the r3 retry at r4.
+- On a fresh paired simulator, stop after r4, approve privately and reopen. Observe progress through epoch 2/r8 on both the desk's attached streams and the phone's durable r4 cursors. Compare the read-only inspector with public items. Replay r4 privately with unchanged provider evidence. Also check reserved-only recovery, fenced review, stale commands and a wrong-audience cursor.
 - Seed authorized sleeping v1 pending, v2 awaiting payment and completed v2 orders plus an inaccessible order. Counts all / tag `open` / version `2` state `open` = **3 / 2 / 1**. Migration: `update` / `enter` in the two open watches. `PAYMENT_RECEIVED` then `DISPATCHED`: `leave` in both on shipment, same ref still readable. Verify after restart, across pages and limited-window refill.
 - Exercise malformed bytes, forged controls, isolation, revocation, changed-ID payloads, rejected attempts, missed broadcasts, duplicates, gaps and reset. Crash around commit, dispatch and receipt. Compare Booking, Booking retry, Order and Proof to the [private reference histories](../docs/lean.md#experiment-long-running-lean-execution-service), including overdue timers, stale child success and receipt-only evidence changes. Run the [native checks](../README.md#milestone-3-checks) for these scenarios, not just the Bun fixtures. See the [crash matrix](../formal/lean/host/crash/README.md), [parity checks](../formal/lean/host/bench/README.md) and [single-root proof limits](../formal/lean/HostProofs.md).
 

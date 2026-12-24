@@ -42,7 +42,9 @@ python3 "$public_src/check.py" "$work/public"
 link_host "$host_src/vertical/Driver.lean" "$work/vertical"
 python3 "$host_src/vertical/check.py" "$work/server" "$work/vertical"
 bun "$host_src/client/check.mjs" "$work/server"
-if (( $# )); then python3 "$host_src/client/browser.py" "$work/server" "$@"; fi
+link_host "$host_src/client/Driver.lean" "$work/client"
+bun "$host_src/client/recovery.mjs" "$work/client" "$work/execution"
+if (($#)); then python3 "$host_src/client/browser.py" "$work/server" --recovery "$work/execution" "$@"; fi
 link_host "$host_src/crash/Driver.lean" "$work/crash"
 python3 "$host_src/crash/check.py" "$work/crash"
 
