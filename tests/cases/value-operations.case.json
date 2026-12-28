@@ -1,0 +1,35 @@
+{
+  "format": "statechart-case/1",
+  "name": "Private vectors: ordered set operations, exact arithmetic and atomic failure",
+  "machine": { "inline": {
+    "format": "statechart/1", "id": "SequenceOps", "version": "1",
+    "contextSchema": {
+      "v": "integers", "unique": "integers", "common": "integers", "rest": "integers", "where": "integers", "near": "integers",
+      "n": "integer", "value": "integer?", "invalid": "integer?", "overflow": "integer?"
+    },
+    "context": { "v": [4,2,4,7], "unique": [], "common": [], "rest": [], "where": [], "near": [], "n": 0, "value": null, "invalid": 0, "overflow": 1 },
+    "initial": "ready", "events": { "RUN": {}, "WRITE": { "i": "integer" } },
+    "states": { "ready": { "on": {
+      "RUN": { "guard": { "eq": [{ "slice": ["$context.v", 1, 3] }, { "pack": [2,4] }] }, "assign": [
+        {
+          "unique": { "unique": ["$context.v"] },
+          "common": { "intersect": ["$context.v", { "pack": [2,4] }] }, "rest": { "except": ["$context.v", { "pack": [2] }] },
+          "where": { "indices": ["$context.v", 3, 5] }, "near": { "neighbors": [{ "pack": [1,2,3,1,2,3,2,1] }, { "pack": [1,2] }] },
+          "n": { "add": [{ "max": ["$context.v"] }, { "indexOf": ["$context.v", 4] }] },
+          "v": { "append": [{ "removeAt": ["$context.v", 2] }, { "length": ["$context.v"] }] },
+          "invalid": { "div": [1,0] }, "overflow": { "add": [9007199254740991,1] }
+        },
+        { "value": { "mod": [{ "div": ["$context.n",2] },2] } }
+      ] },
+      "WRITE": { "assign": [{ "n": 9 }, { "v": { "put": ["$context.v", "$event.i", "$context.n"] }, "value": { "at": ["$context.v", "$event.i"] } }] }
+    } } }
+  } },
+  "compile": { "ok": true },
+  "turns": [
+    { "input": {}, "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/actors/0/context/v": [4,2,4,7] } },
+    { "input": { "kind": "event", "event": { "type": "RUN" } }, "expect": { "/outcome": "accepted", "/intents": [],
+      "/snapshot/actors/0/context": { "v": [4,2,7,4], "unique": [4,2,7], "common": [4,2], "rest": [4,7], "where": [0,2], "near": [2,1,3], "n": 7, "value": 1, "invalid": null, "overflow": null } } },
+    { "input": { "kind": "event", "event": { "type": "WRITE", "i": -1 } }, "expect": { "/outcome": "failed", "/error": "type", "/intents": [], "/snapshot/revision": 1, "/snapshot/actors/0/context/n": 7 } },
+    { "input": { "kind": "event", "event": { "type": "WRITE", "i": 2 } }, "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/actors/0/context/v": [4,2,9,4], "/snapshot/actors/0/context/value": 7 } }
+  ]
+}

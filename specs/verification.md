@@ -26,7 +26,7 @@ A companion describes what to **check**, not what the machine may do. Supply it 
 
 Use the [core JSON domain, names and versions](core.md#source-language). All members shown are required; no others are allowed. Match the root definition's `id` and business `version` exactly. `properties` is a nonempty ordered array. Each `id` is a unique name within the file. Both `when` and `assert` are conditions.
 
-Use [guard syntax and semantics](core.md#expressions-and-guards), including boolean literals, `not`, nonempty `and` and `or`, scalar `eq`, integer `gte` and `stateIn`. Only `$input.field` and `$context.field` on the **root** are available. Validate both operands and all branches, even when short-circuited. No event, worker result, error, receipt, request, child or draft scope. Two additional single-key conditions may appear anywhere a condition is allowed, not as scalar operands:
+Use [guard syntax and semantics](core.md#expressions-and-guards), including boolean literals, `not`, nonempty `and` and `or`, scalar `eq`, integer `gte` and `stateIn`. Only scalar `$input.field` and `$context.field` references on the **root** are available. Machine-only vector operations and arithmetic are not property syntax. Validate both operands and all branches, even when short-circuited. No event, worker result, error, receipt, request, child or draft scope. Two additional single-key conditions may appear anywhere a condition is allowed, not as scalar operands:
 
 - `previouslyIn: path` tests whether an earlier observation had that root path active.
 - `previouslyAccepted: type` tests whether an earlier observation accepted an external root event of that exact declared type. No wildcards or descriptor matching.

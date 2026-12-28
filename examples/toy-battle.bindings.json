@@ -1,0 +1,11 @@
+{
+  "format": "bindings/1",
+  "workers": {
+    "random.index@1": {
+      "request": { "size": "integer" },
+      "result": { "index": "integer" },
+      "error": {},
+      "receipt": {}
+    }
+  }
+}

@@ -36,7 +36,7 @@ async function standIn(message) {
   }
 }
 
-const full = { cases: 31, turns: 112, excludedNegatives: 0, compiles: 93, decisions: 336 };
+const full = { cases: 34, turns: 121, excludedNegatives: 0, compiles: 102, decisions: 363 };
 const bookings = { cases: 4, turns: 40, excludedNegatives: 0, compiles: 12, decisions: 120 };
 assert.deepEqual(await runCases(standIn), full);
 assert.deepEqual(await runCases(standIn, { booking: true }), bookings);
@@ -45,7 +45,7 @@ function interpreterOnly(request) {
   return standIn(request);
 }
 assert.deepEqual(await runCases(interpreterOnly, { compiledInput: true }), {
-  ...full, cases: 20, excludedNegatives: 11, compiles: 0,
+  ...full, cases: 22, excludedNegatives: 12, compiles: 0,
 });
 assert.deepEqual(await runCases(interpreterOnly, { booking: true, compiledInput: true }), { ...bookings, compiles: 0 });
 await assert.rejects(runCases(standIn, {}, []), /incomplete/);

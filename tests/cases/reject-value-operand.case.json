@@ -1,0 +1,11 @@
+{
+  "format": "statechart-case/1",
+  "name": "Reject a non-vector nested operand even under short circuit",
+  "machine": { "inline": {
+    "format": "statechart/1", "id": "BadOperand", "version": "1", "initial": "idle",
+    "states": { "idle": { "always": { "target": "idle", "guard": { "and": [false, { "gte": [{ "length": [42] }, 0] }] } } } }
+  } },
+  "compile": { "ok": false, "diagnostics": [
+    { "code": "type", "path": "/machine/states/idle/always/guard/and/1/gte/0/length/0" }
+  ] }
+}

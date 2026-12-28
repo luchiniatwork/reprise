@@ -133,7 +133,7 @@ instance : FromJson Actor where
       "input", "context", "history", "pending", "queue"]
     return ⟨← counter j "incarnation", ← nullableCounter j "parent", ← field j "slot",
       ← field j "owner", ← field j "fingerprint", ← field j "status", ← field j "value",
-      ← field j "input", ← field j "context", ← field j "history", ← field j "pending",
+      ← field j "input", ← J.readContext (← field j "context"), ← field j "history", ← field j "pending",
       ← field j "queue"⟩
 
 structure Snapshot where

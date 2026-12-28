@@ -18,6 +18,10 @@ bun scripts/verify.mjs --demo broken-order  # Expected exit 1: unpaid shipment a
 
 The first search is **Bounded**, not a proof. Follow the [machine verification guide](docs/verification/README.md) to replay the failure, check required worker IDs without a property file, or require Lean proofs for supported rules. The [custom Booking proof](formal/lean/Custom.md) is a separate, isolated specialist job.
 
+## Stress-test a game
+
+Run `bun examples/toy-battle/monte-carlo.mjs 100 1` to play 100 seeded [Toy Battle: Castle Field](examples/toy-battle/README.md) games against the local interpreter. Both kernels compile the same [hand-authored chart](examples/toy-battle.machine.json). The client checks moves against a separate rules model, probes illegal moves and supports `--lean` for exact kernel comparisons.
+
 ## Open the local inspector
 
 From the repository root with Bun 1.4.4, no install or server:

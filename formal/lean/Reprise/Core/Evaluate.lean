@@ -10,6 +10,7 @@ def actorScopes (actor : Actor) (extra : Scopes := {}) : Scopes :=
 
 def fits (value : Scalar) (schema : String) : Bool :=
   match value with
+  | .ints xs => schema == "integers" && xs.size ≤ vectorLimit && xs.all (·.natAbs ≤ maxSafe)
   | .null => ["id?", "string?", "integer?", "boolean?"].contains schema
   | .bool _ => schema == "boolean" || schema == "boolean?"
   | .int i => (schema == "integer" || schema == "integer?") && i.natAbs ≤ maxSafe
@@ -17,13 +18,73 @@ def fits (value : Scalar) (schema : String) : Bool :=
       ((schema == "id" || schema == "id?") && !s.isEmpty)
 
 /-- Read compiled syntax once. Neither referenced data nor escaped literals are expressions. -/
-def readExpr (expression : Json) (scopes : Scopes) : Option Scalar := do
+private def operation (op : String) (args : List Scalar) : Scalar := Id.run do
+  match op, args with
+  | "add", [.int a, .int b] => return if (a+b).natAbs ≤ maxSafe then .int (a+b) else .null
+  | "div", [.int a, .int b] => return if a ≥ 0 && b > 0 then .int (a/b) else .null
+  | "mod", [.int a, .int b] => return if a ≥ 0 && b > 0 then .int (a%b) else .null
+  | "pack", xs =>
+    let mut values := #[]
+    for x in xs do
+      let .int i := x | return .null
+      values := values.push i
+    return if values.size ≤ vectorLimit then .ints values else .null
+  | "length", [.ints v] => return .int v.size
+  | "max", [.ints v] => return (v.max?.map Scalar.int).getD .null
+  | "indexOf", [.ints v, .int a] => return .int ((v.idxOf? a).map Int.ofNat |>.getD (-1))
+  | "at", [.ints v, .int i] =>
+    if i < 0 then return .null
+    return (v[i.toNat]?.map Scalar.int).getD .null
+  | "append", [.ints v, .int a] => return if v.size < vectorLimit then .ints (v.push a) else .null
+  | "removeAt", [.ints v, .int i] =>
+    if i < 0 then return .null
+    if h : i.toNat < v.size then return .ints (v.eraseIdx i.toNat h)
+    return .null
+  | "put", [.ints v, .int i, .int a] =>
+    if i < 0 then return .null
+    if h : i.toNat < v.size then return .ints (v.set i.toNat a h)
+    return .null
+  | "slice", [.ints v, .int i, .int j] =>
+    if i < 0 || j < i || j.toNat > v.size then return .null
+    return .ints (v.extract i.toNat j.toNat)
+  | "indices", [.ints v, .int lo, .int hi] =>
+    let mut out := #[]
+    for a in v, i in [:v.size] do
+      if lo ≤ a && a ≤ hi then out := out.push (Int.ofNat i)
+    return .ints out
+  | "unique", [.ints v] => return .ints v.toList.eraseDups.toArray
+  | "intersect", [.ints v, .ints w] => return .ints (v.filter w.contains).toList.eraseDups.toArray
+  | "except", [.ints v, .ints w] => return .ints (v.filter (!w.contains ·)).toList.eraseDups.toArray
+  | "neighbors", [.ints v, .ints w] =>
+    if v.size % 2 != 0 then return .null
+    let mut out := #[]
+    for i in [:v.size:2] do
+      let some a := v[i]? | return .null
+      let some b := v[i+1]? | return .null
+      if w.contains a then out := out.push b
+      if w.contains b then out := out.push a
+    return .ints out.toList.eraseDups.toArray
+  | _, _ => return .null
+
+def atom (expression : Json) (scopes : Scopes) : Option Scalar := do
   if let .str s := expression then
     if s.startsWith "$$" then return .str (s.drop 1).toString
     if s.startsWith "$" then
       let [scope, key] := (s.drop 1).toString.splitOn "." | none
       return ← (← scopes.get? scope).get? key
   (fromJson? expression).toOption
+
+private def compute (scopes : Scopes) : Nat → Json → Option Scalar
+  | 0, _ => none
+  | n+1, .obj o => do
+    let [(op, .arr xs)] := o.toList | none
+    return operation op (← xs.toList.mapM (compute scopes n))
+  | _+1, value => atom value scopes
+
+def readExpr (expression : Json) (scopes : Scopes) : Option Scalar :=
+  match expression with
+  | .obj _ => compute scopes (expressionLimit + 1) expression
+  | _ => atom expression scopes
 
 /-- A compiled map may be a patch. Evaluate every RHS against the same scopes. -/
 def evaluate (expressions schema : Json) (scopes : Scopes) : Except Failure Fields := do

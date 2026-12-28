@@ -38,15 +38,17 @@ private def declarations (machine : Json) : Check Declarations := do
   if raw.contains "context" != raw.contains "contextSchema" then
     let key := if raw.contains "context" then "contextSchema" else "context"
     invalid .shape ("/machine/" ++ key) "Declare context and contextSchema together"
-  let contextSchema ← schema (raw.getD "contextSchema" emptyObject) "/machine/contextSchema"
+  let contextSchema ← schema (raw.getD "contextSchema" emptyObject) "/machine/contextSchema" true
   let data ← fields (raw.getD "context" emptyObject) "/machine/context" contextSchema .context {}
-  let .ok context := fromJson? (α := Fields) data
-    | invalid .type "/machine/context" "Expected a scalar record"
+  let .ok context := J.readContext data
+    | invalid .type "/machine/context" "Expected a context record"
   let scopes : Scopes := Std.TreeMap.ofList [("input", input), ("context", contextSchema)]
   let refs ← readMap (raw.getD "publicView" emptyObject) "/machine/publicView" fun k v loc => do
     let _ ← name (.str k) loc
     let .str ref := v | invalid .reference loc "Expected a field reference"
-    return (ref, ← reference ref loc scopes)
+    let t ← reference ref loc scopes
+    if t == "integers" then invalid .type loc "Cannot project a private vector"
+    return (ref, t)
   let publicView := Std.TreeMap.ofList (refs.map fun (k, ref, _) => (k, ref))
   let view := Json.mkObj (refs.map fun (k, _, t) => (k, .str t))
   let indexes ← distinct (raw.getD "indexes" (.arr #[])) "/machine/indexes"

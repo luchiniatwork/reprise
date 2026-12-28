@@ -17,6 +17,7 @@ def decode (j : Json) : Option Term :=
       | some [scope,key] => some (.ref scope key)
       | _ => none
     else some (.literal (.str s))
+  | .obj _ => none
   | _ => (fromJson? j).toOption.map Term.literal
 
 def fetch (σ : Scopes) (scope key : String) := (σ.get? scope).bind (·.get? key)
@@ -26,7 +27,8 @@ def Term.read (σ : Scopes) : Term → Option Scalar
   | .ref scope key => fetch σ scope key
 
 theorem read_eq {j t} (h : decode j = some t) (σ) : readExpr j σ = t.read σ := by
-  cases j <;> simp only [decode, Option.map_eq_some_iff, readExpr] at h ⊢
+  cases j <;> simp only [decode, Option.map_eq_some_iff, readExpr, atom] at h ⊢
+  case obj => contradiction
   case str s =>
     split at h <;> rename_i he
     · rw [ite_eq_left he]; cases h; rfl

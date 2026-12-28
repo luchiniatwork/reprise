@@ -3,16 +3,23 @@ export const PROFILE = 'reprise-core/1';
 export const TREE_LIMIT = 32;
 export const WORK_LIMIT = 100;
 
+export const VECTOR_LIMIT = 256;
+export const EXPRESSION_LIMIT = 32;
+
 export type Scalar = string | boolean | number | null;
+export type Value = Scalar | number[];
 export type Fields = Record<string, Scalar>;
+export type Context = Record<string, Value>;
 type Base = 'id' | 'string' | 'boolean' | 'integer';
-export type FieldType = Base | `${Base}?`;
+export type FieldType = Base | `${Base}?` | 'integers';
 export type Schema = Record<string, FieldType>;
 export type Worker = { request: Schema; result: Schema; error: Schema; receipt: Schema };
 export type Bindings = { format: 'bindings/1'; workers: Record<string, Worker> };
 
 // Strings in expression positions retain their original $ or $$ syntax.
-export type Expression = Scalar;
+export type Operation = 'pack' | 'add' | 'div' | 'mod' | 'length' | 'max' | 'indexOf' | 'at' | 'append'
+  | 'removeAt' | 'put' | 'slice' | 'indices' | 'unique' | 'intersect' | 'except' | 'neighbors';
+export type Expression = Scalar | { [op in Operation]?: Expression[] };
 export type Expressions = Record<string, Expression>;
 export type Guard =
   | boolean
@@ -86,7 +93,7 @@ export type Definition = {
   id: string;
   version: string;
   input: Schema;
-  context: Fields;
+  context: Context;
   contextSchema: Schema;
   initial: string;
   bindings: Bindings;
@@ -138,7 +145,7 @@ export type Actor = {
   status: 'active' | 'done';
   value: string[];
   input: Fields;
-  context: Fields;
+  context: Context;
   history: Record<string, string[]>;
   pending: Invocation[];
   queue: ({ kind: 'raise'; event: string } | { kind: 'complete'; node: string })[];

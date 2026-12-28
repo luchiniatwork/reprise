@@ -144,11 +144,16 @@ where
 
 end J
 
+def vectorLimit := 256
+
+def expressionLimit := 32
+
 inductive Scalar where
   | null
   | bool (value : Bool)
   | int (value : Int)
   | str (value : String)
+  | ints (values : Array Int)
   deriving BEq, Repr, Inhabited
 
 instance : ToJson Scalar where
@@ -157,6 +162,7 @@ instance : ToJson Scalar where
     | .bool b => .bool b
     | .int i => toJson i
     | .str s => .str s
+    | .ints xs => toJson xs
 
 instance : FromJson Scalar where
   fromJson?
@@ -167,5 +173,17 @@ instance : FromJson Scalar where
 
 abbrev Dict := Std.TreeMap String
 abbrev Fields := Std.TreeMap String Scalar
+
+/-- Only private context admits integer vectors. The ordinary Fields codec
+    stays scalar-only, including for uncorrelated worker replies. -/
+def J.readContext (j : Json) : J.Read Fields := do
+  let mut result : Fields := {}
+  for (key, value) in ← J.obj j do
+    if let .arr xs := value then
+      unless xs.size ≤ vectorLimit do throw "oversized integer vector"
+      result := result.insert key (.ints (← xs.mapM J.safeInt))
+    else
+      result := result.insert key (← fromJson? value)
+  return result
 
 end Reprise

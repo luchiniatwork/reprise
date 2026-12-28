@@ -151,9 +151,10 @@ export function worker(bindings: Bindings, key: string, path: string): Worker {
   return bindings.workers[key];
 }
 
-export function schema(value: unknown, path: string): Schema {
+export function schema(value: unknown, path: string, privateContext = false): Schema {
   return readMap(value, path, (key, type, at) => {
     name(key, at);
+    if (privateContext && type === 'integers') return type;
     if (typeof type !== 'string' || !/^(id|string|integer|boolean)\??$/.test(type)) {
       fail('unsupported', at, 'Unsupported schema type');
     }

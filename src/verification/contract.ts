@@ -1,9 +1,9 @@
-import type { Definition, Diagnostic, Guard } from '../contract.ts';
+import type { Definition, Diagnostic, Guard, Scalar } from '../contract.ts';
 import type { Archive, Decision, Options, Search } from '../runtime.ts';
 
 // These leaves extend conditions only. They are not scalar expressions or machine guards.
 export type Condition =
-  | Exclude<Guard, { and: Guard[] } | { or: Guard[] } | { not: Guard }>
+  | boolean | { stateIn: string } | { eq: [Scalar, Scalar] } | { gte: [Scalar, Scalar] }
   | { and: Condition[] }
   | { or: Condition[] }
   | { not: Condition }

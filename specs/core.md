@@ -26,7 +26,7 @@ Before checking the chart or binding schemas, the compiler checks the data domai
 
 Objects have **only** the members below. A name matches `[A-Za-z_][A-Za-z0-9_-]*` in full, excluding `__proto__`, `prototype` and `constructor`. Use names for machine IDs, states, aliases, invocation IDs, tags and field keys. Dotted names consist of one or more names separated by single dots. Versions are strings matching `[1-9][0-9]*`. A worker key is a dotted name plus `@` and a version.
 
-A schema maps field names to `id` (nonempty string), `string`, `boolean` or `integer`, optionally suffixed by `?`. Every field is required. `?` admits **null**, not absence. Neither extra fields nor coercions are allowed. Payloads are flat records of these scalars. An empty schema requires `{}`.
+A schema maps field names to `id` (nonempty string), `string`, `boolean` or `integer`, optionally suffixed by `?`. Every field is required. `?` admits **null**, not absence. Neither extra fields nor coercions are allowed. Payloads are flat records of these scalars. An empty schema requires `{}`. Only `contextSchema` additionally admits `integers`, a required private vector of 0–256 safe integers. Its initial value is a JSON array. Do not project vector fields, use them as indexes, or declare them in inputs, commands, or bindings.
 
 - Machine: `format:"statechart/1"`, `id`, `version`, `initial`, `states`. Optional: `input` schema, `events` map of dotted event names to schemas, `context` and `contextSchema` **together** (literal initial record and its schema), `publicView`, `indexes`, `recovery`, `children`. Omitted optional maps default to `{}`, lists to `[]` (preserve omitted `after` in policies). Event schemas cannot declare the envelope field `type`.
 - `states` is a nonempty name → node map. `initial` names an immediate child. Each node has optional `id` (globally unique node alias), `tags` (distinct names), `on` and `always`. A compound node adds both `states` and `initial`. An ordinary leaf can add one `invoke`. A final node has `type:"final"` and may have only `id`, `tags`, `entry` and `exit` in addition. See [tree semantics](extended.md) for parallel nodes, actions, delays, child invocations and completion. The machine itself is not a node.
@@ -48,7 +48,7 @@ Example `on` member (with declared integer fields and an empty `CHECK` schema):
 
 ### Expressions and guards
 
-An expression is a scalar literal or exactly `$scope.field`. In expression positions `$$` at the start removes **one** dollar and stops interpretation: `$$event.n` means the string `$event.n`. Reject any other leading-dollar syntax. Context initializers and incoming records are data, not expressions.
+An expression is a scalar literal, exactly `$scope.field`, or (only in machine guards and assignments) a bounded operation below. In expression positions `$$` at the start removes **one** dollar and stops interpretation: `$$event.n` means the string `$event.n`. Reject any other leading-dollar syntax. Context initializers and incoming records are data, not expressions.
 
 | Position | Available records |
 | --- | --- |
@@ -64,7 +64,25 @@ A guard is a boolean literal or a single-key object:
 - `eq:[expr,expr]` compares scalars by type and value (`null` equals only `null`). `gte:[expr,expr]` accepts integer literals and integer references only. Allow nullable integer references; return false if either evaluates to null.
 - `and:[guard,…]` and `or:[guard,…]` use nonempty arrays with left-to-right short circuit. `not:guard` negates. `stateIn:"open"` tests an absolute node path against the active paths.
 
-No arbitrary code, arithmetic, dynamic traversal or truthiness. Reject unsupported syntax even in unreachable nodes and alternatives.
+No arbitrary code, dynamic property traversal or truthiness. Reject unsupported syntax even in unreachable nodes and alternatives.
+
+### Bounded value operations
+
+Use a single-key object with an array of operands, at most 32 operators deep per expression. Check every operand statically, including its base type (ignoring nullability). `v`, `w` are `integers`; other operands are integers. Vector-producing expressions are valid assignment values for `integers`, and can be nested or compared by `eq` (equal lengths and elements in order). Keep the authored expression in the compiled graph. The scalar-only request, public and verification-property languages do not gain operation syntax. Use an assignment to prepare a scalar request field.
+
+| Syntax | Result |
+| --- | --- |
+| `add:[a,b]`, `div:[a,b]`, `mod:[a,b]` | Exact safe sum, or quotient rounded down and remainder for nonnegative dividend and positive divisor. |
+| `pack:[a,…]` | A new vector of up to 256 operands, possibly empty. |
+| `length:[v]`, `max:[v]` | Size, or largest element (null for empty). |
+| `at:[v,i]`, `indexOf:[v,a]` | Element at zero-based index, or first index of value (`-1` if absent), respectively. |
+| `put:[v,i,a]`, `removeAt:[v,i]`, `append:[v,a]` | Copy with one existing index replaced or deleted, or one value appended. |
+| `slice:[v,i,j]` | Copy from inclusive start to exclusive end, requiring `0 ≤ i ≤ j ≤ length`. |
+| `indices:[v,lo,hi]` | Increasing indexes of elements in the inclusive interval. |
+| `unique:[v]`, `intersect:[v,w]`, `except:[v,w]` | Distinct elements in first occurrence order from `v`, respectively all, those also in `w`, or those absent from `w`. |
+| `neighbors:[v,w]` | `v` is a flat list of undirected endpoint pairs. Return distinct opposite endpoints of vertices in `w` in pair order (forward then reverse). Odd length is invalid. |
+
+All operations are pure. A null operand, invalid index or arithmetic domain, unsafe sum or oversized result produces null, never a truncated value. Normal destination checks apply: writing null to a required field fails the whole decision with `type`. Unknown operators are `unsupported`, wrong arity or nesting limit `shape`, incompatible operands or destinations `type`. This does not change the 100-operation settlement budget. See [Castle Field](toy-battle.md).
 
 ## Bindings and recovery declarations
 

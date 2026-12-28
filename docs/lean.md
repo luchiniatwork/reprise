@@ -39,7 +39,7 @@ The original acceptance criteria below use the [booking chart](../examples/booki
 
 The executable covers hierarchy, guards, internal queues, parallel selection, history, timers and child lifetimes under the same [tree semantics](../specs/extended.md). Extend the decision proof to cover the remaining primitive operations. Model microstep and message limits as explicit budgets. Prove that exhaustion leaves the committed tree unchanged and publishes no intents. Exercise the failure path with a cycle that stages work before exhausting its budget.
 
-Target parity with the [local compiler and interpreter](../src/README.md), including negative compilation cases, not just successful booking traces. Reuse the [portable cases](../tests/cases) (currently 31 cases and 112 turns) and test additional inputs, counter bounds and malformed checkpoints separately. Check that the compiled recovery order respects prerequisites and excludes boundaries. This does not authorize live recovery.
+Target parity with the [local compiler and interpreter](../src/README.md), including negative compilation cases, not just successful booking traces. Reuse the [portable cases](../tests/cases) (currently 34 cases and 121 turns) and test additional inputs, counter bounds and malformed checkpoints separately. Check that the compiled recovery order respects prerequisites and excludes boundaries. This does not authorize live recovery.
 
 ### 2. Replay and forks
 

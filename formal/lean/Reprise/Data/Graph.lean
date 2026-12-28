@@ -47,7 +47,10 @@ private def actionKeys := ["assign", "raise"]
 private def actionOptions := ["stop", "spawn", "sendTo"]
 private def readActions (j : Json) : Read Actions := do
   let assign ← arr (← field j "assign")
-  return ⟨← assign.mapM expressions, ← field j "raise", ← optional j "stop",
+  -- Assignment RHSs may be operator trees; requests still use scalar syntax.
+  for patch in assign do
+    let _ ← obj patch
+  return ⟨assign, ← field j "raise", ← optional j "stop",
     ← optional j "spawn", ← optional j "sendTo"⟩
 
 instance : FromJson Actions where
@@ -209,7 +212,7 @@ private def readDefinition : Nat → Json → Read Definition
     let _ : Array String ← field recovery "order"
     return ⟨← field j "profile", ← field j "fingerprint", ← field j "id", ← field j "version",
       ← objectField j "input",
-      ← field j "context", ← objectField j "contextSchema", ← field j "initial", bindings,
+      ← J.readContext (← field j "context"), ← objectField j "contextSchema", ← field j "initial", bindings,
       ← field j "publicView", ← field j "public", ← field j "graph", children,
       ← field j "sourceMap", recovery⟩
 

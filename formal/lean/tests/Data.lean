@@ -32,6 +32,10 @@ private def testJson : Except String Unit := do
   check (fields.get? "present" == some .null && fields.get? "absent" == none) "nullable fields"
   rejects Fields (.arr #[])
   rejects Fields (Json.mkObj [("field", .arr #[])])
+  let privateData := Json.mkObj [("items", toJson (Array.range vectorLimit))]
+  check (toJson (← J.readContext privateData) == privateData) "private vector round trip"
+  for xs in [toJson (Array.range (vectorLimit + 1)), .arr #[.str "0"], .arr #[.arr #[]]] do
+    check (!(J.readContext (Json.mkObj [("items", xs)])).isOk) "invalid private vector"
   rejects Status (Json.mkObj [("active", .null)])
   rejects Actions (Json.mkObj [("assign", .arr #[]), ("raise", .arr #[]), ("stop", .null)])
   rejects Trace (Json.mkObj [("kind", "send"), ("actor", 0), ("event", "X")])

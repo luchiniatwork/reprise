@@ -1,13 +1,13 @@
 import {
-  WORK_LIMIT, TREE_LIMIT, type Definition, type Fields, type Invocation,
+  WORK_LIMIT, TREE_LIMIT, type Context, type Definition, type Fields, type Invocation,
   type Actions, type Actor, type Child, type Edge, type Intent,
   type Snapshot, type State, type Trace,
 } from '../contract.ts';
 import { Chart } from './chart.ts';
-import { evaluate, Failure, type RequestRead } from './evaluate.ts';
+import { evaluate, evaluatePatch, Failure, type RequestRead } from './evaluate.ts';
 
 export type Draft = Omit<Snapshot, 'profile'>;
-export type Scopes = Record<string, Fields>;
+export type Scopes = Record<string, Context>;
 
 export function increment(counter: number) {
   if (counter === Number.MAX_SAFE_INTEGER) throw new Failure('overflow');
@@ -17,7 +17,8 @@ export function increment(counter: number) {
 function actor(machine: Definition, input: Fields, incarnation: number): Actor {
   return {
     fingerprint: machine.fingerprint, parent: null, incarnation, slot: null, owner: null,
-    input, status: 'active', value: [], context: { ...machine.context }, pending: [], history: {}, queue: [],
+    input, status: 'active', value: [], context: Object.fromEntries(Object.entries(machine.context).map(([key, v]) =>
+      [key, Array.isArray(v) ? [...v] : v])), pending: [], history: {}, queue: [],
   };
 }
 
@@ -106,7 +107,7 @@ export class Tree {
     const { incarnation: id, input, context, parent } = actor;
     const { definition } = this.chart(id);
     const scopes = { input, context, ...extra };
-    for (const map of actions.assign) Object.assign(context, evaluate(map, definition.contextSchema, scopes));
+    for (const map of actions.assign) Object.assign(context, evaluatePatch(map, definition.contextSchema, scopes));
     for (const event of actions.raise) actor.queue.push({ kind: 'raise', event });
     if (actions.stop) {
       const current = this.child(id, actions.stop);

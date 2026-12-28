@@ -93,9 +93,10 @@ def worker (bindings : Json) (key path : String) : Check Json := do
     | invalid .binding path s!"Unknown worker {key}"
   return w
 
-def schema (value : Json) (path : String) : Check Json := do
+def schema (value : Json) (path : String) (privateContext := false) : Check Json := do
   let _ ← readMap value path fun k v loc => do
     let _ ← name (.str k) loc
+    if privateContext && v == .str "integers" then return
     unless ["id", "string", "integer", "boolean"].any (fun t =>
         v == .str t || v == .str (t ++ "?")) do
       invalid .unsupported loc "Unsupported schema type"

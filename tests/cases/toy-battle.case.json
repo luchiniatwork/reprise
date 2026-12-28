@@ -1,0 +1,24 @@
+{
+  "format": "statechart-case/1",
+  "name": "Castle Field: Hook cannot jump to HQ; XB-42 discards only on a trusted reply",
+  "machine": { "file": "examples/toy-battle.machine.json" },
+  "bindings": { "file": "examples/toy-battle.bindings.json" },
+  "compile": { "ok": true },
+  "turns": [
+    { "input": {
+      "redStarts": true, "castles": true,
+      "red0": 12, "red1": 15, "red2": 2, "red3": 3, "red4": 4, "red5": 5, "red6": 6, "red7": 7, "red8": 8, "red9": 9,
+      "red10": 10, "red11": 11, "red12": 0, "red13": 13, "red14": 14, "red15": 1, "red16": 16, "red17": 17, "red18": 18, "red19": 19,
+      "blue0": 24, "blue1": 25, "blue2": 26, "blue3": 27, "blue4": 28, "blue5": 29, "blue6": 30, "blue7": 31, "blue8": 32, "blue9": 33,
+      "blue10": 34, "blue11": 35, "blue12": 36, "blue13": 37, "blue14": 38, "blue15": 39, "blue16": 40, "blue17": 41, "blue18": 42, "blue19": 43
+    }, "expect": { "/outcome": "accepted", "/intents": [], "/snapshot/actors/0/context/hand": [12,15,2], "/projection/value": ["turn"] } },
+    { "input": { "kind": "event", "event": { "type": "PLACE", "tile": 12, "player": "red", "slot": 16 } },
+      "expect": { "/outcome": "denied", "/intents": [], "/snapshot/revision": 0 } },
+    { "input": { "kind": "event", "event": { "type": "PLACE", "tile": 15, "player": "red", "slot": 7 } },
+      "expect": { "/outcome": "accepted", "/intents": [], "/projection/value": ["xb42"], "/snapshot/actors/0/context/tops/7": 15 } },
+    { "input": { "kind": "event", "event": { "type": "USE", "player": "red" } },
+      "expect": { "/outcome": "accepted", "/intents": [{ "kind": "invoke", "actor": 0, "id": "pick", "generation": 1, "src": "random.index@1", "request": { "size": 4 } }] } },
+    { "input": { "kind": "done", "id": "pick", "generation": 1, "result": { "index": 2 }, "receipt": {} },
+      "expect": { "/outcome": "accepted", "/intents": [], "/projection/view/turn": "blue", "/snapshot/actors/0/context/hand": [24,25,27], "/snapshot/actors/0/context/below/26": -2 } }
+  ]
+}

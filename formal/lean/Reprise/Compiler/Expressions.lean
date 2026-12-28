@@ -8,12 +8,13 @@ abbrev Scopes := Dict Json
 
 def fits (v : Json) (fieldType : String) : Bool :=
   match v with
+  | .obj _ => false
+  | .arr xs => fieldType == "integers" && xs.size ≤ vectorLimit && xs.all (J.safeInt · |>.isOk)
   | .null => fieldType.endsWith "?"
   | .num _ => (fieldType == "integer" || fieldType == "integer?") && (J.safeInt v).isOk
   | .bool _ => fieldType == "boolean" || fieldType == "boolean?"
   | .str s => fieldType == "string" || fieldType == "string?" ||
       ((fieldType == "id" || fieldType == "id?") && !s.isEmpty)
-  | _ => false
 
 def reference (value path : String) (scopes : Scopes) : Check String := do
   unless value.startsWith "$" do invalid .reference path "Expected a field reference"
@@ -21,8 +22,37 @@ def reference (value path : String) (scopes : Scopes) : Check String := do
     if let some (.str t) := (scopes.get? scope).bind (J.field? · field) then return t
   invalid .reference path s!"Unknown field reference {value}"
 
-def expression (value : Json) (path : String) (scopes : Scopes)
-    (destination : Option String := none) : Check Json := do
+private def signature (op loc : String) (arity : Nat) : Check (List String × String) := do
+  let i := "integer"
+  let v := "integers"
+  match op with
+  | "pack" =>
+    if arity > vectorLimit then invalid .shape loc "Oversized pack"
+    return (List.replicate arity i, v)
+  | "add" | "div" | "mod" => return ([i,i], i)
+  | "length" | "max" => return ([v], i)
+  | "at" | "indexOf" => return ([v,i], i)
+  | "put" | "slice" | "indices" => return ([v,i,i], v)
+  | "removeAt" | "append" => return ([v,i], v)
+  | "unique" => return ([v], v)
+  | "intersect" | "except" | "neighbors" => return ([v,v], v)
+  | _ => invalid .unsupported loc "Unknown value operation"
+
+private def checkExpr (scopes : Scopes) : Nat → Json → String → Option String → Check Json
+  | fuel, value, path, destination => do
+  if let .obj raw := value then
+    let n + 1 := fuel | invalid .shape path "Expression nesting limit"
+    let [(op, args)] := raw.toList | invalid .shape path "Expected a single value operation"
+    let loc := J.pointer path op
+    let xs ← list args loc
+    let (types, result) ← signature op loc xs.size
+    unless types.length == xs.size do invalid .shape loc "Wrong operand count"
+    if let some t := destination then
+      unless t.replace "?" "" == result do invalid .type path "Wrong result type"
+    for x in xs, t in types, i in [:xs.size] do
+      let _ ← checkExpr scopes n x s!"{loc}/{i}" (some t)
+    return value
+  if value matches .arr _ then invalid .type path "Expected an expression"
   if let .str s := value then
     if s.startsWith "$" && !s.startsWith "$$" then
       let source := (← reference s path scopes).replace "?" ""
@@ -37,6 +67,10 @@ def expression (value : Json) (path : String) (scopes : Scopes)
     unless fits value t do invalid .type path s!"Expected {t}"
   -- Retain $$ for the interpreter. An escaped literal is always nonempty.
   return value
+
+def expression (value : Json) (path : String) (scopes : Scopes)
+    (destination : Option String := none) : Check Json :=
+  checkExpr scopes expressionLimit value path destination
 
 inductive FieldMode where
   | context | request | assign
@@ -59,6 +93,7 @@ def fields (value : Json) (path : String) (dest : Json) (mode : FieldMode)
     if mode == .context then
       unless fits item t do invalid .type loc s!"Expected {t}"
     else
+      if mode == .request && (item matches .obj _) then invalid .type loc "Expected a scalar request expression"
       let _ ← expression item loc scopes (some t)
   return value
 

@@ -40,14 +40,16 @@ function declarations(machine: unknown) {
     const missing = raw.context === undefined ? 'context' : 'contextSchema';
     fail('shape', `/machine/${missing}`, 'Declare context and contextSchema together');
   }
-  const contextSchema = raw.contextSchema === undefined ? {} : schema(raw.contextSchema, '/machine/contextSchema');
+  const contextSchema = raw.contextSchema === undefined ? {} : schema(raw.contextSchema, '/machine/contextSchema', true);
   const context = raw.context === undefined ? {} : fields(raw.context, '/machine/context', contextSchema, 'context', {});
   const scopes = { input, context: contextSchema };
   const view = new Map<string, FieldType>();
   const publicView = readMap(viewFields, '/machine/publicView', (key, value, at) => {
     name(key, at);
     if (typeof value !== 'string') fail('reference', at, 'Expected a field reference');
-    view.set(key, reference(value, at, scopes));
+    const type = reference(value, at, scopes);
+    if (type === 'integers') fail('type', at, 'Cannot project a private vector');
+    view.set(key, type);
     return value;
   });
   const indexes = distinct(keys, '/machine/indexes');

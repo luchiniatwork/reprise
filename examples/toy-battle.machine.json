@@ -1,0 +1,281 @@
+{
+  "format": "statechart/1",
+  "id": "ToyBattleCastleField",
+  "version": "2",
+  "input": {
+    "redStarts": "boolean", "castles": "boolean",
+    "red0": "integer", "red1": "integer", "red2": "integer", "red3": "integer", "red4": "integer",
+    "red5": "integer", "red6": "integer", "red7": "integer", "red8": "integer", "red9": "integer",
+    "red10": "integer", "red11": "integer", "red12": "integer", "red13": "integer", "red14": "integer",
+    "red15": "integer", "red16": "integer", "red17": "integer", "red18": "integer", "red19": "integer",
+    "blue0": "integer", "blue1": "integer", "blue2": "integer", "blue3": "integer", "blue4": "integer",
+    "blue5": "integer", "blue6": "integer", "blue7": "integer", "blue8": "integer", "blue9": "integer",
+    "blue10": "integer", "blue11": "integer", "blue12": "integer", "blue13": "integer", "blue14": "integer",
+    "blue15": "integer", "blue16": "integer", "blue17": "integer", "blue18": "integer", "blue19": "integer"
+  },
+  "events": {
+    "DRAW": { "player": "id" },
+    "PLACE": { "player": "id", "tile": "integer", "slot": "integer" },
+    "USE": { "player": "id" },
+    "SKIP": { "player": "id" },
+    "DISCARD": { "player": "id", "slot": "integer" },
+    "RETREAT": { "player": "id", "source": "integer", "slot": "integer" }
+  },
+  "contextSchema": {
+    "turn": "string", "enemy": "string", "home": "integer", "away": "integer", "offset": "integer", "opponent": "integer",
+    "hand": "integers", "other": "integers", "deck": "integers", "reserve": "integers",
+    "paths": "integers", "castles": "integers", "tops": "integers", "below": "integers", "captured": "integer",
+    "regions": "integers", "starts": "integers", "medals": "integers", "claims": "integers", "region": "integer", "boundary": "integers",
+    "red": "integer", "blue": "integer", "reds": "integers", "blues": "integers", "own": "integers", "hostile": "integers",
+    "connected": "integers", "frontier": "integers", "strongest": "integer?", "extra": "boolean",
+    "played": "integer", "origin": "integer", "rank": "integer", "twice": "boolean", "index": "integer",
+    "bonuses": "integers", "lifted": "integer", "targetSlot": "integer", "marker": "integer",
+    "winner": "string", "reason": "string"
+  },
+  "context": {
+    "turn": "red", "enemy": "blue", "home": 15, "away": 16, "offset": 0, "opponent": 24,
+    "hand": [], "other": [], "deck": [], "reserve": [],
+    "paths": [
+      15,7, 7,8, 8,3, 3,0, 8,0, 8,1,
+      15,9, 9,10, 10,4, 4,2, 10,2, 10,1,
+      16,11, 11,12, 12,5, 5,0, 12,0, 12,1,
+      16,13, 13,14, 14,6, 6,2, 14,2, 14,1
+    ],
+    "castles": [3,4,5,6], "tops": [-1,-1,-1, -1,-1,-1,-1, -1,-1,-1,-1, -1,-1,-1,-1],
+    "below": [
+      -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+      -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1, -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+    ],
+    "captured": -1,
+    "regions": [7,9,8,10,1, 8,3,0, 10,4,2, 11,13,12,14,1, 12,5,0, 14,6,2, 8,12,0,1, 10,14,2,1],
+    "starts": [0,5,8,11,16,19,22,26,30], "medals": [3,1,1,3,1,1,2,2], "claims": [-1,-1,-1,-1,-1,-1,-1,-1],
+    "region": 0, "boundary": [], "red": 0, "blue": 0, "reds": [], "blues": [], "own": [], "hostile": [],
+    "connected": [], "frontier": [], "strongest": null, "extra": false,
+    "played": -1, "origin": -1, "rank": 0, "twice": false, "index": -1,
+    "bonuses": [], "lifted": -1, "targetSlot": -1, "marker": -1, "winner": "", "reason": ""
+  },
+  "initial": "deal",
+  "states": {
+    "deal": {
+      "entry": { "assign": {
+        "deck": { "pack": [
+          "$input.red0", "$input.red1", "$input.red2", "$input.red3", "$input.red4",
+          "$input.red5", "$input.red6", "$input.red7", "$input.red8", "$input.red9",
+          "$input.red10", "$input.red11", "$input.red12", "$input.red13", "$input.red14",
+          "$input.red15", "$input.red16", "$input.red17", "$input.red18", "$input.red19"
+        ] },
+        "reserve": { "pack": [
+          "$input.blue0", "$input.blue1", "$input.blue2", "$input.blue3", "$input.blue4",
+          "$input.blue5", "$input.blue6", "$input.blue7", "$input.blue8", "$input.blue9",
+          "$input.blue10", "$input.blue11", "$input.blue12", "$input.blue13", "$input.blue14",
+          "$input.blue15", "$input.blue16", "$input.blue17", "$input.blue18", "$input.blue19"
+        ] }
+      } },
+      "always": [
+        { "guard": { "not": { "and": [
+          { "eq": [{ "length": [{ "indices": [{ "unique": ["$context.deck"] }, 0, 23] }] }, 20] },
+          { "eq": [{ "length": [{ "indices": [{ "unique": ["$context.reserve"] }, 24, 47] }] }, 20] }
+        ] } }, "target": "badDeal" },
+        { "guard": { "eq": ["$input.redStarts", true] }, "target": "open" },
+        { "target": "open", "assign": { "deck": "$context.reserve", "reserve": "$context.deck", "turn": "blue", "enemy": "red", "home": 16, "away": 15, "offset": 24, "opponent": 0 } }
+      ]
+    },
+    "badDeal": { "type": "final" },
+    "open": { "always": { "target": "connect", "assign": {
+      "hand": { "slice": ["$context.deck", 0, 3] }, "deck": { "slice": ["$context.deck", 3, 20] },
+      "other": { "slice": ["$context.reserve", 0, 4] }, "reserve": { "slice": ["$context.reserve", 4, 20] }
+    } } },
+    "connect": {
+      "entry": { "assign": {
+        "connected": { "pack": ["$context.home"] },
+        "own": { "indices": ["$context.tops", "$context.offset", { "add": ["$context.offset", 23] }] },
+        "hostile": { "indices": ["$context.tops", "$context.opponent", { "add": ["$context.opponent", 23] }] },
+        "strongest": { "div": [{ "mod": [{ "max": ["$context.hand"] }, 24] }, 3] }
+      } },
+      "always": { "target": "expand" }
+    },
+    "expand": {
+      "entry": { "assign": { "frontier": { "neighbors": ["$context.paths", "$context.connected"] } } },
+      "always": [
+        { "guard": { "eq": [{ "except": [{ "intersect": ["$context.own", "$context.frontier"] }, "$context.connected"] }, { "pack": [] }] }, "target": "check" },
+        { "target": "expand", "assign": { "connected": { "append": [{ "intersect": ["$context.own", "$context.frontier"] }, "$context.home"] } } }
+      ]
+    },
+    "check": { "always": [
+      { "guard": { "and": [{ "eq": ["$context.extra", false] }, { "gte": [7, { "length": ["$context.hand"] }] }, { "gte": [{ "length": ["$context.deck"] }, 1] }] }, "target": "turn" },
+      { "guard": { "and": [
+        { "gte": [{ "length": ["$context.hand"] }, 1] },
+        { "or": [
+          { "gte": [{ "length": ["$context.connected"] }, 2] },
+          { "gte": [{ "length": [{ "except": ["$context.frontier", "$context.hostile"] }] }, 1] },
+          { "gte": [{ "length": [{ "indices": ["$context.hand", "$context.offset", { "add": ["$context.offset", 2] }] }] }, 1] },
+          { "gte": [{ "length": [{ "indices": ["$context.hand", { "add": ["$context.offset", 12] }, { "add": ["$context.offset", 14] }] }] }, 1] },
+          { "gte": ["$context.strongest", { "add": [1, { "div": [{ "mod": [{ "at": ["$context.tops", { "at": ["$context.frontier", 0] }] }, 24] }, 3] }] }] },
+          { "gte": ["$context.strongest", { "add": [1, { "div": [{ "mod": [{ "at": ["$context.tops", { "at": ["$context.frontier", 1] }] }, 24] }, 3] }] }] }
+        ] }
+      ] }, "target": "turn" },
+      { "guard": { "eq": ["$context.extra", true] }, "target": "bonuses" },
+      { "guard": { "eq": ["$context.red", "$context.blue"] }, "target": "won", "assign": { "winner": "$context.enemy", "reason": "tie" } },
+      { "guard": { "gte": ["$context.red", "$context.blue"] }, "target": "won", "assign": { "winner": "red", "reason": "blocked" } },
+      { "target": "won", "assign": { "winner": "blue", "reason": "blocked" } }
+    ] },
+    "turn": { "on": {
+      "DRAW": [
+        { "guard": { "and": [{ "eq": ["$event.player", "$context.turn"] }, { "eq": ["$context.extra", false] },
+          { "gte": [7, { "length": ["$context.hand"] }] }, { "gte": [{ "length": ["$context.deck"] }, 1] }] },
+          "target": "draw", "assign": { "twice": true } },
+        { "deny": true }
+      ],
+      "SKIP": [
+        { "guard": { "and": [{ "eq": ["$event.player", "$context.turn"] }, { "eq": ["$context.extra", true] }] }, "target": "bonuses" },
+        { "deny": true }
+      ],
+      "PLACE": [
+        { "guard": { "not": { "and": [{ "eq": ["$event.player", "$context.turn"] }, { "gte": [{ "indexOf": ["$context.hand", "$event.tile"] }, 0] }] } }, "deny": true },
+        { "guard": { "and": [{ "eq": ["$event.slot", "$context.away"] }, { "gte": [{ "indexOf": ["$context.frontier", "$event.slot"] }, 0] }] },
+          "target": "won", "assign": { "winner": "$context.turn", "reason": "hq", "captured": "$event.tile",
+            "hand": { "removeAt": ["$context.hand", { "indexOf": ["$context.hand", "$event.tile"] }] } } },
+        { "guard": { "and": [
+          { "gte": ["$event.slot", 0] }, { "gte": [14, "$event.slot"] },
+          { "or": [
+            { "gte": [{ "indexOf": ["$context.frontier", "$event.slot"] }, 0] },
+            { "eq": [{ "div": [{ "mod": ["$event.tile", 24] }, 3] }, 4] }
+          ] },
+          { "or": [
+            { "eq": [{ "indexOf": ["$context.hostile", "$event.slot"] }, -1] },
+            { "eq": [{ "div": [{ "mod": ["$event.tile", 24] }, 3] }, 0] },
+            { "gte": [{ "div": [{ "mod": ["$event.tile", 24] }, 3] }, { "add": [1, { "div": [{ "mod": [{ "at": ["$context.tops", "$event.slot"] }, 24] }, 3] }] }] }
+          ] }
+        ] }, "target": "remember", "assign": {
+          "hand": { "removeAt": ["$context.hand", { "indexOf": ["$context.hand", "$event.tile"] }] },
+          "played": "$event.tile", "origin": "$event.slot", "rank": { "div": [{ "mod": ["$event.tile", 24] }, 3] },
+          "below": { "put": ["$context.below", "$event.tile", { "at": ["$context.tops", "$event.slot"] }] },
+          "tops": { "put": ["$context.tops", "$event.slot", "$event.tile"] }, "extra": false
+        } },
+        { "deny": true }
+      ]
+    } },
+    "remember": { "always": [
+      { "guard": { "and": [{ "eq": ["$input.castles", true] }, { "gte": [{ "indexOf": ["$context.castles", "$context.origin"] }, 0] }] },
+        "target": "score", "assign": { "bonuses": { "append": ["$context.bonuses", "$context.played"] } } },
+      { "target": "score" }
+    ] },
+    "score": { "always": { "target": "scan", "assign": {
+      "reds": { "indices": ["$context.tops", 0, 23] }, "blues": { "indices": ["$context.tops", 24, 47] }, "region": 0
+    } } },
+    "scan": { "always": [
+      { "guard": { "eq": ["$context.region", 8] }, "target": "victory" },
+      { "guard": { "gte": [{ "at": ["$context.claims", "$context.region"] }, 0] }, "target": "nextRegion" },
+      { "target": "claim", "assign": { "boundary": { "slice": ["$context.regions", { "at": ["$context.starts", "$context.region"] }, { "at": ["$context.starts", { "add": ["$context.region", 1] }] }] } } }
+    ] },
+    "claim": { "always": [
+      { "guard": { "eq": [{ "except": ["$context.boundary", "$context.reds"] }, { "pack": [] }] }, "target": "nextRegion",
+        "assign": { "claims": { "put": ["$context.claims", "$context.region", 0] }, "red": { "add": ["$context.red", { "at": ["$context.medals", "$context.region"] }] } } },
+      { "guard": { "eq": [{ "except": ["$context.boundary", "$context.blues"] }, { "pack": [] }] }, "target": "nextRegion",
+        "assign": { "claims": { "put": ["$context.claims", "$context.region", 1] }, "blue": { "add": ["$context.blue", { "at": ["$context.medals", "$context.region"] }] } } },
+      { "target": "nextRegion" }
+    ] },
+    "nextRegion": { "always": { "target": "scan", "assign": { "region": { "add": ["$context.region", 1] } } } },
+    "victory": { "always": [
+      { "guard": { "gte": ["$context.red", 7] }, "target": "won", "assign": { "winner": "red", "reason": "medals" } },
+      { "guard": { "gte": ["$context.blue", 7] }, "target": "won", "assign": { "winner": "blue", "reason": "medals" } },
+      { "guard": { "gte": ["$context.lifted", 0] }, "target": "bonuses" },
+      { "target": "effect" }
+    ] },
+    "effect": {
+      "entry": { "assign": {
+        "hostile": { "indices": ["$context.tops", "$context.opponent", { "add": ["$context.opponent", 23] }] }
+      } },
+      "always": [
+        { "guard": { "and": [{ "eq": ["$context.rank", 1] }, { "gte": [{ "length": ["$context.deck"] }, 1] }] }, "target": "skully" },
+        { "guard": { "eq": ["$context.rank", 2] }, "target": "connect", "assign": { "extra": true } },
+        { "guard": { "and": [{ "eq": ["$context.rank", 3] }, { "gte": [{ "length": [{ "intersect": ["$context.hostile", { "neighbors": ["$context.paths", { "pack": ["$context.origin"] }] }] }] }, 1] }] }, "target": "jumbo" },
+        { "guard": { "and": [{ "eq": ["$context.rank", 5] }, { "gte": [{ "length": ["$context.other"] }, 1] }] }, "target": "xb42" },
+        { "guard": { "and": [{ "eq": ["$context.rank", 6] }, { "gte": [{ "length": ["$context.deck"] }, 1] }] }, "target": "star" },
+        { "target": "bonuses" }
+      ]
+    },
+    "skully": { "on": {
+      "USE": { "guard": { "eq": ["$event.player", "$context.turn"] }, "target": "draw", "assign": { "twice": true } },
+      "SKIP": { "guard": { "eq": ["$event.player", "$context.turn"] }, "target": "bonuses" }
+    } },
+    "star": { "on": {
+      "USE": { "guard": { "eq": ["$event.player", "$context.turn"] }, "target": "draw", "assign": { "twice": false } },
+      "SKIP": { "guard": { "eq": ["$event.player", "$context.turn"] }, "target": "bonuses" }
+    } },
+    "draw": {
+      "entry": { "assign": {
+        "hand": { "append": ["$context.hand", { "at": ["$context.deck", 0] }] }, "deck": { "removeAt": ["$context.deck", 0] }
+      } },
+      "always": [
+        { "guard": { "and": [{ "eq": ["$context.twice", true] }, { "gte": [7, { "length": ["$context.hand"] }] }, { "gte": [{ "length": ["$context.deck"] }, 1] }] }, "target": "draw", "assign": { "twice": false } },
+        { "target": "bonuses" }
+      ]
+    },
+    "jumbo": { "on": {
+      "DISCARD": [
+        { "guard": { "and": [{ "eq": ["$event.player", "$context.turn"] },
+          { "gte": [{ "indexOf": ["$context.hostile", "$event.slot"] }, 0] },
+          { "gte": [{ "indexOf": [{ "neighbors": ["$context.paths", { "pack": ["$context.origin"] }] }, "$event.slot"] }, 0] }] },
+          "target": "reveal", "assign": { "targetSlot": "$event.slot", "lifted": { "at": ["$context.tops", "$event.slot"] }, "marker": -2 } },
+        { "deny": true }
+      ],
+      "SKIP": { "guard": { "eq": ["$event.player", "$context.turn"] }, "target": "bonuses" }
+    } },
+    "xb42": { "on": {
+      "USE": { "guard": { "eq": ["$event.player", "$context.turn"] }, "target": "random", "assign": { "index": { "length": ["$context.other"] } } },
+      "SKIP": { "guard": { "eq": ["$event.player", "$context.turn"] }, "target": "bonuses" }
+    } },
+    "random": { "invoke": {
+      "id": "pick", "src": "random.index@1", "input": { "size": "$context.index" },
+      "onDone": { "target": "hit", "assign": { "index": "$result.index" } }, "onError": { "target": "random" }
+    } },
+    "hit": { "always": [
+      { "guard": { "eq": [{ "at": ["$context.other", "$context.index"] }, null] }, "target": "random", "assign": { "index": { "length": ["$context.other"] } } },
+      { "target": "bonuses", "assign": {
+        "below": { "put": ["$context.below", { "at": ["$context.other", "$context.index"] }, -2] },
+        "other": { "removeAt": ["$context.other", "$context.index"] }
+      } }
+    ] },
+    "bonuses": {
+      "entry": { "assign": { "own": { "indices": ["$context.tops", "$context.offset", { "add": ["$context.offset", 23] }] } } },
+      "always": [
+        { "guard": { "and": [{ "gte": [7, { "length": ["$context.hand"] }] }, { "gte": [{ "length": ["$context.own"] }, 2] },
+          { "gte": [{ "length": [{ "intersect": ["$context.bonuses", "$context.tops"] }] }, 1] }] }, "target": "retreat" },
+        { "target": "handoff" }
+      ]
+    },
+    "retreat": { "on": {
+      "RETREAT": [
+        { "guard": { "and": [
+          { "eq": ["$event.player", "$context.turn"] },
+          { "gte": [{ "indexOf": [{ "intersect": ["$context.bonuses", "$context.tops"] }, "$event.source"] }, 0] },
+          { "gte": [{ "indexOf": ["$context.own", "$event.slot"] }, 0] },
+          { "not": { "eq": ["$event.source", { "at": ["$context.tops", "$event.slot"] }] } }
+        ] }, "target": "reveal", "assign": {
+          "bonuses": { "removeAt": ["$context.bonuses", { "indexOf": ["$context.bonuses", "$event.source"] }] },
+          "hand": { "append": ["$context.hand", { "at": ["$context.tops", "$event.slot"] }] },
+          "targetSlot": "$event.slot", "lifted": { "at": ["$context.tops", "$event.slot"] }, "marker": -1
+        } },
+        { "deny": true }
+      ],
+      "SKIP": { "guard": { "eq": ["$event.player", "$context.turn"] }, "target": "handoff" }
+    } },
+    "reveal": { "always": { "target": "score", "assign": {
+      "tops": { "put": ["$context.tops", "$context.targetSlot", { "at": ["$context.below", "$context.lifted"] }] },
+      "below": { "put": ["$context.below", "$context.lifted", "$context.marker"] }
+    } } },
+    "handoff": { "always": { "target": "connect", "assign": {
+      "turn": "$context.enemy", "enemy": "$context.turn", "home": "$context.away", "away": "$context.home",
+      "offset": "$context.opponent", "opponent": "$context.offset", "hand": "$context.other", "other": "$context.hand",
+      "deck": "$context.reserve", "reserve": "$context.deck", "extra": false, "bonuses": { "pack": [] }, "lifted": -1
+    } } },
+    "won": { "type": "final" }
+  },
+  "publicView": {
+    "turn": "$context.turn", "winner": "$context.winner", "reason": "$context.reason", "extra": "$context.extra",
+    "red": "$context.red", "blue": "$context.blue", "captured": "$context.captured"
+  },
+  "indexes": ["turn", "winner"],
+  "recovery": { "policies": { "pick": { "mode": "boundary", "reason": "Do not reroll an observed random discard." } } }
+}

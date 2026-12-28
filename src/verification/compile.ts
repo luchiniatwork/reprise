@@ -52,7 +52,7 @@ function readProperties(definition: Definition, companion: unknown) {
         delete leaf[op];
         leaf.stateIn = key;
       } else {
-        guard(raw, item.path, scopes, nodes);
+        guard(raw, item.path, scopes, nodes, true);
       }
     }
     return value as Guard;
