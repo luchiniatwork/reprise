@@ -35,6 +35,62 @@ python3 scripts/check-inspector.py --lean "$CHROMIUM"
 
 Require exit 0 and **PASS offline file walkthrough: Lean**. No fallback. The driver requires a separate `build/examples/inspector-lean.html`, observes its actual `file:` document request and navigation, and checks the [MedalReview](../../examples/medals.machine.json) source fingerprint and live UI. Review the runtime build and dependencies separately: observed behavior cannot attest which executable produced a decision.
 
+## CI route: disposable offline Linux job
+
+This is a runbook, not an enabled workflow. Use a protected CI job for a **reviewed integrated commit only**. Do not run pull request code, a mutable branch tip or a synthetic merge. The CI controller stays outside the guest. Use the [Linux prerequisites](#local-linux-route) above and a job timeout that covers both builds plus at least ten minutes for the two browser runs.
+
+1. **Provision before execution.** The trusted controller supplies `EXPECTED_SHA` (the approved full Git commit ID), `CHROMIUM` (absolute executable path) and a pinned VM image. Materialize a fresh checkout at that exact SHA with Git metadata, no persisted checkout token, no old `build/` or shared writable caches. Verify `git rev-parse HEAD` and a clean `git status --porcelain` before running repository code. Preload the locked shell with `nix develop --no-update-lock-file --command bun --version` and materialize the pinned Cedar sources with `nix develop --no-update-lock-file --command bun formal/lean/cedar/prepare.mjs` before any Lake invocation. Stage all reviewed browser compiler, library and runtime dependencies for offline use. Never pre-stage inspector results or witnesses.
+2. **Bind the producer.** In this example `/opt/reprise/bin/build-lean-inspector` is a required, image-pinned CI adapter, **not a repository command**. Configure it at image review time to run the approved runtime producer's exact build recipe in the current checkout, without fetching anything. It must build the live Lean/Cedar runtime, compatible hashing, UI and complete local assets into `build/examples/` without replacing the classic bundle. Pin the recipe and dependencies to the approved revision in the job definition. If no producer is available, keep the job blocked; the UI module alone cannot fill this step.
+3. **Run on those same inputs.** Boot the prepared private disk in a single-use VM with no network interface, credentials, host shares or agent sockets. Keep the checkout, Nix store and dependency inputs unchanged across the boundary. The controller verifies the image and disk identity before boot and passes the original approved SHA independently of the checkout. Execute the following Bash step as the ordinary guest user from the checkout root. Both builds and both walkthroughs run in that guest. No second checkout, artifact download, reconnect or browser sandbox adjustment is needed. Nix offline mode is not a substitute for guest isolation.
+
+```bash
+set -euo pipefail
+umask 077
+: "${EXPECTED_SHA:?approved commit required}" "${CHROMIUM:?absolute executable required}"
+export EXPECTED_SHA CHROMIUM LEAN_NUM_THREADS=2
+[[ $EUID != 0 && $EXPECTED_SHA =~ ^[0-9a-f]{40}$ && $CHROMIUM == /* && -x $CHROMIUM ]]
+[[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]]
+changes=$(git status --porcelain --untracked-files=all)
+[[ -z $changes && ! -e build/examples ]]
+job_dir=$(mktemp -d)
+export job_dir
+nix develop --no-update-lock-file --offline --command bash -seu -o pipefail \
+  >"$job_dir/diagnostics" 2>&1 <<'VERIFY'
+export TMPDIR=$job_dir
+[[ $(bun --version) == 1.4.4 ]]
+lean_version=$(lean -V)
+export VERIFIER_BUILD="$EXPECTED_SHA:bun1.4.4:lean$lean_version"
+python3 scripts/check-inspector.py --preflight "$CHROMIUM" >"$TMPDIR/sandbox"
+grep -q '^Chromium Linux sandbox confirmed: ' "$TMPDIR/sandbox"
+python3 -B tests/test_inspector_chromium.py -v
+node --check scripts/inspector-controls.js
+bun formal/lean/cedar/prepare.mjs
+bun run build >&2
+[[ -x /opt/reprise/bin/build-lean-inspector ]]
+/opt/reprise/bin/build-lean-inspector >&2
+[[ -s build/examples/inspector.html && -s build/examples/inspector-lean.html ]]
+python3 scripts/check-inspector.py "$CHROMIUM" >"$TMPDIR/classic"
+grep -Fxq 'PASS offline file walkthrough: classic' "$TMPDIR/classic"
+python3 scripts/check-inspector.py --lean "$CHROMIUM" >"$TMPDIR/lean"
+grep -Fxq 'PASS offline file walkthrough: Lean' "$TMPDIR/lean"
+[[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]]
+changes=$(git status --porcelain --untracked-files=all)
+[[ -z $changes ]]
+exec >"$job_dir/report"
+grep -Ex 'Chromium Linux sandbox confirmed: [A-Za-z]+/[0-9.]+' "$TMPDIR/sandbox"
+for mode in classic lean; do
+  printf '%s PASS\n' "$mode"
+  grep -Ex 'Fresh file navigation to interactive Booking r4: [0-9]+\.[0-9]{3}s' "$TMPDIR/$mode"
+done
+grep -Ex 'First interactive Cedar selection: [0-9]+\.[0-9]{3}s' "$TMPDIR/lean"
+grep -Ex 'COUNT fork and replay round trip: [0-9]+\.[0-9]{3}s' "$TMPDIR/lean"
+VERIFY
+printf 'commit %s\n' "$EXPECTED_SHA"
+cat "$job_dir/report"
+```
+
+Require a successful guest exit **and** the complete report. A missing input, dirty tree, unsupported sandbox, timeout, failed assertion, missing pass marker or missing timing fails the job. No retries on a less restricted runner. Return only the approved SHA, browser version, named outcomes and numeric timings via the controller's local result channel. On failure report only a fixed stage name and exit status. Keep raw output inside the guest, disable tracing and artifact collection, and destroy the guest and private disk on every exit. See [failure diagnostics](#failure-diagnostics) for triage.
+
 ## What the run establishes
 
 - Each invocation starts a disposable profile. The [pipe client](../../scripts/inspector_chromium.py) enables offline mode and URL blocking **before** navigation, checks offline status and monitors CDP events including blocked loads, WebSockets, CSP violations and runtime exceptions. Dedicated workers wait for the network guard before resuming. Other child targets fail. No response is supplied via DevTools. These checks cover the observed page session, not all OS traffic; keep the runner isolated.
