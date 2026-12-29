@@ -18,7 +18,9 @@ function commands({ journal: { entries, definition } }) {
   });
 }
 
-const cases = await inputs();
+const flags = process.argv.slice(2);
+assert.ok(!flags.length || (flags.length === 1 && flags[0] === '--lean-inputs'));
+const cases = await inputs(flags.length === 1);
 assert.deepEqual(cases.map(({ name, flow, expected }) =>
   [name, expected.journal.entries.length, flow.revision, expected.suffix.entries.length]), [
   ['booking', 5, 2, 2], ['order', 3, 1, 1], ['proof', 4, 1, 2], ['retry', 14, 3, 10],

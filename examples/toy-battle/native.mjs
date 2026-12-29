@@ -2,16 +2,24 @@
 // only the native compiler and Core produce the decisions checked below.
 import assert from 'node:assert/strict';
 import { withLean } from '../../src/lean.ts';
-import { author } from '../../formal/lean/cedar/machine.mjs';
+import legacy from '../toy-battle.machine.json';
 import source from '../toy-battle.cedar.json';
 import bindings from '../toy-battle.bindings.json';
 import { bases, players, regions } from './board.mjs';
-import { apply, legal, start, strength } from './oracle.mjs';
+import { apply, legal, start, strength, verify as checkLinks } from './oracle.mjs';
 import { choose, command, deal, event, probe, random } from './policy.mjs';
 
 export async function build(chart = source) {
+  const { author } = await import('../../formal/lean/cedar/machine.mjs');
   const result = await withLean(k => author(k, chart, bindings));
   assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  return result;
+}
+
+// Explicitly compile the unchanged v2 source. No lowering, TS turns or v3 checkpoints.
+export async function buildV2() {
+  const result = await withLean(k => k.compile(legacy, bindings));
+  assert.ok(result.ok, 'Invalid legacy definition');
   return result;
 }
 
@@ -57,8 +65,7 @@ export function scenario(seed, limit = 500) {
 
 const tiles = Array.from({ length: 48 }, (_, i) => i);
 
-// Check actual physical locations, not just a score or a cache of visible tops.
-function boundary(game, d, revision, generation, boxed) {
+function boundary(game, d, revision, generation, version) {
   const { turn, phase, winner, reason } = game;
   const enemy = opponent(turn);
   const actor = d.snapshot.actors[0], ctx = actor.context;
@@ -72,9 +79,20 @@ function boundary(game, d, revision, generation, boxed) {
   assert.equal(ctx.enemy, enemy);
   if (leaf === 'turn') assert.equal(ctx.extra, phase === 'captain');
   assert.deepEqual(d.projection, {
-    machine: 'ToyBattleCastleField', version: '3', revision, status, value: [leaf], paths: [leaf], tags: [],
+    machine: 'ToyBattleCastleField', version, revision, status, value: [leaf], paths: [leaf], tags: [],
     view: { turn, red: game.red.score, blue: game.blue.score, winner, reason, captured, extra: ctx.extra },
   });
+  const pending = phase === 'random' ? [
+    { id: 'pick', src: 'random.index@1', generation, request: { size: game[enemy].rack.length } },
+  ] : [];
+  assert.deepEqual(actor.pending, pending);
+  assert.deepEqual(d.intents, pending.map(work => ({ ...work, actor: 0, kind: 'invoke' })));
+  return captured;
+}
+
+// Check actual physical locations, not just a score or a cache of visible tops.
+function inventoryV3(game, d, boxed, captured) {
+  const ctx = d.snapshot.actors[0].context;
   assert.deepEqual(ctx.claims, game.claims);
   assert.deepEqual(ctx.triggers, game.pending);
   assert.deepEqual(ctx.box, boxed);
@@ -101,11 +119,6 @@ function boundary(game, d, revision, generation, boxed) {
   assert.deepEqual(inventory.sort((a, b) => a - b), tiles, 'physical tile lost or duplicated');
   assert.deepEqual(ctx.tops, tops);
   for (const p of players) assert.deepEqual(ctx.control[p], control[p].sort());
-  const pending = phase === 'random' ? [
-    { id: 'pick', src: 'random.index@1', generation, request: { size: game[enemy].rack.length } },
-  ] : [];
-  assert.deepEqual(actor.pending, pending);
-  assert.deepEqual(d.intents, pending.map(work => ({ ...work, actor: 0, kind: 'invoke' })));
 }
 
 export function counters() {
@@ -116,6 +129,14 @@ export function counters() {
 // Recompute from genesis even for a saved failing prefix. A retry advances the
 // invocation generation but not the oracle game. Errors are never legal moves.
 export function verify(record, decisions, stats = counters()) {
+  return inspectGame(record, decisions, stats, '3', inventoryV3);
+}
+
+export function verifyV2(record, decisions, stats = counters()) {
+  return inspectGame(record, decisions, stats, '2', checkLinks);
+}
+
+function inspectGame(record, decisions, stats, version, inventory) {
   const { input, attempts } = record;
   const game = start(input);
   const boxed = tiles.filter(t => !players.some(p => game[p].rack.includes(t) || game[p].deck.includes(t)));
@@ -157,7 +178,8 @@ export function verify(record, decisions, stats = counters()) {
         if (game.phase === 'random') generation++;
         revision++;
       }
-      boundary(game, d, revision, generation, boxed);
+      const captured = boundary(game, d, revision, generation, version);
+      inventory(game, d, boxed, captured);
       position++;
     }
     stats.maxDecisions = Math.max(stats.maxDecisions, revision);
@@ -174,6 +196,10 @@ export function verify(record, decisions, stats = counters()) {
 }
 
 export async function simulate(definition, games, first = 1, jobs = 1) {
+  return runGames(definition, games, first, jobs, verify);
+}
+
+async function runGames(definition, games, first, jobs, check) {
   const stats = counters();
   const width = 6;
   for (let base = 0; base < games; base += jobs * width) {
@@ -186,7 +212,7 @@ export async function simulate(definition, games, first = 1, jobs = 1) {
     for (const [k, { i, records }] of work.entries()) {
       for (const [j, record] of records.entries()) {
         const ds = groups[k][j];
-        const projection = verify(record, ds, stats);
+        const projection = check(record, ds, stats);
         assert.equal(projection.status, 'done');
         if ((i + j) % 100 === 0) {
           const [replayed] = await batch(definition, [JSON.parse(JSON.stringify(record))]);
@@ -202,19 +228,23 @@ export async function simulate(definition, games, first = 1, jobs = 1) {
 }
 
 if (import.meta.main) {
-  const [count = '30', seed = '1', jobs = '1', ...extra] = Bun.argv.slice(2);
+  const args = Bun.argv.slice(2);
+  const v2 = args[0] === '--v2';
+  if (v2) args.shift();
+  const [count = '30', seed = '1', jobs = '1', ...extra] = args;
   try {
-    const { definition } = await build();
-    if (count === '--replay' && Bun.argv.length === 4) {
+    const { definition } = await (v2 ? buildV2() : build());
+    const check = v2 ? verifyV2 : verify;
+    if (count === '--replay' && args.length === 2) {
       const record = await Bun.file(seed).json();
       const [decisions] = await batch(definition, [record]);
-      console.log(verify(record, decisions));
+      console.log(check(record, decisions));
     } else {
       if (extra.length || ![count, seed, jobs].every(s => /^\d+$/.test(s) && Number(s) <= 0xffffffff) ||
           !Number(count) || !Number(jobs) || Number(jobs) > 8) {
-        throw new Error('Usage: bun examples/toy-battle/native.mjs [games [firstSeed [jobs=1..8]]] | --replay file.json');
+        throw new Error('Usage: bun examples/toy-battle/native.mjs [--v2] [games [firstSeed [jobs=1..8]]] | --replay file.json');
       }
-      const { edges: _edges, ...summary } = await simulate(definition, Number(count), Number(seed), Number(jobs));
+      const { edges: _edges, ...summary } = await runGames(definition, Number(count), Number(seed), Number(jobs), check);
       console.log(JSON.stringify({ firstSeed: Number(seed), fingerprint: definition.fingerprint, ...summary }, null, 2));
     }
   } catch (error) {

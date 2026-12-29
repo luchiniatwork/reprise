@@ -69,9 +69,12 @@ To compare every decision, including full checkpoints, traces and intents, with 
 ```sh
 (cd formal/lean && bun cedar/prepare.mjs && lake build reprise)
 bun examples/toy-battle/monte-carlo.mjs --lean 30 1
+bun examples/toy-battle/native.mjs --v2 30 1   # Lean alone, unchanged v2 chart
 ```
 
-Both engines compile the chart and advance their own checkpoints using identical recorded inputs. Re-run a native discrepancy with `--lean 1 SEED`. The plain `--replay` command checks a prefix with TypeScript only. Use `--lean --replay file.json` to replay that same compact v2 recording under Lean alone, with the independent oracle. Neither option rewrites the recording for v3.
+With `monte-carlo.mjs --lean`, both engines compile the chart and advance their own checkpoints using identical recorded inputs. Re-run a native discrepancy with `--lean 1 SEED`. The plain `--replay` command checks a prefix with TypeScript only. Use `--lean --replay file.json` to replay that same compact v2 recording under Lean alone, with the independent oracle. Neither option rewrites the recording for v3.
+
+For a native-only v2 simulation, use `native.mjs --v2` as above, or `native.mjs --v2 --replay file.json` for a compatible compact scenario. This path needs the native executable but no Cedar text parser install. The independent policy chooses all inputs before execution. The v2 oracle checks rack order, physical tile links, pending work and scores. Omit `--v2` for the separate v3 board and inventory checks. A compact scenario supplies ingress, not a versioned archive.
 
 ### What runs in v2
 

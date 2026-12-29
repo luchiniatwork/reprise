@@ -6,6 +6,8 @@ import os from 'node:os';
 import { inputs } from './inputs.mjs';
 
 const flags = process.argv.slice(2);
+const nativeFlow = flags[0] === '--lean-inputs';
+if (nativeFlow) flags.shift();
 assert.ok(!flags.length || (flags.length === 1 && flags[0] === '--check'));
 const settings = { warmup: 10, samples: 31, repeats: 10 };
 const exe = '.lake/build/bin/reprise';
@@ -23,6 +25,7 @@ assert.match(version.node, /^v24\./);
 assert.equal(version.bun, '1.4.4');
 assert.match(version.lean, /4\.37\.1/);
 const environment = {
+  ...(nativeFlow ? { inputProducer: 'lean/reprise-local/1' } : {}),
   version, cpu: os.cpus()[0].model, cores: os.cpus().length, platform: [os.platform(), os.arch(), os.release()],
   head: run(['git', 'rev-parse', 'HEAD']), threads: process.env.LEAN_NUM_THREADS,
   bytes: Object.fromEntries([exe, exe + 'Bench', 'bun', 'node', 'sha256sum'].map(path =>
@@ -120,7 +123,7 @@ function startup(engine) {
   return stats(rows, 1, 1);
 }
 
-const cases = await inputs();
+const cases = await inputs(nativeFlow);
 const flows = {};
 for (const item of cases) flows[item.name] = { verified: validate(item) };
 const report = { environment, flows };

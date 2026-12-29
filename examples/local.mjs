@@ -1,5 +1,4 @@
 // bun examples/local.mjs [--lean] — recorded data only. No adapters or dispatch.
-import { importJournal } from '../src/runtime.ts';
 import { bookingHistory, orderHistory, reserve } from './histories.ts';
 
 export { bookingHistory, orderHistory, reserve };
@@ -34,8 +33,10 @@ async function demo(original, shipped, restore, fakeBooking) {
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  if (!args.length) await demo(await bookingHistory(), await orderHistory(), importJournal, reserve);
-  else if (args.length === 1 && args[0] === '--lean') {
+  if (!args.length) {
+    const { importJournal } = await import('../src/runtime.ts');
+    await demo(await bookingHistory(), await orderHistory(), importJournal, reserve);
+  } else if (args.length === 1 && args[0] === '--lean') {
     const { withLean } = await import('../src/lean.ts');
     const { sharedExamples, reserveSeat } = await import('./lean-histories.ts');
     await withLean(async kernel => {

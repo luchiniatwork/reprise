@@ -1,5 +1,5 @@
 // Shared scripted inputs for the CLI and static inspector. All receipts are simulations.
-import { createActor, type LocalActor } from '../src/runtime.ts';
+import type { LocalActor } from '../src/runtime.ts';
 import booking from './booking.machine.json';
 import bindings from './booking.bindings.json';
 import order from './order.machine.json';
@@ -18,6 +18,7 @@ export function reserve(actor: LocalActor, seatId: string, reservationId: string
 }
 
 export async function bookingHistory() {
+  const { createActor } = await import('../src/runtime.ts');
   const actor = await createActor({ timeline: 'booking/b42', machine: booking, bindings,
     input: { showId: 'S9', customerId: 'C7' } });
   reserve(actor, 'A1', 'R7', 'M8');
@@ -25,6 +26,7 @@ export async function bookingHistory() {
 }
 
 export async function orderHistory() {
+  const { createActor } = await import('../src/runtime.ts');
   const actor = await createActor({ timeline: 'order/o1', machine: order, input: { customerId: 'C7' } });
   actor.send({ type: 'PAYMENT_RECEIVED' });
   actor.send({ type: 'DISPATCHED' });
@@ -32,6 +34,7 @@ export async function orderHistory() {
 }
 
 export async function proofHistory() {
+  const { createActor } = await import('../src/runtime.ts');
   const actor = await createActor({ timeline: 'proof/p1', machine: proof, bindings: proofBindings,
     input: { issue: 'December' } });
   actor.advance(5);

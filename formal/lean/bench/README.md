@@ -13,12 +13,22 @@ From the repository root, with Nix flakes enabled:
 
 ```sh
 export LEAN_NUM_THREADS=2
-nix develop --command bash -c 'cd formal/lean && lake build && lake build reprise repriseBench'
-nix develop --command bash -c 'cd formal/lean && bun bench/run.mjs --check'
-nix develop --command bash -c 'cd formal/lean && timeout 300 bun bench/run.mjs > /tmp/reprise-bench.json'
+nix develop --no-update-lock-file --command bun formal/lean/cedar/prepare.mjs
+nix develop --no-update-lock-file --command bash -c 'cd formal/lean && lake build --wfail && lake build reprise repriseBench --wfail'
+nix develop --no-update-lock-file --command bash -c 'cd formal/lean && bun bench/run.mjs --check'
+nix develop --no-update-lock-file --command bash -c 'cd formal/lean && timeout 300 bun bench/run.mjs'
 ```
 
-The last command repeats the preflight and took about one minute here.
+To generate the four flows via the typed Lean session instead, run
+`(cd formal/lean && bun bench/run.mjs --lean-inputs --check)` inside the
+[pinned shell](../README.md#build-and-check), after Cedar preparation and
+the same native build. Omit `--check` for timing. The optional
+[host capture](../host/bench/capture.mjs) takes the same `--lean-inputs`
+flag and emits private data; do not publish it. In either case the native
+flows must match the frozen TS captures; every expected result still
+comes from a separate live TS run. No benchmark default changes.
+
+The default timing run repeats the preflight and took about one minute here.
 The report includes versions, revision, sizes, validated counts, raw ordered
 batch nanoseconds, percentiles, rates and ratios. Use only on success.
 No install, build, input generation or fixture I/O is timed. Neither benchmark
