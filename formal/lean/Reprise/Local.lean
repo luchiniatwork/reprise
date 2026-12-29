@@ -1,4 +1,4 @@
-import Reprise.Local.Properties
+import Reprise.Local.Requests
 
 /-! Private, serial, process-scoped handles. No paths, worker adapters, public
     protocol operations, or user-controlled executable code. -/
@@ -49,6 +49,8 @@ private def actorCommand (session : IO.Ref Session) (id : Nat) (a : LocalActor)
     let some p := (← a.at revision).decision.projection | throw (.invalid "No projection")
     if p.status == .done then return .arr #[]
     return toJson ((Core.Chart.build (← a.inspect).definition).eventTypes p.value)
+  | "reads", [] => return toJson (← checked (reads (← a.inspect)))
+  | "requests", [search] => checked (requests (← a.inspect) search)
   | "check", [rules] => checked (check (← a.inspect) rules none)
   | "search", [rules, search] => checked (check (← a.inspect) rules (some search))
   | "close", [] =>
@@ -65,7 +67,7 @@ private def command (session : IO.Ref Session) (request : Json) : Action Json :=
   match method, args.toList with
   | "capabilities", [] => return json% {kernel: "lean", format: "statechart/1", profile: $(profile),
       journal: $(format), properties: "reprise-properties/1", features:
-        ["model", "cedar", "mutate", "batch", "replay", "fork", "explore", "eventTypes", "check", "search"]}
+        ["model", "cedar", "mutate", "batch", "replay", "fork", "explore", "eventTypes", "check", "search", "requests"]}
   | "create", [options] => install session (← createActor options)
   | "import", [archive] => install session (← importJournal archive)
   | "batch", [d, runs] => checked ((batch d runs).mapError Error.invalid)

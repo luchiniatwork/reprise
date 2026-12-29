@@ -59,7 +59,7 @@ theorem raw_suffix {n before es dst σ} (frame : Frame c s a) (fresh : s.spent =
         b.value = #[dst] ∧ u.intents = s.intents ∧
         result = (enterThen n >>= fun _ => finishTurn 0).run u := by
   have h := Invariants.reaction frame fresh v batch l σ
-  simp only [suffix,EStateM.run_bind]
+  simp only [suffix,TreeM.run_bind]
   cases he : assigned c a es σ <;> rw [he] at h
   · obtain ⟨u,err⟩ := h
     rw [err]
@@ -83,14 +83,14 @@ theorem suffix_ok {before es dst n σ g old} (frame : Frame (Chart.build d) s a)
   cases ha : assigned (Chart.build d) a es σ <;> rw [ha] at h
   · obtain ⟨_,bad⟩ := h; cases bad
   obtain ⟨u,root,pre,ctx,inputEq,value,ints,eq⟩ := h
-  rw [EStateM.run_bind] at eq
+  rw [TreeM.run_bind] at eq
   cases hr : (enterThen n).run u <;> rw [hr] at eq <;> try contradiction
   rename_i _ after
   obtain ⟨b,mid,hv,hc,hi,owned,capture⟩ := enter_ok pre l.flatNode (ints.trans empty) hr
   have leaf := hv.trans value
   obtain ⟨trace,stable⟩ := Static.settle mid leaf l.stable
-  simp only [finishTurn,EStateM.run_bind,stable,Static.drain (mid.log trace).mail,
-    EStateM.run_pure] at eq
+  simp only [finishTurn,TreeM.run_bind,stable,Static.drain (mid.log trace).mail,
+    TreeM.run_pure] at eq
   cases eq
   have same := hi.trans inputEq
   have wrote := hc.trans ctx

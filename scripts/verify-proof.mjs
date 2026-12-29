@@ -130,6 +130,7 @@ export function prove(request, search, reads) {
 export async function proveInJob({ start, companion }, search, reads, prepare, run) {
   requireData((search || reads) && Boolean(search) === (companion !== undefined), 'Missing search');
   requireData(!search || !reads || search.evidence.verifierBuild === reads.evidence.verifierBuild, 'Build mismatch');
+  requireData(!search || !reads || search.evidence.executionModel === reads.evidence.executionModel, 'Kernel mismatch');
   requireData((search?.results.length ?? 0) + (reads?.results.length ?? 0) <= 16, 'Obligation budget exceeded');
   const rules = search && await prepareTargets(start, companion, search);
   const requests = reads && await prepareReadTargets(start, reads);

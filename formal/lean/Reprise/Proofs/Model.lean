@@ -1,4 +1,4 @@
-import Reprise.Core.Evaluate
+import Reprise.Proofs.Reads
 
 /-! Properties of the executable private codec and write boundary. These do
 not assert that arbitrary JSON is canonical or that a checkpoint is reachable. -/
@@ -108,9 +108,10 @@ theorem evaluate_checked {expressions schema σ m updates}
     (run : Core.evaluate expressions schema σ m = .ok updates) :
     ∀ key v, updates.get? key = some v →
       ∃ decl, J.field? schema key = some decl ∧ Core.writable m decl v := by
-  unfold Core.evaluate at run
+  rw [Core.Reads.evaluate_plain] at run
   cases obj : J.obj expressions <;> simp only [obj] at run <;> try contradiction
   rename_i entries
+  simp only [Core.Reads.plain] at run
   generalize J.sorted entries = xs at run
   let valid := fun fields : Fields => ∀ key v, fields.get? key = some v →
     ∃ decl, J.field? schema key = some decl ∧ Core.writable m decl v

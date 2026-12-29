@@ -1,4 +1,5 @@
 import Reprise.Runtime.Journal
+import Reprise.Runtime.Decision
 
 open Lean
 namespace Reprise.Proofs.Journal
@@ -171,7 +172,7 @@ variable {prev last : Option Checkpoint}
 
 theorem decide_entry {d old id x} (h : Runtime.decide d old id p x = .ok a) :
     a = entryOf id p x a.decision := by
-  simp only [Runtime.decide, bind, Except.bind] at h
+  simp only [Runtime.decide, observedDecide, bind, Except.bind] at h
   split at h <;> try cases h
   split at h <;> try cases h
   split at h <;> cases h

@@ -2,6 +2,7 @@ import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import Reprise.Proofs.Kernel
 import Reprise.Proofs.Local
+import Reprise.Proofs.Reads
 import Reprise.Proofs.Model
 import Reprise.Proofs.Mutations
 import Reprise.Proofs.Selectors
@@ -23,7 +24,13 @@ modules and recovery policy scheduler, not just selected entry points. -/
 open Lean Reprise.Recovery
 
 run_cmd do
-  let required := [``Reprise.Proofs.Local.skipped, ``Reprise.Proofs.Local.sameVerdict,
+  let required := [``Reprise.Core.TreeM.run_bind, ``Reprise.Core.TreeM.observe_bind,
+    ``Reprise.Core.TreeM.stopped, ``Reprise.Core.Reads.erase_fields,
+    ``Reprise.Core.Reads.request_run, ``Reprise.Core.Reads.fault,
+    ``Reprise.Core.Reads.turn, ``Reprise.Core.Reads.init, ``Reprise.Core.Reads.step,
+    ``Reprise.Verification.Requests.invoke_reads, ``Reprise.Verification.Requests.ReadSafe.observed,
+    ``Reprise.Proofs.Fork.observed_foreign,
+    ``Reprise.Proofs.Local.skipped, ``Reprise.Proofs.Local.sameVerdict,
     ``Reprise.Proofs.Local.sameSuccessor, ``Safety.stale_or_blocked, ``Safety.admission_blocks,
     ``Safety.completion, ``Safety.retry, ``Safety.refused, ``Safety.refused_stays,
     ``Safety.changed_forward, ``Safety.no_repeat, ``Safety.correction,

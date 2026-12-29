@@ -5,28 +5,28 @@ open Core
 
 theorem charge_success {s : Draft} (h : s.spent < workLimit) :
     Tree.charge.run s = .ok () { s with spent := s.spent + 1 } := by
-  simp [Tree.charge, EStateM.run_bind, Nat.not_le.mpr h]
+  simp [Tree.charge, TreeM.run_bind, Nat.not_le.mpr h]
 
 theorem charge_exhausted {s : Draft} (h : workLimit ≤ s.spent) :
     Tree.charge.run s = .error .limit s := by
-  simp [Tree.charge, EStateM.run_bind, h]
+  simp [Tree.charge, TreeM.run_bind, h]
 
 /-- Charge failure precedes popping, cancelling, clock mutation and tracing.
 No constraint on previously staged work or how the budget was spent. -/
 theorem mail_exhausted {s : Draft} (h : workLimit ≤ s.spent)
     (queued : s.snapshot.mail[0]? = some item) :
     Tree.popMail.run s = .error .limit s := by
-  simp [Tree.popMail, EStateM.run_bind, queued, charge_exhausted h]
+  simp [Tree.popMail, TreeM.run_bind, queued, charge_exhausted h]
 
 theorem local_exhausted {s : Draft} {id : Nat} (h : workLimit ≤ s.spent)
     (actor : s.snapshot.actor? id = some a) (queued : a.queue[0]? = some item) :
     (Tree.popLocal id).run s = .error .limit s := by
-  simp [Tree.popLocal, Tree.actor, Tree.find?, EStateM.run_bind, actor, queued, charge_exhausted h]
+  simp [Tree.popLocal, Tree.actor, Tree.find?, TreeM.run_bind, actor, queued, charge_exhausted h]
 
 theorem timer_exhausted {s : Draft} (h : workLimit ≤ s.spent)
     (head : s.snapshot.timers[0]? = some timer) (due : timer.deadline ≤ to) :
     (Tree.fireDue to).run s = .error .limit s := by
-  simp [Tree.fireDue, EStateM.run_bind, head, Nat.not_lt.mpr due, charge_exhausted h]
+  simp [Tree.fireDue, TreeM.run_bind, head, Nat.not_lt.mpr due, charge_exhausted h]
 
 /-- Precise failure state for a batch of winners too large for the remaining
 budget. In particular there is no trace record for the unfunded take. -/
@@ -46,13 +46,12 @@ private theorem takes_exhausted (id : Nat) (edges : List Edge) (s : Draft)
   induction edges generalizing s with
   | nil => simp at over
   | cons e es ih =>
-    rw [List.forIn_cons, EStateM.run_bind]
+    rw [List.forIn_cons, TreeM.run_bind]
     by_cases h : workLimit ≤ s.spent
-    · simp [takeOne, EStateM.run_bind, charge_exhausted h, exhausted, Nat.sub_eq_zero_of_le h]
+    · simp [takeOne, TreeM.run_bind, charge_exhausted h, exhausted, Nat.sub_eq_zero_of_le h]
     · let t := { s with spent := s.spent + 1, trace := s.trace.push (.take id e.id) }
       have paid : (takeOne id e .unit).run s = .ok (.yield .unit) t := by
-        simp [takeOne, EStateM.run_bind, charge_success (Nat.lt_of_not_ge h), Tree.emit, t]
-        rfl
+        simp [takeOne, TreeM.run_bind, charge_success (Nat.lt_of_not_ge h), Tree.emit, t]
       have remainder : workLimit - t.spent < es.length := by
         simp only [List.length_cons] at over
         dsimp [t]
@@ -70,7 +69,7 @@ theorem reaction_exhausted (id : Nat) (edges : Array Edge) (extra : Scopes) (s :
   have charged := takes_exhausted id edges.toList s (by simpa using over)
   rw [Array.forIn_toList] at charged
   unfold Turn.react
-  rw [EStateM.run_bind]
+  rw [TreeM.run_bind]
   unfold takeOne at charged
   rw [charged]
 
@@ -83,9 +82,9 @@ theorem selection_derivation {id : Nat} {s : Draft} {c : Chart} {a : Actor} (eve
     SelectEvent id event s (.ok sel (tested s sel)) := by
   dsimp only
   have hc : phase (Tree.chart id) s (.ok c s) := by
-    simp only [phase, Tree.chart, EStateM.run_bind, EStateM.run_get, chart, EStateM.run_pure]
+    simp only [phase, Tree.chart, TreeM.run_bind, TreeM.run_get, chart, TreeM.run_pure]
   have ha : phase (Tree.actor id) s (.ok a s) := by
-    simp [phase, Tree.actor, Tree.find?, EStateM.run_bind, actor]
+    simp [phase, Tree.actor, Tree.find?, TreeM.run_bind, actor]
   exact .more hc (.more ha (.more (t := tested s (c.select a (some event))) (x := ()) rfl rfl))
 
 /-- A whole-step budget theorem, not conditional on observing a limit error.

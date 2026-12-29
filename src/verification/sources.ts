@@ -1,7 +1,7 @@
 // Explanations for people, not a second verifier. Report pointers and schema
 // types only; never render literal assignments, payloads or evaluated values.
 import type { Definition, Edge, Expression } from '../contract.ts';
-import type { LeanDefinition } from '../lean/contract.ts';
+import type { LeanDefinition, LeanEntry } from '../lean/contract.ts';
 import { pointer, type Raw } from '../compiler/data.ts';
 import type { Entry } from '../runtime.ts';
 
@@ -56,7 +56,7 @@ export function derivation(machine: unknown, d: Definition | LeanDefinition, sta
 
 // Keep the actual earlier route separate from the structural explanation.
 // Include writes on the failed attempt, never those on earlier rollbacks.
-export function route(machine: unknown, d: Definition, entries: Entry[], expr: Expression) {
+export function route(machine: unknown, d: Definition | LeanDefinition, entries: (Entry | LeanEntry)[], expr: Expression) {
   const [scope, field] = reference(expr) ?? [];
   return entries.flatMap(({ position, decision }, i) => {
     if (decision.outcome !== 'accepted' && i !== entries.length - 1) return [];

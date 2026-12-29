@@ -27,10 +27,10 @@ def At (c : Chart) (v : Array String) (s : Draft) : Prop :=
 variable {s t : Draft} {a : Actor} {c : Chart} {v : Array String}
 
 theorem Frame.chart {p} (h : Frame c s a p) : (Tree.chart 0).run s = .ok c s := by
-  simp only [Tree.chart, h.lookup, EStateM.run_bind, EStateM.run_get, EStateM.run_pure]
+  simp only [Tree.chart, h.lookup, TreeM.run_bind, TreeM.run_get, TreeM.run_pure]
 
 theorem Frame.actor {p} (h : Frame c s a p) : (Tree.actor 0).run s = .ok a s := by
-  simp [Tree.actor, Tree.find?, h.root_eq, EStateM.run_bind]
+  simp [Tree.actor, Tree.find?, h.root_eq, TreeM.run_bind]
 
 theorem Frame.log {p} (h : Frame c s a p) (xs : Array Trace) : Frame c {s with trace := xs} a p :=
   ⟨h.toSingle, h.lookup⟩
@@ -45,7 +45,7 @@ private theorem seq {I : Draft → Prop} {f : TreeM α} {g : α → TreeM β}
     (first : Ensures I f (fun _ => P)) (next : ∀ x, Ensures P (g x) Q) :
     Ensures I (f >>= g) Q := by
   intro s y t start run
-  rw [EStateM.run_bind] at run
+  rw [TreeM.run_bind] at run
   cases h : f.run s <;> rw [h] at run
   · exact next _ _ _ _ (first _ _ _ start h) run
   · contradiction
@@ -74,7 +74,7 @@ private theorem update {w : Array String} {f : Actor → Actor}
       (f a).pending = a.pending ∧ (f a).queue = #[] ∧ (a.value = v → (f a).value = w)) :
     Ensures (At c v) (Tree.updateActor 0 f) (fun _ => At c w) := by
   rintro s x t ⟨a,h,hv⟩ run
-  simp [Tree.updateActor, Tree.modifySnapshot, h.actors, h.root, EStateM.run_bind] at run
+  simp [Tree.updateActor, Tree.modifySnapshot, h.actors, h.root, TreeM.run_bind] at run
   obtain ⟨_,rfl⟩ := run
   obtain ⟨id, parent, pending, queue, value⟩ := same a h.queue
   exact ⟨f a, ⟨⟨rfl, id.trans h.root, parent.trans h.parent, pending.trans h.pending,
@@ -98,7 +98,7 @@ private theorem exit {n : Node} (hn : quietNode c n) :
   simp only [quietNode, Bool.and_eq_true, Option.isNone_iff_eq_none] at hn
   obtain ⟨⟨⟨⟨⟨⟨_,hx⟩,hw⟩,hc⟩,_⟩,_⟩,_⟩ := hn
   have eq : (Tree.exit 0 n).run s = .ok () {s with trace := s.trace.push (.exit 0 n.id)} := by
-    simp [Tree.exit, hx, hw, hc, EStateM.run_bind, Tree.emit]
+    simp [Tree.exit, hx, hw, hc, TreeM.run_bind, Tree.emit]
     rw [show s = {s with snapshot := {s.snapshot with timers := #[]}} by rw [← h.timers]]
     rfl
   rw [eq] at run; cases run
@@ -111,9 +111,9 @@ private theorem enter {n : Node} (hn : quietNode c n) :
   obtain ⟨⟨⟨⟨⟨⟨he,_⟩,hw⟩,hc⟩,_⟩,_⟩,ht⟩ := hn
   let log := s.trace.push (.enter 0 n.id)
   have eq : (Tree.enter 0 n).run s = .ok () {s with trace := log} := by
-    simp only [Tree.enter, h.chart, EStateM.run_bind, Tree.emit, EStateM.run_modify, he,
+    simp only [Tree.enter, h.chart, TreeM.run_bind, Tree.emit, TreeM.run_modify, he,
       (h.log (s.trace.push (.enter 0 n.id))).actor, hw, hc, ht,
-      ← Array.forIn_toList, List.forIn_nil, EStateM.run_pure]
+      ← Array.forIn_toList, List.forIn_nil, TreeM.run_pure]
     rfl
   rw [eq] at run; cases run
   exact ⟨a, h.log _, hv⟩
@@ -149,11 +149,11 @@ theorem Batch.leaves {es} (b : Batch es) (c : Chart) (ha : a.value = v) :
 private theorem act (extra) :
     Ensures (At c v) (Tree.act 0 {} extra) (fun _ => At c v) := by
   rintro s x t ⟨a,h,hv⟩ run
-  simp only [Tree.act, writeActions, EStateM.run_bind, h.actor, h.chart, Tree.checked,
-    Option.getD_none, ← Array.forIn_toList, List.forIn_nil, EStateM.run_pure] at run
+  simp only [Tree.act, writeActions, TreeM.run_bind, h.actor, h.chart, Tree.checked,
+    Option.getD_none, ← Array.forIn_toList, List.forIn_nil, TreeM.run_pure] at run
   cases val : assign #[] c.definition.contextSchema (actorScopes a extra) c.definition.model <;> rw [val] at run
   · cases run
-  · simp only [EStateM.run_pure] at run
+  · simp only [TreeM.run_pure] at run
     split at run <;> try contradiction
     rename_i hu
     cases run
@@ -179,14 +179,14 @@ private theorem batch_frame {es} (b : Batch es) (extra) :
 private theorem chart {g : Chart → TreeM α} {Q : α → Draft → Prop}
     (next : Ensures (At c v) (g c) Q) : Ensures (At c v) (Tree.chart 0 >>= g) Q := by
   rintro s x t ⟨a,h,hv⟩ run
-  rw [EStateM.run_bind, h.chart] at run
+  rw [TreeM.run_bind, h.chart] at run
   exact next _ _ _ ⟨a,h,hv⟩ run
 
 private theorem actor {g : Actor → TreeM α} {Q : α → Draft → Prop}
     (next : ∀ a, a.value = v → a.parent = none → Ensures (At c v) (g a) Q) :
     Ensures (At c v) (Tree.actor 0 >>= g) Q := by
   rintro s x t ⟨a,h,hv⟩ run
-  rw [EStateM.run_bind, h.actor] at run
+  rw [TreeM.run_bind, h.actor] at run
   exact next a hv h.parent _ _ _ ⟨a,h,hv⟩ run
 
 private theorem fail {I : Draft → Prop} {Q : α → Draft → Prop} {e : Failure} :

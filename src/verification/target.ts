@@ -6,7 +6,7 @@ import { importJournal } from '../runtime.ts';
 import { compileSource, copy, requireData } from '../runtime/decision.ts';
 import { compileProperties } from './compile.ts';
 import type { Companion, Condition, Identity, Property, SearchResult, SearchStart } from './contract.ts';
-import { readPath, requestProgram, type searchRequests } from './requests.ts';
+import { readPath, requestProgram, type Site } from './request-sites.ts';
 import { derivation } from './sources.ts';
 
 // Independent description of the syntax expected back from Target.translated.
@@ -121,8 +121,27 @@ export async function prepareCustomTarget(start: SearchStart, id: string, statem
       artifactDigest, semantics, propertiesDigest } };
 }
 
-export async function prepareReadTargets(start: SearchStart, search: Awaited<ReturnType<typeof searchRequests>>) {
-  const { machine, definition } = await recompile(copy(start));
+type CheckedReads = {
+  evidence: Pinned & { executionModel: string };
+  results: { id: string; path: string; site: Site }[];
+};
+
+async function recompileReads(input: SearchStart, model: string) {
+  if (model === 'lean/reprise-local/1') {
+    const { withLean } = await import('../lean.ts');
+    return withLean(async kernel => {
+      const actor = 'archive' in input ? await (await kernel.importJournal(input.archive)).fork(input.revision, input.timeline)
+        : await kernel.createActor(input);
+      const { machine, definition } = await actor.inspect();
+      return { machine, definition };
+    });
+  }
+  requireData(model === 'typescript/reprise-local/1', 'Unsupported proof execution model');
+  return recompile(input);
+}
+
+export async function prepareReadTargets(start: SearchStart, search: CheckedReads) {
+  const { machine, definition } = await recompileReads(copy(start), search.evidence.executionModel);
   const { identity, sites } = await requestProgram(definition);
   matchIdentity(identity, search.evidence);
   requireData(sites.length === search.results.length, 'Missing request site');

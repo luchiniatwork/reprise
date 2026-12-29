@@ -12,7 +12,7 @@ def replace (s : Draft) (b : Actor) :=
 
 theorem update (h : Frame c s a ps) (f : Actor → Actor) :
     (Tree.updateActor 0 f).run s = .ok () (replace s (f a)) := by
-  simp [Tree.updateActor, Tree.modifySnapshot, h.actors, h.root, EStateM.run_bind, replace]
+  simp [Tree.updateActor, Tree.modifySnapshot, h.actors, h.root, TreeM.run_bind, replace]
 
 theorem unchanged (h : Frame c s a ps) : replace s a = s := by
   simp [replace, ← h.actors]
@@ -32,13 +32,13 @@ theorem enter_eq (h : Frame c s a) (hn : flat c n) :
       | some w => (Tree.invoke 0 c.definition w (actorScopes a)).run (entered s n) := by
   simp only [flat, Bool.and_eq_true, Option.isNone_iff_eq_none, Array.isEmpty_iff] at hn
   obtain ⟨⟨⟨⟨_,entry⟩,_⟩,child⟩,after⟩ := hn
-  simp only [Tree.enter, EStateM.run_bind, h.chart, Tree.emit, EStateM.run_modify, entry,
+  simp only [Tree.enter, TreeM.run_bind, h.chart, Tree.emit, TreeM.run_modify, entry,
     (h.log (s.trace.push (.enter 0 n.id))).actor, child, after, ← Array.forIn_toList,
     List.forIn_nil, entered]
   cases n.invoke with
   | none => rfl
   | some w =>
-    simp only [EStateM.run_bind, EStateM.run_pure]
+    simp only [TreeM.run_bind, TreeM.run_pure]
     cases run : (Tree.invoke 0 c.definition w (actorScopes a)).run
       {s with trace := s.trace.push (.enter 0 n.id)} <;> rfl
 
@@ -62,12 +62,14 @@ theorem invoke_ok {w : Invoke} (h : Frame c s a) (empty : s.intents = #[])
       Frame c t {a with pending := #[p]} #[p] ∧ p.id = w.id ∧ p.src = w.src ∧
       workerSchema? c.definition w.src "request" = some schema ∧
       evaluate w.input schema (actorScopes a) = .ok p.request := by
-  simp only [Tree.invoke, Tree.checked, Tree.modifySnapshot] at run
+  simp only [Tree.invoke, Tree.modifySnapshot] at run
   split at run <;> try contradiction
   rename_i schema hs
+  rw [TreeM.run_bind, Reads.request_run] at run
+  unfold Tree.checked at run
   cases he : evaluate w.input schema (actorScopes a) <;> rw [he] at run <;> try contradiction
   rename_i request
-  simp only [EStateM.run_bind, EStateM.run_pure, EStateM.run_get, EStateM.run_modify] at run
+  simp only [TreeM.run_bind, TreeM.run_pure, TreeM.run_get, TreeM.run_modify] at run
   split at run <;> try contradiction
   rename_i g u hu
   have eq : u = s := by
@@ -103,7 +105,7 @@ theorem finalize_ok (h : Frame c s a ps) (run : (finalize n).run s = .ok () t) :
     have frame : Frame c (replace s b) b ps :=
       ⟨⟨rfl,h.root,h.parent,h.pending,rfl,h.timers,h.mail⟩,h.lookup⟩
     dsimp only [b] at frame
-    simp only [EStateM.run_bind, update h, stop frame, frame.actor] at run
+    simp only [TreeM.run_bind, update h, stop frame, frame.actor] at run
     rw [ite_eq_right (by simp [h.parent])] at run
     cases run
     exact ⟨b,frame,rfl,rfl,rfl,rfl⟩
@@ -117,7 +119,7 @@ theorem enter_ok (h : Frame c s a) (hn : flat c n) (empty : s.intents = #[])
     (run : (enterThen n).run s = .ok () t) :
     ∃ b, Frame c t b b.pending ∧ b.value = a.value ∧ b.context = a.context ∧ b.input = a.input ∧
       Owned n b ∧ Capture c.definition n b t.intents := by
-  rw [enterThen, EStateM.run_bind, enter_eq h hn] at run
+  rw [enterThen, TreeM.run_bind, enter_eq h hn] at run
   have en : Frame c (entered s n) a := h.log _
   cases hi : n.invoke with
   | none =>

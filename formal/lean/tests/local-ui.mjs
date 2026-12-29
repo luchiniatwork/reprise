@@ -59,7 +59,7 @@ try {
   const file = join(dir, 'witness.json'), draft = join(dir, 'draft.json');
   const proof = verify(0, '--require-proof', '--demo', 'order');
   assert.deepEqual(proof.map(r => [r.status, r.searchStatus]), [['Proved', 'Bounded'], ['Proved', 'Bounded']]);
-  verify(2, '--requests', '--demo', 'booking');
+  verify(2, '--requests', '--demo', 'booking', '--witness', 'not-a-failure', file);
   verify(1, '--demo', 'broken-booking', '--witness', 'reserved-has-id', file, '--draft', draft);
   verify(2, '--demo', 'broken-booking', '--witness', 'reserved-has-id', file);
   for (const path of [file, draft]) assert.equal(statSync(path).mode & 0o077, 0);

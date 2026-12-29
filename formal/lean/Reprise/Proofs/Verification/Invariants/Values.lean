@@ -42,7 +42,7 @@ theorem evaluate_from {expressions schema key scope field σ out}
     rename_i s f h
     simp only [Bool.and_eq_true, beq_iff_eq] at ok
     rw [ok.1,ok.2,read_eq h]; rfl
-  simp only [evaluate,obj] at run
+  simp only [Reads.evaluate_plain,Reads.plain,obj] at run
   generalize J.sorted entries = xs at run found reads
   generalize (∅ : Fields) = init at run found
   change tracked out

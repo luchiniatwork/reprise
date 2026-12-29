@@ -52,7 +52,7 @@ theorem consume_pending {s : Draft} {id i g : Nat} {a : Actor}
     { actor with pending := actor.pending.filter (·.generation != g) }
   let after := { s.snapshot with actors := s.snapshot.actors.modify i consume }
   refine ⟨{ s with snapshot := after }, consume a, ?_, ?_, ?_, ?_, rfl, rfl⟩
-  · simp only [Tree.consumeWorker, Tree.updateActor, EStateM.run_bind, EStateM.run_get, found]
+  · simp only [Tree.consumeWorker, Tree.updateActor, TreeM.run_bind, TreeM.run_get, found]
     rfl
   · simp [after, Array.getElem?_modify, actor]
   · intro p

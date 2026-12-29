@@ -123,7 +123,7 @@ private def report (d : Definition) (index : Nat) (rule : Rule) (count : Count) 
     states: $(leaves.map source), transitions: $(taken)}
   return base.mergeObj (json% {firstFailure: $(failure), sampleIndexes: $(samples), suffix: $(suffix.reverse)})
 
-private def stats (x : Exploration) : Json := Id.run do
+def stats (x : Exploration) : Json := Id.run do
   let mut depth := 0
   let mut outcomes : Dict Nat := {}
   for edge in x.edges do

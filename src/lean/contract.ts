@@ -1,6 +1,7 @@
 // The wire profile is shared. Private Lean data can contain richer values and opaque plans.
 import type { Actions as SharedActions, Actor, Decision, Definition, Diagnostic, Edge, Scalar, Snapshot, State } from '../contract.ts';
 import type { Checkpoint, Entry, Journal } from '../runtime/contract.ts';
+import type { Site } from '../verification/request-sites.ts';
 import type { Counterexample, Coverage, InvalidProperties, SearchDomain, SearchPropertyResult } from '../verification/contract.ts';
 
 export type Json = Scalar | Json[] | { [key: string]: Json };
@@ -29,6 +30,13 @@ export type LeanArchive = LeanJournal & { causes: string[]; seal: string };
 export type LeanWitness = Omit<Counterexample, 'archive'> & { archive: LeanArchive };
 export type LeanSearchResult = Exclude<SearchPropertyResult, { status: 'Violated' }> |
   { status: 'Violated'; sampleIndexes: number[]; counterexample: LeanWitness } & LeanWitness['rule'];
+export type LeanRequestRead = Omit<Site, 'state'> & { fault: 'null' | 'invalid-id' | null };
+export type RequestFailure = { position: number; reads: LeanRequestRead[]; sampleIndexes: number[]; suffix: LeanDecision[] };
+export type RequestScan = {
+  sites: Site[];
+  results: { triggers: number; failure: RequestFailure | null }[];
+  stats: Pick<SearchDomain, 'states' | 'depth' | 'steps' | 'limits' | 'outcomes'>;
+};
 export type Scan = InvalidProperties | {
   ok: true;
   results: (Coverage & { sampleIndexes?: number[]; suffix?: LeanDecision[] })[];

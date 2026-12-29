@@ -3,7 +3,7 @@ import type { Effect, Ingress, Outcome, Projection, Search } from '../runtime/co
 import type { Options } from '../runtime.ts';
 import { Divergence } from '../runtime/divergence.ts';
 import type { Compilation, LeanArchive, LeanCheckpoint, LeanDecision, LeanDefinition, LeanEntry,
-  LeanJournal, LeanSnapshot, Scan } from './contract.ts';
+  LeanJournal, LeanRequestRead, LeanSnapshot, RequestScan, Scan } from './contract.ts';
 
 // No process, file or network imports here. The caller owns the trusted transport.
 export interface Transport {
@@ -16,7 +16,7 @@ export interface Transport {
 const required = {
   kernel: 'lean', format: 'statechart/1', profile: 'reprise-core/1', journal: 'reprise-local/1',
   properties: 'reprise-properties/1',
-  features: ['model', 'cedar', 'mutate', 'batch', 'replay', 'fork', 'explore', 'eventTypes', 'check', 'search'],
+  features: ['model', 'cedar', 'mutate', 'batch', 'replay', 'fork', 'explore', 'eventTypes', 'check', 'search', 'requests'],
 } as const;
 
 type Handle = { handle: number; timeline: string; sandbox: boolean };
@@ -73,6 +73,8 @@ function writer(call: Call, { handle, timeline, sandbox }: Handle) {
     async fork(revision: number, fresh: string): Promise<LeanActor> {
       return writer(call, await call<Handle>('fork', handle, revision, fresh));
     },
+    reads: () => call<LeanRequestRead[][]>('reads', handle),
+    scanRequests: (search: Search) => call<RequestScan>('requests', handle, search),
     scan: (rules: unknown, search?: Search) => search === undefined
       ? call<Scan>('check', handle, rules) : call<Scan>('search', handle, rules, search),
     async close() {

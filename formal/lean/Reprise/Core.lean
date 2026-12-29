@@ -62,4 +62,25 @@ def step (definition : Definition) (previous : Snapshot) (recorded : Json) : Dec
     | .error refusal => rollback start (some previous) refusal #[]
     | .ok command => publish start (some previous) (Tree.attempt start (Turn.execute command))
 
+/-- Capture the same speculative execution before unwinding. No second
+    evaluation, including when settlement, projection or revision fails. -/
+def observeTurn (start : Draft) (previous : Option Snapshot) (op : TreeM Outcome) :
+    Decision × Array RequestRead :=
+  let raw := op.observe start
+  (publish start previous (Tree.unwind start raw.1), raw.2)
+
+def observeInitialize (d : Definition) (input : Json) : Decision × Array RequestRead := Id.run do
+  if d.profile != profile then return ({ outcome := .invalid }, #[])
+  let some fields := readInput input d.input | return ({ outcome := .invalid }, #[])
+  return observeTurn (Tree.initial d fields) none Turn.start
+
+def observeStep (d : Definition) (previous : Snapshot) (recorded : Json) :
+    Decision × Array RequestRead :=
+  match compatible? d previous with
+  | none => ({ outcome := .invalid, snapshot := some previous }, #[])
+  | some start =>
+    match Turn.ingress start recorded with
+    | .error refusal => (rollback start (some previous) refusal #[], #[])
+    | .ok command => observeTurn start (some previous) (Turn.execute command)
+
 end Reprise.Core

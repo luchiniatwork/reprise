@@ -21,13 +21,13 @@ private theorem once {tick : TreeM Bool} (h : tick.run s = .ok false t) :
   rw [Std.Legacy.Range.forIn_eq_forIn_range']
   simp only [Std.Legacy.Range.size, workLimit, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv]
   rw [List.range'_succ, List.forIn_cons]
-  simp only [EStateM.run_bind, h]
+  simp only [TreeM.run_bind, h]
   rfl
 
 theorem drain (h : s.snapshot.mail = #[]) : Turn.drain.run s = .ok () s := by
   unfold Turn.drain
   apply once
-  simp [Tree.popMail, h, EStateM.run_bind]
+  simp [Tree.popMail, h, TreeM.run_bind]
 
 private def choose (ev : Option Fields) : TreeM Selection := do
   let sel := (← Tree.chart 0).select (← Tree.actor 0) ev
@@ -36,8 +36,7 @@ private def choose (ev : Option Fields) : TreeM Selection := do
 
 private theorem choose_run {p} (h : Frame c s a p) (ev) :
     (choose ev).run s = .ok (c.select a ev) {s with trace := s.trace ++ (c.select a ev).trace} := by
-  simp [choose, EStateM.run_bind, h.chart, h.actor, Tree.appendTrace]
-  rfl
+  simp [choose, TreeM.run_bind, h.chart, h.actor, Tree.appendTrace]
 
 theorem settle {p} (h : Frame c s a p) (ha : a.value = #[leaf]) (no : stable c leaf) :
     ∃ xs, (Turn.settle 0).run s = .ok () {s with trace := xs} := by
@@ -45,23 +44,23 @@ theorem settle {p} (h : Frame c s a p) (ha : a.value = #[leaf]) (no : stable c l
   · refine ⟨s.trace, ?_⟩
     unfold Turn.settle
     apply once
-    simp only [EStateM.run_bind, h.actor, done, ↓reduceIte, EStateM.run_pure]
+    simp only [TreeM.run_bind, h.actor, done, ↓reduceIte, TreeM.run_pure]
   refine ⟨s.trace ++ (c.select a).trace, ?_⟩
   unfold Turn.settle
   apply once
-  simp only [EStateM.run_bind, h.actor, done, Bool.false_eq_true, ↓reduceIte]
+  simp only [TreeM.run_bind, h.actor, done, Bool.false_eq_true, ↓reduceIte]
   erw [choose_run h none]
   have success : (c.select a).failed = false := by
     simp [Chart.select, ha, show (c.path leaf).all (fun id => (c.group id .always).isEmpty) = true from no]
   simp [success, select_none ha no, Tree.popLocal, (h.log (s.trace ++ (c.select a).trace)).actor,
-    EStateM.run_bind, h.queue]
+    TreeM.run_bind, h.queue]
 
 private theorem finish (ha : At c #[leaf] s) (no : stable c leaf)
     (ok : Finish 0 s (.ok .accepted t)) : At c #[leaf] t := by
   obtain ⟨a,h,hv⟩ := ha
   obtain ⟨xs, settled⟩ := settle h hv no
   have run := (finish_exact _ _ _).mp ok
-  simp only [finishTurn, EStateM.run_bind, settled, drain (h.log xs).mail, EStateM.run_pure] at run
+  simp only [finishTurn, TreeM.run_bind, settled, drain (h.log xs).mail, TreeM.run_pure] at run
   cases run
   exact ⟨a,h.log xs,hv⟩
 
@@ -139,7 +138,7 @@ private theorem dispatch {fields}
       {s with trace := s.trace ++ sel.trace} = .ok () t := by
   have eq := (dispatch_exact _ _ _ _).mp run
   unfold Turn.dispatch at eq
-  rw [EStateM.run_bind] at eq
+  rw [TreeM.run_bind] at eq
   erw [choose_run h (some fields)] at eq
   dsimp only at eq
   split at eq
@@ -148,7 +147,7 @@ private theorem dispatch {fields}
     · cases eq
     · split at eq <;> cases eq
   · rename_i ne
-    rw [EStateM.run_bind] at eq
+    rw [TreeM.run_bind] at eq
     split at eq <;> cases eq
     exact ⟨fun h => ne (Array.isEmpty_iff.mpr h), by assumption⟩
 

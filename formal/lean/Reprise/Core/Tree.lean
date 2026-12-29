@@ -97,9 +97,14 @@ def exit (id : Nat) (node : Node) : TreeM Unit := do
   if let some spec := node.child? then stopSlot id spec.child
   cancel id (some node.id)
 
+def request (id : Nat) (worker : Invoke) (schema : Lean.Json) (scopes : Scopes) : TreeM Fields :=
+  ⟨fun s =>
+    let (result, reads) := evaluateObserved worker.input schema scopes {} (if id == 0 then some worker else none)
+    ((checked result).run s, reads)⟩
+
 def invoke (id : Nat) (machine : Definition) (worker : Invoke) (scopes : Scopes) : TreeM Unit := do
   let some schema := workerSchema? machine worker.src "request" | throw .type
-  let request ← checked (evaluate worker.input schema scopes)
+  let request ← request id worker schema scopes
   let generation ← increment (← get).snapshot.generation
   let pending : Invocation := ⟨worker.id, generation, worker.src, request⟩
   modifySnapshot fun s => { s with generation }

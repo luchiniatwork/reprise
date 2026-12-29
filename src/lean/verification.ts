@@ -5,6 +5,7 @@ import type { Search } from '../runtime/contract.ts';
 import { COUNTEREXAMPLE, SEMANTICS, type Companion, type Coverage, type Evidence, type Identity,
   type InvalidProperties, type PropertyResult, type SearchDomain, type SearchStart,
   type VerificationResult } from '../verification/contract.ts';
+import { requestReport } from './requests.ts';
 import { copy, type LeanActor, type Session } from './client.ts';
 import type { LeanDefinition, LeanJournal, LeanSearchResult, LeanWitness } from './contract.ts';
 
@@ -170,5 +171,13 @@ export function verification(session: Session) {
     } finally { await source.close(); }
   }
 
-  return { verifyJournal, searchProperties, openCounterexample };
+  async function searchRequests(start: SearchStart, options: Search, verifierBuild: string, maxSites = Infinity) {
+    if (typeof verifierBuild !== 'string' || !copy(verifierBuild).trim()) throw new Error('Missing verifier build');
+    const search = copy(options), input = copy(start);
+    const source = await startActor(input);
+    try { return await requestReport(session, source, 'archive' in input, search, verifierBuild, executionModel, maxSites); }
+    finally { await source.close(); }
+  }
+
+  return { verifyJournal, searchProperties, searchRequests, openCounterexample };
 }

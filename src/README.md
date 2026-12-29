@@ -18,6 +18,8 @@ bun examples/local.mjs --lean
 export VERIFIER_BUILD="$(git rev-parse HEAD):bun$(bun --version):lean$(lean -V)"
 bun scripts/verify.mjs --lean --demo order
 bun scripts/verify.mjs --lean --require-proof --demo order
+bun scripts/verify.mjs --lean --requests --demo booking
+bun scripts/verify.mjs --lean --require-proof --requests --demo booking
 ```
 
 The [typed client](lean.ts) owns one child per callback, not an HTTP server. Use a trusted checkout and executable environment with GNU `sha256sum`. Supply lowered machines and matching bindings, not Cedar source files. Check capabilities before using a new feature. Await **each** operation before the next, including across actors. Subscribe synchronously; an accepted write notifies observers before its promise resolves. Read the initial projection separately. Do not share handles across sessions.
@@ -175,6 +177,8 @@ bun scripts/verify.mjs --requests --demo booking
 bun scripts/verify.mjs --requests --demo broken-booking
 bun scripts/verify.mjs --requests --demo cleared-booking
 ```
+
+For the native path, [build the Lean session](#run-a-private-lean-session) and put `--lean` first. In that callback use `await client.searchRequests(start, search, verifierBuild)` or `await actor.reads()` for private ordered reads from genesis, one array per journal entry. The latter returns worker and field identifiers and fault classifications, not evaluated values. It includes speculative reads from failed turns. Neither call dispatches workers. For a native read witness use `await client.importJournal(archive)`, then `await actor.reads()` on that handle.
 
 For your own chart pass `--requests REQUEST.json`. Supply `{start, search}` as in [bounded search](#search-for-a-counterexample); include `companion` only if you want those checks too. The demos include the Booking companion and add a `CONFIRM` sample. Look in `requests.results` for `/machine/states/notifying/invoke/input/reservationId`. `binding` points to the required schema. `triggers` counts actual reads, not requests sent. No service runs.
 

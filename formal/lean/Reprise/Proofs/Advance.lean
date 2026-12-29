@@ -26,14 +26,13 @@ variable {s : Draft} {to : Nat} {tm : Timer}
 theorem fire_due (head : s.snapshot.timers[0]? = some tm)
     (due : tm.deadline ≤ to) (paid : s.spent < workLimit) :
     (Tree.fireDue to).run s = .ok (some tm) (fired s tm) := by
-  simp [Tree.fireDue, EStateM.run_bind, head, Nat.not_lt.mpr due, charge_success paid,
+  simp [Tree.fireDue, TreeM.run_bind, head, Nat.not_lt.mpr due, charge_success paid,
     Tree.modifySnapshot, Tree.emit, fired]
-  rfl
 
 theorem fire_quiet (h : Quiet s.snapshot to) : (Tree.fireDue to).run s = .ok none s := by
   cases head : s.snapshot.timers[0]? with
-  | none => simp [Tree.fireDue, EStateM.run_bind, head]
-  | some t => simp [Tree.fireDue, EStateM.run_bind, head, h t head]
+  | none => simp [Tree.fireDue, TreeM.run_bind, head]
+  | some t => simp [Tree.fireDue, TreeM.run_bind, head, h t head]
 
 theorem fire_exact (target : Nat) : Exact (Fire target) (Tree.fireDue target) := by
   intro start r
@@ -142,14 +141,11 @@ def Rounds (to : Nat) : Nat → Rule Unit
 private theorem repeat_cons (i : Nat) (is : List Nat) (op : TreeM Bool) :
     repeatList (i :: is) op =
       (op >>= fun more => if more then repeatList is op else pure ()) := by
-  funext start
-  change (repeatList (i :: is) op).run start = (op >>= _).run start
   unfold repeatList
-  rw [List.forIn_cons]
-  simp only [EStateM.run_bind]
-  cases op.run start with
-  | error => rfl
-  | ok more next => cases more <;> rfl
+  simp only [List.forIn_cons, TreeM.bind_assoc]
+  congr 1
+  funext more
+  cases more <;> simp only [Bool.false_eq_true, ↓reduceIte, TreeM.pure_bind]
 
 private theorem rounds_exact (target : Nat) (is : List Nat) :
     Exact (Rounds target is.length) (repeatList is (tick target)) := by
@@ -177,7 +173,7 @@ theorem clock_exact (target : Nat) : Exact (Clock target) (Tree.setTime target) 
   by_cases safe : target ≤ maxSafe
   · simp [Clock, safe, Tree.setTime, Nat.not_lt.mpr safe, Tree.modifySnapshot]
     exact eq_comm
-  · simp [Clock, safe, Tree.setTime, Nat.lt_of_not_ge safe, EStateM.run_bind]
+  · simp [Clock, safe, Tree.setTime, Nat.lt_of_not_ge safe, TreeM.run_bind]
     exact eq_comm
 
 theorem advance_exact (target : Nat) : Exact (Advance target) (Turn.advance target) := by

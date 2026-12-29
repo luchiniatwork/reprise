@@ -125,24 +125,33 @@ def disposition (s : Snapshot) (timeline : String) (i : Ingress) : Result (Optio
     return some .stale
   return none
 
-def step (definition : Definition) (previous : Decision) (timeline : String) (cause : Json) :
-    Result Decision := do
+abbrev Reads := Array Core.RequestRead
+
+def observedStep (definition : Definition) (previous : Decision) (timeline : String) (cause : Json) :
+    Result (Decision × Reads) := do
   let i ← checkIngress cause
   let some s := previous.snapshot | throw (.invalid "Missing checkpoint")
   match ← disposition s timeline i with
-  | some outcome => return { previous with outcome, trace := #[], intents := #[] }
-  | none => return Core.step definition s i.recorded
+  | some outcome => return ({ previous with outcome, trace := #[], intents := #[] }, #[])
+  | none => return Core.observeStep definition s i.recorded
 
-def turn (definition : Definition) (previous : Option Decision) (timeline : String)
-    (position : Nat) (cause : Json) : Result Decision := do
+def step (definition : Definition) (previous : Decision) (timeline : String) (cause : Json) :
+    Result Decision := (observedStep definition previous timeline cause).map Prod.fst
+
+def observedTurn (definition : Definition) (previous : Option Decision) (timeline : String)
+    (position : Nat) (cause : Json) : Result (Decision × Reads) := do
   if position == 0 then
     unless keys cause ["kind", "input"] && field cause "kind" == .str "initialize" do
       throw (.invalid "Missing initialization")
-    return Core.initialize definition (field cause "input")
+    return Core.observeInitialize definition (field cause "input")
   let missing := Error.invalid s!"Unavailable ingress at position {position}"
   let some head := previous | throw missing
   unless head.outcome == .accepted && (J.field? cause "recorded").isSome do throw missing
-  step definition head timeline cause
+  observedStep definition head timeline cause
+
+def turn (definition : Definition) (previous : Option Decision) (timeline : String)
+    (position : Nat) (cause : Json) : Result Decision :=
+  (observedTurn definition previous timeline position cause).map Prod.fst
 
 def settled (decision : Decision) : Bool :=
   match decision.snapshot with
@@ -153,11 +162,15 @@ def entryOf (timeline : String) (position : Nat) (cause : Json) (decision : Deci
   ⟨position, timeline, decision.snapshot.map (·.revision), cause, decision⟩
 
 /-- Single pure transition boundary for appends, genesis, verification and BFS. -/
-def decide (definition : Definition) (previous : Option Decision) (timeline : String)
-    (position : Nat) (cause : Json) : Result Entry := do
+def observedDecide (definition : Definition) (previous : Option Decision) (timeline : String)
+    (position : Nat) (cause : Json) : Result (Entry × Reads) := do
   checkData cause
-  let decision ← turn definition previous timeline position cause
+  let (decision, reads) ← observedTurn definition previous timeline position cause
   unless settled decision do throw (.invalid "Unsettled decision")
-  return entryOf timeline position cause decision
+  return (entryOf timeline position cause decision, reads)
+
+def decide (definition : Definition) (previous : Option Decision) (timeline : String)
+    (position : Nat) (cause : Json) : Result Entry :=
+  (observedDecide definition previous timeline position cause).map Prod.fst
 
 end Reprise.Runtime

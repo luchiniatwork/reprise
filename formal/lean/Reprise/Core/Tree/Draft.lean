@@ -10,7 +10,41 @@ structure Draft where
   intents : Array Intent := #[]
   spent : Nat := 0
 
-abbrev TreeM := EStateM Failure Draft
+/-- A write-only channel outside the draft. Neither continuations nor publication
+    receive observations. Unlike state, the log survives an error unchanged. -/
+structure TreeM (α : Type) where
+  observe : Draft → EStateM.Result Failure Draft α × Array RequestRead
+
+namespace TreeM
+
+def run (op : TreeM α) (s : Draft) := (op.observe s).1
+
+private def append (prior : Array RequestRead)
+    (next : EStateM.Result Failure Draft α × Array RequestRead) :=
+  (next.1, prior ++ next.2)
+
+instance : Monad TreeM where
+  pure x := ⟨fun s => (.ok x s, #[])⟩
+  bind op f := ⟨fun s =>
+    let first := op.observe s
+    append first.2 (match first.1 with
+      | .ok x t => (f x).observe t
+      | .error e t => (.error e t, #[]))⟩
+
+instance : MonadStateOf Draft TreeM where
+  get := ⟨fun s => (.ok s s, #[])⟩
+  set t := ⟨fun _ => (.ok () t, #[])⟩
+  modifyGet f := ⟨fun s => let (x, t) := f s; (.ok x t, #[])⟩
+
+instance : MonadExceptOf Failure TreeM where
+  throw e := ⟨fun s => (.error e s, #[])⟩
+  tryCatch op handle := ⟨fun s =>
+    let first := op.observe s
+    match first.1 with
+    | .ok .. => first
+    | .error e t => append first.2 ((handle e).observe t)⟩
+
+end TreeM
 
 namespace Tree
 
@@ -32,12 +66,14 @@ def resume (d : Definition) (snapshot : Snapshot) : Except Failure Draft := do
     charts := charts.insert a.incarnation (Chart.build machine)
   return { snapshot, charts }
 
-/-- Run once at the turn boundary. Failure retains attempted trace only, not
-    tentative allocations, effects, queue mutations or clock progress. -/
-def attempt (start : Draft) (action : TreeM α) : EStateM.Result Failure Draft α :=
-  match action.run start with
+/-- Failure retains attempted trace only, not tentative allocations, effects,
+    queue mutations or clock progress. Observations are not part of either draft. -/
+def unwind (start : Draft) : EStateM.Result Failure Draft α → EStateM.Result Failure Draft α
   | .ok value draft => .ok value draft
   | .error reason draft => .error reason { start with trace := draft.trace }
+
+def attempt (start : Draft) (action : TreeM α) : EStateM.Result Failure Draft α :=
+  unwind start (action.run start)
 
 def checked (result : Except Failure α) : TreeM α :=
   match result with

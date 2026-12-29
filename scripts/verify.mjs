@@ -10,7 +10,7 @@ import { searchRequests } from '../src/verification/requests.ts';
 const usage = `Set VERIFIER_BUILD to the exact source and toolchain ID.
 bun scripts/verify.mjs [--lean] [--require-proof] [--requests] REQUEST.json [--witness RULE NEW_FILE [--draft NEW_FILE]]
 bun scripts/verify.mjs [--lean] [--require-proof] [--requests] --demo order|broken-order|booking|broken-booking|cleared-booking
---lean uses the private native session for companion rules. It cannot be combined with --requests.
+--lean uses the private native session for companion rules and speculative request reads.
 --require-proof checks every obligation with the pinned Lean toolchain. Otherwise search is bounded only.
 --requests infers root worker ID reads. A read witness is a private archive, not a companion draft.
 REQUEST.json contains {start, companion, search}. With --requests, companion is optional. See src/README.md.`;
@@ -50,14 +50,13 @@ async function main(args) {
     const { withLean } = await import('../src/lean.ts');
     return withLean(kernel => verify(args.slice(1), kernel));
   }
-  return verify(args, { searchProperties, openCounterexample });
+  return verify(args, { searchProperties, openCounterexample, searchRequests });
 }
 
 async function verify(args, kernel) {
   const required = args[0] === '--require-proof';
   if (required) args.shift();
   const requests = args[0] === '--requests';
-  if (requests && kernel.capabilities) throw new Error('Request observation requires the shared subset');
   if (requests) args.shift();
   const source = args.shift();
   const demo = source === '--demo' ? args.shift() : null;
@@ -76,7 +75,7 @@ async function verify(args, kernel) {
     console.error(JSON.stringify({ error: 'Invalid companion', codes: search.diagnostics.map(d => d.code) }));
     return 2;
   }
-  const reads = requests ? await searchRequests(request.start, request.search, build, maxSites) : null;
+  const reads = requests ? await kernel.searchRequests(request.start, request.search, build, maxSites) : null;
   const report = backend ? await backend.prove(request, search, reads) : { ...search, requests: reads };
   const results = [...(report.results ?? []), ...(report.requests?.results ?? [])];
   if (args.length) {

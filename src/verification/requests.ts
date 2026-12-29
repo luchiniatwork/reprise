@@ -10,32 +10,12 @@ import { createActor, importJournal, type Accepted, type Entry, type Journal, ty
 import { copy, keys, requireData } from '../runtime/decision.ts';
 import { walk } from '../runtime/explore.ts';
 import type { SearchStart } from './contract.ts';
+import { readPath, requestProgram, type Site } from './request-sites.ts';
 import { derivation, route } from './sources.ts';
 
-export const REQUESTS = 'reprise-request-ids/1';
-type Site = { state: string; worker: string; src: string; field: string };
+export { REQUESTS, readPath, requestProgram } from './request-sites.ts';
+
 type Link = { previous: Link | null; sample: number; entry: Entry };
-
-export async function requestProgram(d: Definition) {
-  const sites: Site[] = [];
-  for (const { id: state, invoke } of d.graph.nodes) {
-    if (!invoke) continue;
-    const { id: worker, src } = invoke;
-    const { request } = d.bindings.workers[src];
-    for (const field of Object.keys(request).sort()) {
-      if (request[field] === 'id') sites.push({ state, worker, src, field });
-    }
-  }
-  const { id, version, profile, fingerprint: pinned } = d;
-  const semantics = REQUESTS;
-  const identity = { machine: { id, version }, profile, fingerprint: pinned, semantics,
-    artifactDigest: await fingerprint(canonical(d)), propertiesDigest: await fingerprint(canonical({ semantics, sites })) };
-  return { identity, sites };
-}
-
-export function readPath(d: Definition, site: Pick<Site, 'state' | 'field'>) {
-  return pointer(`${d.sourceMap[site.state]}/invoke/input`, site.field);
-}
 
 // Replay the very same Turn on a disposable draft. A local wrapper refusal
 // cannot enter the kernel. An enter trace alone never implies *any* field read.

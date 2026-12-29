@@ -1,5 +1,5 @@
 import Reprise.Proofs.Verification.Invariants
-import Reprise.Core.Evaluate
+import Reprise.Proofs.Reads
 
 /-! A required read is an obligation *before* invocation, not a property of
 published intents. Classify attempts before the Tree.attempt rollback. -/
@@ -96,6 +96,52 @@ def allocate (w : Invoke) (request : Fields) : TreeM Unit := do
   Tree.updateActor 0 fun a => {a with pending := a.pending.push pending}
   modify fun s => {s with intents := s.intents.push (.invoke 0 pending)}
 
+/-- The actual invocation uses the instrumented loop, with exactly the same
+    allocation continuation, including failure before any pending insertion. -/
+theorem invoke_observed {w : Invoke} {schema} (req : workerSchema? d w.src "request" = some schema)
+    (σ s) :
+    (Tree.invoke 0 d w σ).observe s =
+      (Tree.request 0 w schema σ >>= allocate w).observe s := by
+  simp only [Tree.invoke, req]; rfl
+
+private theorem silent {op : TreeM α} {f : α → TreeM β}
+    (first : ∀ s, (op.observe s).2 = #[])
+    (rest : ∀ x s, ((f x).observe s).2 = #[]) (s : Draft) :
+    ((op >>= f).observe s).2 = #[] := by
+  rw [TreeM.observe_bind]
+  specialize first s
+  cases h : op.observe s with
+  | mk r log => cases r <;> simp_all
+
+theorem invoke_reads {w : Invoke} {schema} (req : workerSchema? d w.src "request" = some schema)
+    (σ s) :
+    ((Tree.invoke 0 d w σ).observe s).2 =
+      (evaluateObserved w.input schema σ {} (some w)).2 := by
+  rw [invoke_observed req, TreeM.observe_bind, ← Reads.request_reads w schema σ s]
+  cases (Tree.request 0 w schema σ).observe s with
+  | mk r log =>
+    cases r with
+    | error => rfl
+    | ok fields t =>
+      change log ++ ((allocate w fields).observe t).2 = log
+      suffices ((allocate w fields).observe t).2 = #[] by simp [this]
+      unfold allocate
+      apply silent (fun _ => rfl)
+      intro u
+      apply silent
+      · intro a
+        unfold Tree.increment
+        split <;> rfl
+      intro g
+      apply silent (fun _ => rfl)
+      intro _
+      apply silent
+      · unfold Tree.updateActor
+        apply silent (fun _ => rfl)
+        intro b v
+        split <;> rfl
+      · intros; rfl
+
 /-- Stronger than reaching the field in the loop: even if an earlier key
 faults, *every* occurrence would read a present ID in these very scopes. -/
 def ReadSafe (d : Definition) (site : Site) (n : Node) (u : Draft) (b : Actor) : Prop :=
@@ -106,6 +152,46 @@ def ReadSafe (d : Definition) (site : Site) (n : Node) (u : Draft) (b : Actor) :
     evaluate w.input schema (actorScopes b) = loop (J.sorted entries) schema (actorScopes b) ∧
     ∀ j, (site.field,j) ∈ J.sorted entries → ∃ v,
       readExpr j (actorScopes b) = some v ∧ fits v "id"
+
+private def Clean (key : String) (log : Array RequestRead) :=
+  ∀ r ∈ log, r.field = key → r.fault = none
+
+private theorem clean_loop {key xs σ log} (w schema acc)
+    (prior : Clean key log)
+    (safe : ∀ j, (key,j) ∈ xs → ∃ v, readExpr j σ = some v ∧ fits v "id") :
+    Clean key (evaluateFields schema σ {} (some w) xs acc log).2 := by
+  induction xs generalizing acc log with
+  | nil => exact prior
+  | cons pair xs ih =>
+    obtain ⟨k,j⟩ := pair
+    have next : Clean key (noteRead (some w) k (J.field? schema k) (readExpr j σ) log) := by
+      unfold noteRead
+      split
+      · intro r mem field
+        rcases Array.mem_push.mp mem with old | rfl
+        · exact prior r old field
+        change k = key at field
+        subst k
+        obtain ⟨v,hv,fit⟩ := safe j (by simp)
+        cases v <;> simp [fits] at fit <;> simp [hv, fits, fit]
+      · exact prior
+    simp only [evaluateFields]
+    split
+    · split
+      · exact ih _ next (fun j mem => safe j (List.mem_cons_of_mem _ mem))
+      · exact next
+    · exact next
+
+/-- The existing certificate implies no reported fault at this invocation,
+    even when another field or a later phase aborts the attempt. -/
+theorem ReadSafe.observed {n u b} (safe : ReadSafe d site n u b) :
+    ∃ w, n.invoke = some w ∧
+      ∀ r ∈ ((Tree.invoke 0 d w (actorScopes b)).observe (entered u n)).2,
+        r.field = site.field → r.fault = none := by
+  obtain ⟨w,schema,entries,⟨_,_,worker,_,_,req,_,obj,_⟩,_,_,_,valid⟩ := safe
+  refine ⟨w,worker,?_⟩
+  simp only [invoke_reads req, evaluateObserved, obj]
+  exact clean_loop w schema {} (by simp [Clean]) valid
 
 /-- This is the actual raw suffix, with a single entry. Failure stops it;
 a successful entry has no further reactions in settlement or mail. -/
@@ -130,8 +216,8 @@ theorem entry_safe {dst input ctx result} (pin : bound d site)
     refine ⟨w,schema,entries,binding,?_,?_,?_,?_⟩ <;>
       obtain ⟨_,_,worker,_,_,req,_,obj,_⟩ := binding
     · rw [enter_eq frame node,worker]; rfl
-    · simp only [Tree.invoke,req]; rfl
-    · simp only [evaluate,obj]; rfl
+    · simp only [Tree.invoke,req,allocate,TreeM.run_bind,Reads.request_run]
+    · simp only [Reads.evaluate_plain,obj]; rfl
     · intro j mem
       simp only [visit,bne_self_eq_false,Bool.false_or,lookup,Option.any_some,worker,obj] at pass
       have h := List.all_eq_true.mp pass _ (List.mem_mergeSort.mp mem)

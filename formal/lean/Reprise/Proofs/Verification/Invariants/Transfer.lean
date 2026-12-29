@@ -127,7 +127,7 @@ theorem evaluate_single {j key rhs schema σ updates model}
   split at h <;> try contradiction
   rename_i pair pairs
   cases h
-  simp only [evaluate, obj, J.sorted, pairs, List.mergeSort_singleton, List.forIn_cons,
+  simp only [Reads.evaluate_plain, Reads.plain, obj, J.sorted, pairs, List.mergeSort_singleton, List.forIn_cons,
     List.forIn_nil, bind, Except.bind, pure, Except.pure] at run
   cases read : readExpr rhs σ model <;> rw [read] at run <;> try contradiction
   cases hs : J.field? schema key <;> rw [hs] at run <;> try contradiction

@@ -1,4 +1,4 @@
-import Reprise.Core
+import Reprise.Proofs.Reads
 
 /-!
 Operational rules between ingress and publication. The steps of a turn are
@@ -86,7 +86,7 @@ theorem Seq.exact_run {p : Rule α} {q : α → Rule β} {f : TreeM α} {g : α 
     (h : Exact p f) (k : ∀ x, Exact (q x) (g x)) :
     Exact (Seq p q) (f >>= g) := by
   intro s r
-  rw [EStateM.run_bind]
+  rw [TreeM.run_bind]
   constructor
   · intro derivation
     cases derivation with

@@ -78,6 +78,25 @@ private def counters : Except String Unit := do
     "revision checked after firing; stop and time rolled back"
   check ((step d live (advance (maxSafe + 1))).outcome == .invalid) "unsafe clock ingress"
 
+-- Neither counter failure nor a later type fault may erase a speculative read.
+private def reads : Except String Unit := do
+  let busy : Node := { id := "busy", invoke := some ⟨"work", "work@1", json% {id: "valid"}⟩ }
+  let base := machine "reads" #[{ id := "a" }, busy] #[{ again with target := some "busy" }]
+  let d := {base with bindings := json% {workers: {"work@1": {request: {id: "id"}}}}}
+  let (s, _) ← boot d
+  for seed in [{s with generation := maxSafe}, {s with revision := maxSafe}] do
+    let (decision, log) := observeStep d seed go
+    check (decision == step d seed go && decision.outcome == .failed .overflow &&
+      decision.snapshot == some seed && decision.intents.isEmpty) "overflow changed a decision"
+    check (toJson log == json% [{worker: "work", src: "work@1", field: "id", fault: null}])
+      "missing speculative ID before overflow"
+  -- Typed but not compiler-produced input: missing reference is not JSON null.
+  let bad := {busy with invoke := some ⟨"work", "work@1", json% {id: "$input.absent"}⟩}
+  let missing := {d with graph := {d.graph with nodes := #[{ id := "a" }, bad]}}
+  let (decision, log) := observeStep missing s go
+  check (decision.outcome == .failed .type && toJson log ==
+    json% [{worker: "work", src: "work@1", field: "id", fault: "invalid-id"}]) "missing expression"
+
 private def budget : Except String Unit := do
   let cycle : Edge := { id := "loop", source := "a", trigger := .always, guard := some (.bool true), target := some "a" }
   let node : Node := { id := "a", invoke := some ⟨"work", "work@1", json% {}⟩ }
@@ -142,6 +161,6 @@ private def completions : Except String Unit := do
     "invalidated parallel completion"
 
 def main : IO Unit := do
-  for test in [compatibility, counters, budget, timerMail, staleMail, completions] do
+  for test in [compatibility, counters, reads, budget, timerMail, staleMail, completions] do
     if let .error reason := test then throw (IO.userError reason)
   IO.println "Lean turn checks passed"

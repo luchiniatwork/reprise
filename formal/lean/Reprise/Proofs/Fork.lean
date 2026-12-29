@@ -1,4 +1,5 @@
 import Reprise.Proofs.Journal
+import Reprise.Runtime.Decision
 
 open Lean
 namespace Reprise.Proofs.Fork
@@ -63,13 +64,21 @@ theorem fork_ok {revision fresh family}
   obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp member
   simpa using Array.any_eq_false.mp (Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr fresh)).2 k hk
 
+theorem observed_foreign {d old writer}
+    (ingress : checkIngress x = .ok i)
+    (foreign : i.timeline ≠ writer)
+    (snap : old.snapshot = some s) :
+    observedStep d old writer x =
+      .ok ({ old with outcome := .stale, trace := #[], intents := #[] }, #[]) := by
+  simp [observedStep, ingress, snap, disposition, foreign, bind, Except.bind, pure, Except.pure]
+
 theorem foreign_step {d old writer}
     (ingress : checkIngress x = .ok i)
     (foreign : i.timeline ≠ writer)
     (snap : old.snapshot = some s) :
     Runtime.step d old writer x =
       .ok { old with outcome := .stale, trace := #[], intents := #[] } := by
-  simp [Runtime.step, ingress, snap, disposition, foreign, bind, Except.bind, pure, Except.pure]
+  simp [Runtime.step, observed_foreign ingress foreign snap, Except.map]
 
 /-- The successful fork's writer differs even at a repeated fork position.
 No worker-specific checks are needed after successful ingress parsing. -/
@@ -101,9 +110,9 @@ theorem append_foreign {old : Decision}
     j.append x = .ok (stale, { j with entries := j.entries.push stale }) := by
   have hs : settled { old with outcome := .stale, trace := #[], intents := #[] } = true :=
     settledHead
-  simp only [Journal.append, head, Runtime.decide, data, bind, Except.bind, turn, accepted,
+  simp only [Journal.append, head, Runtime.decide, observedDecide, data, bind, Except.bind, observedTurn, accepted,
     recorded, show (Outcome.accepted == Outcome.accepted && true) = true by rfl,
-    foreign_step ingress foreign snap, hs, pure, Except.pure,
+    observed_foreign ingress foreign snap, hs, pure, Except.pure, Except.map,
     beq_eq_false_iff_ne.mpr nonempty, Bool.false_eq_true, ↓reduceIte]
   rfl
 

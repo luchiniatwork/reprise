@@ -92,7 +92,7 @@ theorem event_exec {fields} (frame : Frame c s a a.pending)
   have choose : SelectEvent 0 fields s (.ok sel (logged c s a fields)) :=
     .more frame.chart (.more frame.actor (.more rfl rfl))
   have win : sel.edges.isEmpty ≠ true := fun h => ne (Array.isEmpty_iff.mp h)
-  rw [suffix, EStateM.run_bind]
+  rw [suffix, TreeM.run_bind]
   cases run : (Turn.react 0 sel.edges (extra "event" fields)).run (logged c s a fields) with
   | error =>
     apply Seq.stop
@@ -122,7 +122,7 @@ theorem reply_exec {p : Invocation} {trigger scope data o e}
     simp only [edges]
     exact .more clear rfl
   apply (execute_exact _ _ _).mp
-  rw [suffix, EStateM.run_bind]
+  rw [suffix, TreeM.run_bind]
   cases hr : (Turn.react 0 #[e] (extra scope data)).run (replace s (consumed a)) <;>
     rw [hr] at step
   · cases reply <;> exact Seq.more step ((finish_exact _ _ _).mpr rfl)

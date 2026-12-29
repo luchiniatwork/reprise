@@ -48,7 +48,7 @@ private theorem leave {n} (h : Frame c s a) (node : flat c n) :
   obtain ⟨⟨⟨_,ex⟩,child⟩,_⟩ := node
   have actor := (h.log (s.trace.push (.exit 0 n.id))).actor
   cases hw : n.invoke <;>
-    simp [Tree.exit, ex, hw, child, EStateM.run_bind, Tree.emit, actor, h.pending] <;>
+    simp [Tree.exit, ex, hw, child, TreeM.run_bind, Tree.emit, actor, h.pending] <;>
     rw [show s = {s with snapshot := {s.snapshot with timers := #[]}} by rw [← h.timers]] <;> rfl
 
 def writeContext (s : Draft) (a : Actor) (ctx : Fields) := replace s {a with context := ctx}
@@ -60,11 +60,11 @@ private theorem act (h : Frame c s a) (ok : basic e) (σ) :
       | .ok ctx => .ok () (writeContext s a ctx) := by
   simp only [basic, Bool.and_eq_true, Array.isEmpty_iff, Option.isNone_iff_eq_none] at ok
   obtain ⟨⟨⟨⟨⟨_,raise⟩,stop⟩,spawn⟩,send⟩,mutate⟩ := ok
-  simp only [Tree.act, writeActions, mutate, EStateM.run_bind, h.actor, h.chart, Tree.checked, stop, spawn,
+  simp only [Tree.act, writeActions, mutate, TreeM.run_bind, h.actor, h.chart, Tree.checked, stop, spawn,
     send, Option.getD_none, raise, Array.map_empty, Array.append_empty,
     ← Array.forIn_toList, List.forIn_nil]
   cases assign e.assign c.definition.contextSchema (actorScopes a σ) c.definition.model <;> try rfl
-  simp only [EStateM.run_pure,update h]
+  simp only [TreeM.run_pure,update h]
   rfl
 
 def patches (es : Array Edge) := (es[0]?.map (·.assign)).getD #[]
@@ -89,7 +89,7 @@ private theorem actions (h : Frame c s a) (batch : Batch c before es) (σ) :
     rw [unchanged h]
   | @edge _ _ e _ _ basicEdge =>
     simp only [Turn.actions, ← Array.forIn_toList, List.forIn_cons, List.forIn_nil,
-      EStateM.run_bind, act h basicEdge, EStateM.run_pure]
+      TreeM.run_bind, act h basicEdge, TreeM.run_pure]
     rw [assigned, show patches #[e] = e.assign from rfl]
     cases assign e.assign c.definition.contextSchema (actorScopes a σ) c.definition.model <;> rfl
 
@@ -114,7 +114,7 @@ private theorem takeAll_run (h : Frame c s a) (batch : Batch c before es) (fresh
   | edge =>
     have paid : s.spent < workLimit := by simp [fresh, workLimit]
     simp only [takeAll, ← Array.forIn_toList, List.forIn_cons, List.forIn_nil,
-      EStateM.run_bind, charge_success paid, Tree.emit, EStateM.run_modify, EStateM.run_pure]
+      TreeM.run_bind, charge_success paid, Tree.emit, TreeM.run_modify, TreeM.run_pure]
     exact ⟨_,rfl,⟨h.toSingle,h.lookup⟩,rfl⟩
 
 private theorem leaveAll_run (h : Frame c s a) (batch : Batch c before es) :
@@ -127,7 +127,7 @@ private theorem leaveAll_run (h : Frame c s a) (batch : Batch c before es) :
     obtain ⟨⟨⟨⟨⟨⟨_,init⟩,regions⟩,_⟩,_⟩,_⟩,_⟩ := node
     simp only [leaveAll, ← Array.forIn_toList, List.forIn_cons, List.forIn_nil, lookup,
       init, regions, Option.isSome_none, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
-      EStateM.run_bind, hl, EStateM.run_pure]
+      TreeM.run_bind, hl, TreeM.run_pure]
     exact ⟨_,rfl,h.log _,rfl⟩
 
 /-- Actual entry point. No condition on the result of the reaction. -/
@@ -155,10 +155,10 @@ theorem reaction {n} (h : Frame c s a) (fresh : s.spent = 0)
     cases batch <;> simp
   dsimp only
   unfold Turn.react
-  rw [EStateM.run_bind]
+  rw [TreeM.run_bind]
   unfold takeAll at take
   rw [take]
-  simp only [entry, Bool.false_eq_true, ↓reduceIte, EStateM.run_bind, hu.chart, hu.actor,
+  simp only [entry, Bool.false_eq_true, ↓reduceIte, TreeM.run_bind, hu.chart, hu.actor,
     v, l.active, l.exiting, retained]
   rw [idle hu (by simp [hu.queue]; rw [← hu.queue])]
   dsimp only
@@ -180,9 +180,9 @@ theorem reaction {n} (h : Frame c s a) (fresh : s.spent = 0)
     simp only [mid.actor,lv,update mid,l.paths,← Array.forIn_toList,List.forIn_cons,
       List.forIn_nil,Array.contains_empty,Bool.false_eq_true,↓reduceIte,l.lookup,
       show #[dst][0]? = some dst from rfl, Option.bind_some,l.completed,Array.filter_empty,Array.map_empty,
-      EStateM.run_bind, EStateM.run_pure]
+      TreeM.run_bind, TreeM.run_pure]
     unfold enterThen
-    rw [EStateM.run_bind]
+    rw [TreeM.run_bind]
     cases eq : (Tree.enter 0 n).run t <;> rfl
 
 end Reprise.Verification.Invariants

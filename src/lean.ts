@@ -7,6 +7,7 @@ export type * from './lean/contract.ts';
 export type { LeanActor, Run } from './lean/client.ts';
 export { Divergence } from './runtime/divergence.ts';
 export type LeanClient = Session & ReturnType<typeof verification>;
+export type LeanRequestReport = Awaited<ReturnType<LeanClient['searchRequests']>>;
 
 export function withLean<T>(run: (client: LeanClient) => Promise<T>, options?: { timeout?: number }): Promise<T> {
   return withReprise(async (transport: Transport) => {

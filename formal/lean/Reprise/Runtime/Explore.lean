@@ -48,9 +48,9 @@ def stateKey (decision : Decision) : Result String := do
 
 /-- FIFO over the growing node array, in sample order. Inspect at most
     maxStates nodes, including those reached on the final allowed attempt. -/
-def walk (definition : Definition) (start : Decision) (search : Search)
+def walkAttempts (definition : Definition) (start : Decision) (search : Search)
     (position : Nat) (initial : α) (key : α → String) (totals : β)
-    (observe : β → α → Entry → Array Nat → β × α) : Result (Exploration × β) := do
+    (observe : β → α → Entry → Reads → Array Nat → β × α) : Result (Exploration × β) := do
   let samples := search.samples
   let mut nodes : Array Node := #[⟨#[], start⟩]
   let mut cursors := #[initial]
@@ -65,16 +65,16 @@ def walk (definition : Definition) (start : Decision) (search : Search)
     for h : sample in [:samples.size] do
       if edges.size == search.maxSteps then return (⟨samples, nodes, edges, #["maxSteps"]⟩, counts)
       let cause := (Json.mkObj [("timeline", "hypothetical")]).mergeObj samples[sample]
-      let entry ← decide definition node.decision "hypothetical" (position + node.path.size + 1) cause
+      let (entry, reads) ← observedDecide definition node.decision "hypothetical" (position + node.path.size + 1) cause
       let edge : Edge := ⟨i, sample, none, entry.decision⟩
+      -- Observe the attempted edge before refusal, duplicate and budget checks.
+      let some prior := cursors[i]? | throw (.invalid "Missing exploration cursor")
+      let path := node.path.push sample
+      let (next, cursor) := observe counts prior entry reads path
+      counts := next
       if entry.decision.outcome != .accepted then
         edges := edges.push edge
         continue
-      -- Count even a duplicate or the first over-budget accepted edge.
-      let some prior := cursors[i]? | throw (.invalid "Missing exploration cursor")
-      let path := node.path.push sample
-      let (next, cursor) := observe counts prior entry path
-      counts := next
       let identity := (← stateKey entry.decision) ++ "\n" ++ key cursor
       if let some known := seen.get? identity then
         edges := edges.push { edge with to := some known }
@@ -86,6 +86,13 @@ def walk (definition : Definition) (start : Decision) (search : Search)
         nodes := nodes.push ⟨path, entry.decision⟩
         cursors := cursors.push cursor
   return (⟨samples, nodes, edges, #[]⟩, counts)
+
+/-- Ordinary exploration and settled companions still visit only accepted successors. -/
+def walk (definition : Definition) (start : Decision) (search : Search)
+    (position : Nat) (initial : α) (key : α → String) (totals : β)
+    (observe : β → α → Entry → Array Nat → β × α) : Result (Exploration × β) :=
+  walkAttempts definition start search position initial key totals fun counts prior entry _ path =>
+    if entry.decision.outcome == .accepted then observe counts prior entry path else (counts, prior)
 
 def explore (definition : Definition) (start : Decision) (search : Search) : Result Exploration := do
   return (← walk definition start search 0 () (fun _ => "") () (fun _ _ _ _ => ((), ()))).1

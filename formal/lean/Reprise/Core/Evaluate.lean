@@ -104,17 +104,51 @@ def writable (model : Model) (decl : Json) (value : Scalar) : Bool := Id.run do
   let .ok j := model.normalize f raw | return false
   return j == raw
 
+/-- Ephemeral, value-free observations. Invocation IDs are unique per definition.
+    Only a root worker supplies an observer; not patches, messages or child inputs. -/
+structure RequestRead where
+  worker : String
+  src : String
+  field : String
+  fault : Option String
+  deriving ToJson
+
+def noteRead (worker : Option Invoke) (field : String) (spec : Option Json)
+    (value : Option Scalar) (reads : Array RequestRead) : Array RequestRead :=
+  match worker, spec with
+  | some w, some (.str "id") =>
+    let fault := match value with
+      | some .null => some "null"
+      | some v => if fits v "id" then none else some "invalid-id"
+      | none => some "invalid-id"
+    reads.push ⟨w.id, w.src, field, fault⟩
+  | _, _ => reads
+
+/-- One loop for all compiled maps. Record just the evaluated prefix, including
+    a faulting expression, before any allocation. Never store a field value. -/
+def evaluateFields (schema : Json) (scopes : Scopes) (model : Model) (worker : Option Invoke) :
+    J.Pairs → Fields → Array RequestRead → Except Failure Fields × Array RequestRead
+  | [], result, reads => (.ok result, reads)
+  | (key, expr) :: rest, result, reads =>
+    let value := readExpr expr scopes model
+    let spec := J.field? schema key
+    let next := noteRead worker key spec value reads
+    match value, spec with
+    | some v, some decl =>
+      if writable model decl v then evaluateFields schema scopes model worker rest (result.insert key v) next
+      else (.error .type, next)
+    | _, _ => (.error .type, next)
+
+def evaluateObserved (expressions schema : Json) (scopes : Scopes) (model : Model)
+    (worker : Option Invoke) : Except Failure Fields × Array RequestRead :=
+  match J.obj expressions with
+  | .error _ => (.error .type, #[])
+  | .ok entries => evaluateFields schema scopes model worker (J.sorted entries) {} #[]
+
 /-- A compiled map may be a patch. Evaluate every RHS against the same scopes. -/
 def evaluate (expressions schema : Json) (scopes : Scopes) (model : Model := {}) :
-    Except Failure Fields := do
-  let .ok entries := J.obj expressions | throw .type
-  let mut result : Fields := {}
-  for (key, expr) in J.sorted entries do
-    let some value := readExpr expr scopes model | throw .type
-    let some spec := J.field? schema key | throw .type
-    unless writable model spec value do throw .type
-    result := result.insert key value
-  return result
+    Except Failure Fields :=
+  (evaluateObserved expressions schema scopes model none).1
 
 /-- Sequential patches can see earlier patches, but never their own writes. -/
 def assign (maps : Array Json) (schema : Json) (scopes : Scopes) (model : Model := {}) :

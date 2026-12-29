@@ -133,9 +133,9 @@ transitive axioms of the resulting theorem, not just `verify_sound`.
    patch. There is **no premise on the outcome** of entry, the raw turn or
    publication. Use `AtEntry` to obtain the visit, concrete scopes and the
    equation for the remaining execution. Unfold `enterThen`, rewrite
-   `EStateM.run_bind` and [enter_eq](Reprise/Proofs/Verification/Invariants/Entry.lean).
+   `TreeM.run_bind` and [enter_eq](Reprise/Proofs/Verification/Invariants/Entry.lean).
    In the invocation branch unfold `Core.Tree.invoke` to see the actual
-   `Core.evaluate` before the generation check. `entry_safe` proves the
+   `Tree.request` before the generation check. `entry_safe` proves the
    equations to this exact loop and continuation on the actual draft. In
    these scopes **every** occurrence of the field would return a present
    value fitting `id`, even if an earlier field faults before it is read.
@@ -150,6 +150,19 @@ transitive axioms of the resulting theorem, not just `verify_sound`.
    `Static.drain` rule out further reactions after a successful entry;
    failures stop the sequence. No successful completion of the turn may
    be assumed to justify the observation.
+
+### Private observations
+
+[Reads](Reprise/Proofs/Reads.lean) proves that erasing the ordered log
+gives the same field loop, state/error bind and complete initialization and
+step decisions. The log is separate from the draft: no continuation can
+inspect it and an error stops the sequence without discarding earlier reads.
+`Requests.invoke_reads` identifies the exact log of `Tree.invoke` with that of
+the shared field loop, including allocation failures. `ReadSafe.observed`
+connects the original per-entry certificate to the absence of a fault for
+the certified key in that log. These are not proofs of coverage, transport
+integrity or search completeness. [Native checks](tests/local-requests.mjs)
+exercise replay and the private evidence boundary.
 
 ## Proving a result-to-capture relationship
 

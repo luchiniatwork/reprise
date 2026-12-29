@@ -55,7 +55,7 @@ theorem publish_sound (s old) (op : TreeM Outcome) :
   | error e t => exact .abort
   | ok o t =>
     cases o <;> try (apply Publish.refuse; intro h; cases h)
-    simp only [publish, ← next_eq]
+    simp only [Tree.unwind, publish, ← next_eq]
     split
     · exact .overflow (by assumption)
     · split
@@ -71,11 +71,11 @@ theorem Publish.determines {s old r out} {op : TreeM Outcome}
   | abort => rfl
   | @refuse o t ho => cases o <;> first | contradiction | rfl
   | overflow bound =>
-    simp only [publish, ← next_eq, ite_eq_left bound]
+    simp only [Tree.unwind, publish, ← next_eq, ite_eq_left bound]
     rfl
   | badView bound hp | commit bound hp =>
     unfold staged at hp
-    simp only [publish, ← next_eq, ite_eq_right (Nat.not_lt.mpr bound), hp]
+    simp only [Tree.unwind, publish, ← next_eq, ite_eq_right (Nat.not_lt.mpr bound), hp]
     <;> rfl
 
 theorem initialize_sound (d x) : LegalInit d x (Core.initialize d x) := by

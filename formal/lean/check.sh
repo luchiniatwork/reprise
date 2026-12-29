@@ -30,6 +30,7 @@ sha256sum --version | grep -F 'GNU coreutils'
   bun tests/target.mjs
   bun tests/proof.mjs
   bun tests/requests.mjs
+  bun tests/local-requests.mjs
   (cd cedar && bun install --frozen-lockfile --ignore-scripts)
   lake env lean -DwarningAsError=true --run tests/Selectors.lean
   bun tests/cedar.mjs
