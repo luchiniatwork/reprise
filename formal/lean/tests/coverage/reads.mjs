@@ -1,7 +1,7 @@
 // Exercise the same private client through the guarded native and real Wasm transports.
 import assert from 'node:assert/strict';
 import { verificationExample } from '../../../../examples/counterexamples.mjs';
-import { printing } from '../../../../tests/requests.fixture.mjs';
+import { diagnostics, printing } from '../../../../tests/requests.fixture.mjs';
 
 export async function reads(k) {
   assert(k.capabilities.features.includes('requests'));
@@ -31,5 +31,20 @@ export async function reads(k) {
     { worker: 'notice', src: 'mail.confirm@1', field: 'reservationId', fault: 'null' },
   ]);
   await actor.close();
+  for (const [{ start, search }, position, assignment, kind] of diagnostics(true)) {
+    const result = await k.searchRequests(start, search, 'read-test');
+    const failed = result.results.find(r => r.status === 'Violated');
+    assert.deepEqual([failed.firstFailure.position, failed.firstFailure.revision], [position, position === 0 ? null : 2]);
+    assert.equal(failed.derivation.structural, true);
+    const write = failed.derivation.writes.find(w => w.assignment === assignment);
+    assert.deepEqual(write.from, { kind });
+    if (assignment.endsWith('/entry/mutate/1')) {
+      assert.deepEqual(failed.derivation.writes[0].from, { kind: 'literal' });
+      assert.deepEqual(failed.firstFailure.route[0].assignments,
+        ['/machine/states/printing/entry/mutate/0', assignment]);
+    }
+    assert(failed.firstFailure.route.some(row => row.position === position && row.assignments.includes(assignment)));
+    assert.doesNotMatch(JSON.stringify([failed.derivation, failed.firstFailure]), /private-|readId|\$selectors|\$context/);
+  }
   console.log('Request reads: failed initialization and ordered reads through rollback');
 }

@@ -10,7 +10,7 @@ import { verification } from '../../../src/lean/verification.ts';
 import { prepareReadTargets } from '../../../src/verification/target.ts';
 import { searchRequests } from '../../../src/verification/requests.ts';
 import { verificationExample } from '../../../examples/counterexamples.mjs';
-import { printing } from '../../../tests/requests.fixture.mjs';
+import { diagnostics, printing } from '../../../tests/requests.fixture.mjs';
 import proof from '../../../examples/proof.machine.json';
 import bindings from '../../../examples/proof.bindings.json';
 import { withReprise } from '../client.mjs';
@@ -168,9 +168,10 @@ await withLean(async k => {
 // Corrupt the private transport *after* native search or on fresh replay.
 // Even the right failing field with a different ordered prefix must be rejected.
 await withReprise(async raw => {
-  for (const fault of ['decision', 'order', 'fault', 'site']) {
+  for (const fault of ['decision', 'order', 'fault', 'site', 'count']) {
     const session = await connect({ ...raw, async local(method, args) {
       const answer = await raw.local(method, args);
+      if (method === 'requests' && fault === 'count') answer.value.results[0].triggers = 0;
       if (method === 'requests' && fault === 'decision') answer.value.results[0].failure.suffix[0].trace = [];
       if (method === 'requests' && fault === 'site') answer.value.sites[0].field = 'different';
       if (method === 'reads' && fault === 'order') answer.value[1].reverse();
@@ -178,7 +179,8 @@ await withReprise(async raw => {
       return answer;
     } });
     const { start, search } = reentry();
-    await assert.rejects(verification(session).searchRequests(start, search, build), /divergence|mismatch/);
+    await assert.rejects(verification(session).searchRequests(start, search, build),
+      fault === 'count' ? /without a trigger/ : /divergence|mismatch/);
   }
 });
 
@@ -208,6 +210,14 @@ try {
   const optional = printing();
   optional.start.bindings.workers['printer.job@1'].request.key = 'id?';
   assert.equal(cli(optional, 3).requests.reason, 'no-required-id-reads');
+  for (const [request, position, assignment, kind] of diagnostics(true)) {
+    const report = cli(request, 1);
+    assert.doesNotMatch(JSON.stringify(report), /readId|\$selectors|\$context|"plan"|"payload"/);
+    const failed = report.requests.results.find(r => r.status === 'Violated');
+    assert.equal(failed.firstFailure.position, position);
+    assert.deepEqual(failed.derivation.writes.find(w => w.assignment === assignment).from, { kind });
+    assert(failed.firstFailure.route.some(row => row.position === position && row.assignments.includes(assignment)));
+  }
   const summary = cli('broken-booking', 1);
   assert.deepEqual([summary.results[0], summary.requests.results.find(r => r.id === notice)]
     .map(r => [r.status, r.firstFailure.position, r.firstFailure.revision]), [['Violated', 2, 2], ['Violated', 3, 2]]);

@@ -77,10 +77,11 @@ export async function requestReport(session: Session, source: LeanActor, prefix:
         : { ...info, status: 'Bounded' as const, firstFailure: null });
       continue;
     }
+    if (triggers === 0) throw new Error('Request failure without a trigger');
     const { firstFailure, ...witness } = await reproduce(session, source, journal, search, i, site, failure);
     const prior = witness.archive.entries.slice(0, firstFailure.position + 1);
     results.push({ ...info, ...witness, status: 'Violated' as const,
-      firstFailure: { ...firstFailure, route: route(machine, d, prior, expr) } });
+      firstFailure: { ...firstFailure, route: route(d, prior, info.derivation) } });
   }
   const digest = await fingerprint(canonical(journal));
   const domain: SearchDomain = { kind: 'search', start: { kind: prefix ? 'prefix' : 'initialize', position, revision, digest },

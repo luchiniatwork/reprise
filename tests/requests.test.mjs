@@ -8,7 +8,8 @@ import { createActor, importJournal } from '../src/runtime.ts';
 import { searchProperties } from '../src/verification.ts';
 import { inspectReads, searchRequests } from '../src/verification/requests.ts';
 import { prepareReadTargets } from '../src/verification/target.ts';
-import { printing } from './requests.fixture.mjs';
+import { derivation, route } from '../src/evidence/sources.ts';
+import { diagnostics, printing } from './requests.fixture.mjs';
 
 const demo = name => verificationExample(name, { requests: true });
 const reads = ({ start, search }) => searchRequests(start, search, 'test');
@@ -66,6 +67,53 @@ test('clearing, missing assignment and an earlier unrelated type error have diff
   const unrelated = await reads(missing);
   expect(unrelated.evidence.domain.outcomes.failed).toBe(1);
   expect(unrelated.results.some(r => r.status === 'Violated')).toBe(false);
+});
+
+test('read diagnostics preserve root entry, exit and array pointers, including initialization', async () => {
+  for (const [request, position, assignment, kind] of diagnostics()) {
+    const failed = (await reads(request)).results.find(r => r.status === 'Violated');
+    expect(failed.firstFailure.position).toBe(position);
+    const write = failed.derivation.writes.find(w => w.assignment === assignment);
+    expect(write.from).toEqual({ kind });
+    const row = failed.firstFailure.route.find(r => r.assignments.includes(assignment));
+    expect(row.position).toBe(position);
+    if (assignment.includes('/CONFIRM/')) {
+      expect(row.transition).toBe(confirm + '/0');
+      expect(row.assignments).toEqual([confirm + '/0/assign/0/reservationId', assignment]);
+    } else {
+      expect(row.transition).toBeNull();
+      expect(row.action).toBe(assignment.split('/assign/')[0]);
+    }
+    expect(JSON.stringify([failed.derivation, failed.firstFailure])).not.toMatch(/private-/);
+  }
+});
+
+test('selection before a failing exit is not evidence of an assignment or read', async () => {
+  const { start, search } = printing();
+  const m = start.machine;
+  m.input.code = 'id?';
+  start.input.code = null;
+  m.contextSchema = { job: 'id?', required: 'id', sequence: 'integer' };
+  m.context = { job: 'before', required: 'existing', sequence: 0 };
+  m.initial = 'ready';
+  m.events = { GO: {} };
+  m.states.ready = { entry: { assign: { sequence: { add: [2, 3] } } },
+    exit: { assign: { required: '$input.code' } },
+    on: { GO: { target: 'printing', assign: { job: null } } } };
+  m.states.printing.invoke.input.key = '$context.job';
+  const actor = await createActor(start);
+  const attempt = actor.send({ type: 'GO' });
+  expect(attempt.decision.outcome).toBe('failed');
+  const { definition, entries } = actor.inspect();
+  const info = derivation(m, definition, 'printing', '$context.job');
+  expect(info.writes).toHaveLength(1);
+  expect(route(definition, entries, info)).toEqual([
+    { position: 1, transition: '/machine/states/ready/on/GO', assignments: [] },
+  ]);
+  expect(derivation(m, definition, 'printing', '$context.sequence').writes[0].from).toEqual({ kind: 'computed' });
+  const sample = { recorded: { kind: 'event', event: { type: 'GO' } } };
+  const report = await reads({ start, search: { ...search, maxDepth: 1, maxSteps: 1, samples: [sample] } });
+  expect(report.results[0]).toMatchObject({ triggers: 0, firstFailure: null, status: 'Bounded' });
 });
 
 test('no sample is not a counterexample; binding, exact source and complete site order are pinned', async () => {

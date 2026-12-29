@@ -125,7 +125,7 @@ export async function searchRequests(start: SearchStart, options: Search, verifi
     });
     requireData(canonical(first) === canonical(firstFailure), 'Request failure divergence');
     const prior = replay.entries.slice(0, firstFailure.position + 1);
-    return { ...info, status: 'Violated', firstFailure: { ...firstFailure, route: route(machine, d, prior, expr) },
+    return { ...info, status: 'Violated', firstFailure: { ...firstFailure, route: route(d, prior, info.derivation) },
       sampleIndexes: suffix.map(link => link.sample), archive, journalDigest: await fingerprint(canonical(replay)) };
   }
 
