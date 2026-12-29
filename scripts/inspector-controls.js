@@ -23,16 +23,32 @@
     .find(h => h.textContent.startsWith('Cause · ')).nextElementSibling.textContent);
   const detail = title => JSON.parse([...document.querySelectorAll('summary')]
     .find(h => h.textContent.startsWith(title)).nextElementSibling.textContent);
-  const medals = (minimum, total) => {
+  const at = (position, revision, outcome = 'accepted') => {
+    const [attempt, result] = q('.history [aria-current]').textContent.split('\n');
+    const [decision, rev] = result.split(' · ');
+    return attempt.startsWith(`p${position} · `) && decision === outcome && rev === `r${revision}`;
+  };
+  const pending = () => JSON.parse([...document.querySelectorAll('h3')]
+    .find(h => h.textContent === 'Pending workers · 1').nextElementSibling.textContent);
+  const fill = (title, value) => {
+    const action = button(title);
+    const inputs = action.form.querySelectorAll('input');
+    if (!inputs.length) throw new Error('Missing form inputs');
+    for (const input of inputs) input.value = value;
+    action.focus();
+  };
+  const medals = (minimum, total, position = 1) => {
     const def = detail('Pinned definition');
     const entry = cause();
     const [head, cursor] = document.querySelectorAll('main > .columns > article');
     return def.id === 'MedalReview' && def.profile === 'reprise-core/1' && entry.timeline === picker().value
       && entry.recorded.kind === 'event' && entry.recorded.event.type === 'COUNT'
-      && entry.recorded.event.minimum === minimum && q('.history [aria-current]').innerText.startsWith('p1 · COUNT')
+      && entry.recorded.event.minimum === minimum && at(position, 1)
+      && q('.history [aria-current]').textContent.startsWith(`p${position} · COUNT`)
+      && q('.history').children.length === position + 1
       && [head, cursor].every(panel => panel.querySelector('strong').textContent === 'r1 · counted'
         && JSON.parse(panel.querySelector('code').textContent).total === total)
       && detail('Private snapshot').actors[0].context.total === total;
   };
-  return { q, has, button, picker, choose, layout, focused, selected, cause, detail, medals };
+  return { q, has, button, picker, choose, layout, focused, selected, cause, detail, at, pending, fill, medals };
 })()

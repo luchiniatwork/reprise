@@ -143,9 +143,15 @@ async def launch(chromium, folder, check, log):
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=log, limit=16 * 1024 * 1024)
     tab = Offline(proc)
     try:
+        # Also reject a late reply that completes before the loop can dispatch cancellation.
+        clock = asyncio.get_running_loop().time
+        started = clock()
         await asyncio.wait_for(tab.sandbox(), 20)
+        assert clock() - started < 20, 'Timed out: sandbox preflight'
         if check:
+            started = clock()
             await asyncio.wait_for(check(tab, folder), 240)
+            assert clock() - started < 240, 'Timed out: full page walkthrough'
     except (asyncio.IncompleteReadError, BrokenPipeError, ConnectionResetError):
         log.seek(0)
         errors = log.read(65536)

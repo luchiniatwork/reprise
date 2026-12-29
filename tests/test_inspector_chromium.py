@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path('scripts').resolve()))
@@ -89,6 +90,82 @@ class Inspector(unittest.TestCase):
                 }
             ''', tmp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
             self.assertEqual(result.returncode, 0, 'Fixture verification failed')
+
+
+class Deadlines(unittest.IsolatedAsyncioTestCase):
+    # Advance only the harness clock, never asyncio's scheduling clock.
+    url = 'file:///inspector-lean.html'
+    requested = navigated = True
+
+    def setUp(self):
+        self.now = 0
+        self.delay = {}
+        self.ui = check.Walkthrough(self, Path('.'))
+        self.enterContext(patch.object(check, 'time', self))
+
+    def monotonic(self):
+        return self.now
+
+    async def call(self, method, **params):
+        if method == 'Input.dispatchKeyEvent':
+            method = params['type']
+        delay = self.delay.get(method, 0)
+        if delay is None:
+            self.pending = asyncio.Future()
+            await self.pending
+        else:
+            self.now += delay
+        return {'root': {'nodeId': 1}, 'nodeId': 2}
+
+    async def evaluate(self, expression):
+        if expression == 'location.href':
+            return self.url
+        await self.call(expression if expression == 'layout()' or expression.endswith('.click()') else 'poll')
+        return True
+
+    async def test_timely_response_includes_layout(self):
+        self.delay = {'poll': 27, 'layout()': 2}
+        await self.ui.settled('true')
+        self.assertEqual(self.now, 29)
+
+    async def test_late_true_navigation(self):
+        for delay in [{'poll': 121}, {'Page.navigate': 90, 'poll': 31}]:
+            self.delay = delay
+            with self.assertRaisesRegex(AssertionError, 'Timed out: file navigation'):
+                await check.navigate(self, self.url)
+
+    async def test_late_true_settlement_and_layout(self):
+        for delay in [{'poll': 31}, {'poll': 20, 'layout()': 11}]:
+            self.delay = delay
+            with self.assertRaisesRegex(AssertionError, 'Timed out: true'):
+                await self.ui.settled('true')
+
+    async def test_dispatch_shares_transition_budget(self):
+        for action, delay in [
+            (lambda: self.ui.click('p0', 'true'), {'button("p0").click()': 20, 'poll': 11}),
+            (lambda: self.ui.key('Enter', 'true', text='3'), {'Input.insertText': 10, 'keyDown': 10, 'keyUp': 11}),
+            (lambda: self.ui.file('test.json', 'test', 'true'), {'DOM.getDocument': 14, 'DOM.setFileInputFiles': 17}),
+        ]:
+            self.delay = delay
+            with self.assertRaisesRegex(AssertionError, 'Timed out:'):
+                await action()
+
+    async def test_hanging_cdp_calls_are_cancelled(self):
+        self.enterContext(patch.object(check, 'ACTION_SECONDS', .002))
+        self.enterContext(patch.object(check, 'NAVIGATION_SECONDS', .002))
+        async with asyncio.timeout(.5):  # Guard this test against an absent harness deadline.
+            for method, action in [
+                ('Page.navigate', lambda: check.navigate(self, self.url)),
+                ('poll', lambda: check.navigate(self, self.url)),
+                ('keyUp', lambda: self.ui.key('Tab', 'true')),
+                ('DOM.querySelector', lambda: self.ui.file('test.json', 'test', 'true')),
+                ('poll', lambda: self.ui.select('medals/m1')),
+                ('layout()', lambda: self.ui.click('p0', 'true')),
+            ]:
+                self.delay = {method: None}
+                with self.assertRaisesRegex(AssertionError, 'Timed out:'):
+                    await action()
+                self.assertTrue(self.pending.cancelled())
 
 
 class Pipe(unittest.IsolatedAsyncioTestCase):
