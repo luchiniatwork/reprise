@@ -83,10 +83,10 @@ private def compute (scopes : Scopes) : Nat → Json → Option Scalar
     return operation op (← xs.toList.mapM (compute scopes n))
   | _+1, value => atom value scopes
 
-def readExpr (expression : Json) (scopes : Scopes) : Option Scalar :=
+def readExpr (expression : Json) (scopes : Scopes) (model : Model := {}) : Option Scalar :=
   match expression with
   | .obj o => match o.get? "selector", o.get? "literal" with
-    | some plan, none => Selectors.run plan scopes
+    | some plan, none => Selectors.run plan scopes model
     | none, some j => (J.readValue j).toOption
     | none, none => compute scopes (expressionLimit + 1) expression
     | _, _ => none
@@ -110,7 +110,7 @@ def evaluate (expressions schema : Json) (scopes : Scopes) (model : Model := {})
   let .ok entries := J.obj expressions | throw .type
   let mut result : Fields := {}
   for (key, expr) in J.sorted entries do
-    let some value := readExpr expr scopes | throw .type
+    let some value := readExpr expr scopes model | throw .type
     let some spec := J.field? schema key | throw .type
     unless writable model spec value do throw .type
     result := result.insert key value

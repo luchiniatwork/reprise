@@ -122,7 +122,7 @@ theorem evaluate_checked {expressions schema σ m updates}
   | cons p xs ih =>
     obtain ⟨k,expr⟩ := p
     rw [List.forIn_cons] at run
-    cases read : Core.readExpr expr σ <;> simp only [read] at run <;> try contradiction
+    cases read : Core.readExpr expr σ m <;> simp only [read] at run <;> try contradiction
     rename_i value
     cases lookup : J.field? schema k <;> simp only [lookup] at run <;> try contradiction
     rename_i decl

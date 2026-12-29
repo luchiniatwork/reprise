@@ -76,9 +76,9 @@ private def privateAssignment (scopes : Scopes) (decl item : Json) (loc : String
       let some src := scopes.field? s | invalid .reference loc s!"Unknown field reference {s}"
       if f.sameType (← scopes.model.resolve src loc) then return item
       if Model.Field.rich src then invalid .type loc "Incompatible private types"
+  if (J.field? item "selector").isSome then return ← Selector.compile item loc scopes f.type
   let some base := f.kind.base? | invalid .type loc "Expected a typed reference or literal"
   let target := if f.nullable then base ++ "?" else base
-  if (J.field? item "selector").isSome then return ← Selector.compile item loc scopes target
   let _ ← expression item loc scopes (some target)
   -- Scalar literals, including $$ escapes, must satisfy refinements now.
   if let .str s := item then

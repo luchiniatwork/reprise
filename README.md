@@ -6,7 +6,7 @@ Compile a JSON statechart, record a run, then replay or fork it locally. The [in
 
 For a shared run, use the [native host](#run-the-native-host) and [TypeScript client](src/remote/README.md). The host persists decisions and runs simulated workers. The [Booking recovery demo](src/remote/README.md#simulated-booking-recovery) returns a confirmed booking to draft without erasing the original confirmation. No production providers, public rewind controls or cross-language SDKs.
 
-Lean is the target execution engine. Its [Cedar selectors](specs/cedar.md) use the official Lean evaluator and type checker. The [Inventory example](examples/inventory.machine.json) combines these with [structured context and a pinned catalog](specs/model.md). The TypeScript engine continues to run the shared subset. See the [migration gates](docs/typescript-engine.md) before choosing a runtime.
+Lean is the target execution engine. Its [Cedar selectors](specs/cedar.md) use the official Lean evaluator and type checker. The [Inventory example](examples/inventory.machine.json) combines these with [structured context and a pinned catalog](specs/model.md). [Quote](examples/quote.machine.json) prices repeated items with nested selectors and preserves the customer keys. The TypeScript engine continues to run the shared subset. See the [migration gates](docs/typescript-engine.md) before choosing a runtime.
 
 ## Verify a machine
 

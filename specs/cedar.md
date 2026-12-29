@@ -1,16 +1,46 @@
 # Lean Cedar selectors
 
-This is an additive `statechart/1` feature of the Lean kernel, not a second interpreter or checkpoint format. The [TypeScript engine](../docs/typescript-engine.md) rejects charts with `selectors`. Existing charts retain their original source, fingerprint and semantics.
+This additive `statechart/1` feature uses the ordinary Lean compiler and `reprise-core/1` interpreter. The [TypeScript engine](../docs/typescript-engine.md) rejects `selectors`. The [model contract](model.md) defines private types, normalization, equality, catalog references and ordering. See [MedalReview](../examples/medals.machine.json), [Quote](../examples/quote.machine.json) and the [authoring guide](../formal/lean/cedar/README.md).
 
-## Named selectors
+## Names and scopes
 
-The optional machine member `selectors` is a map of local names to pure declarations. Use `{ "selector": "name" }` as a whole transition guard or assignment RHS. It is not a public projection, worker request, companion predicate, computed property name or nested operand. Guards require a boolean. Assignments must match the destination base type. Every declaration must be used, directly or transitively. Cycles, missing names and unresolved references are compile errors. A child cannot see its parent's declarations.
+`selectors` maps machine-local names to pure declarations. Use `{ "selector": "name" }` as a whole guard (Bool) or assignment RHS. This does not grant replacement rights. Scalar types must match the destination base (`id` can supply `string`). A collection keeps its kind; computed collections must match element types and map keys. Check refinements, uniqueness, capacity and nullability on write. Selectors are not worker requests, public references, recovery inputs, companion predicates or arbitrary nested core expressions.
 
-A standalone Cedar value declaration has `op: "value"`, `body`, and optional `bind`. It evaluates once without item, index or accumulator. Its scalar result can be an assignment or, for booleans, a guard.
+A source `from` is a `$scope.field` reference, `$catalog.name` for an immutable local map, or `$selectors.name` for a derived result. Check **all** dependencies at **each** use under the [ordinary scopes](core.md#expressions-and-guards). Input and context are always available. Event fields require `on` (intersection for wildcards). Only correlated worker completion assignments add `result` or `error`, respectively. Children have independent declarations and catalogs. Reject unknown, recursive and unused declarations, including cycles through operands and captures. Type-check even unreachable branches. Resolve forward references into closed plans, never embed catalog contents. Fingerprint the original source.
 
-A collection declaration contains `op`, `from`, `maxItems`, `body`, optional `bind` and, **only for reduce**, `initial`. `from` is a reference to an `integers` context field or to another vector result (`$selectors.name`). `maxItems` is a required positive integer at most 256. It is a promise checked against the actual input before each stage, not a slice. Pipelines are linear and at most eight stages long. Selectors cannot call selectors inside Cedar. They cannot mutate state, invoke workers or call application functions.
+At runtime evaluate only reached guards and actions. No selector result cache: each use reads that actor's immutable inputs and current pre-map context. All parallel guards share one configuration. Later actions and maps see preceding writes, not simultaneous sibling writes. Neither scratch values nor plans enter checkpoints. No mutable traversal, callbacks, external lookups or clock access.
 
-`body` is a Cedar JSON expression (EST), **not** a policy and not an expression string evaluated at runtime. Use the [authoring helper](../formal/lean/cedar/README.md) to obtain it from a Cedar expression. For example, `context.item + context.acc`:
+## Typed reads
+
+Every structural declaration has `op`, `from` and only the extra members below. An operand is a source reference or a scalar literal. Escape a leading `$` with `$$`. A path is an array of up to 16 single-member segments: `{ "field": "declaredName" }` for records, `{ "key": operand }` for maps, `{ "index": operand }` for vectors. Keys use their declared type, not wire spelling; indices are zero-based integers. Data is never reinterpreted as a path.
+
+```json
+{
+  "rack": { "op": "read", "from": "$context.players", "path": [{ "key": "$event.player" }, { "field": "rack" }] },
+  "code": { "op": "first", "from": "$selectors.rack" },
+  "tile": { "op": "deref", "from": "$selectors.code" },
+  "available": { "op": "exists", "from": "$selectors.tile" }
+}
+```
+
+| Operator | Extra members and result |
+| --- | --- |
+| `read` | `path` as above. An empty path returns the source. |
+| `deref` | A scalar with a declared `catalog` → its referenced value. For arbitrary keys use a `key` segment on `$catalog.name`. |
+| `first`, `last` | Vector → element, Missing if empty. |
+| `slice` | Vector and `start`, `end` operands → vector in `[start,end)`. Require `0 ≤ start ≤ end ≤ size`; never clamp. |
+| `indexOf` | Vector and `value` operand → first matching index by normalized equality, or −1. |
+| `size` | Vector, set or map → cardinality. |
+| `keys`, `values`, `entries` | Map → vector of typed keys, values (including duplicates) or `{key,value}` records, aligned in ascending UTF-16 **wire key** order. |
+| `hasKey` | Map and `key` operand → Bool. A present null counts. |
+| `exists` | Value → true, Missing → false. Never catch Error. |
+| `asSet` | Vector → canonical set, explicitly losing order and duplicates. No implicit conversion. |
+
+**Value** includes JSON null. **Missing** means an absent key or out-of-range index. Propagate Missing through derived sources and structural paths without evaluating later steps. A null parent, invalid key, invalid slice, missing required operand or capture, Cedar fault or exceeded bound is **Error**. Neither Missing nor Error can be assigned (even to a nullable field) or used directly as a guard. Both fail the entire decision with `type`, without fallback, partial writes, intents or counter changes. A present null may be assigned to a nullable field. These rules do not change [shared value operations](core.md#bounded-value-operations).
+
+## Cedar bodies
+
+`value` has `body` and optional `bind` only. It runs once. Collection declarations have `op`, `from`, `maxItems`, `body`, optional `bind` and `each`, and **only for reduce** a required scalar literal `initial`. All bodies return a scalar. `body` is Cedar JSON expression syntax (EST), not a policy or source string. The official Lean Cedar checker and evaluator use only `context`; no entities, host extensions, skip-on-error or policy combining. For example:
 
 ```json
 {
@@ -24,18 +54,21 @@ A collection declaration contains `op`, `from`, `maxItems`, `body`, optional `bi
 }
 ```
 
-Cedar receives `context.item` (Long), `context.index` (zero-based Long in this stage), and for `reduce`, `context.acc`. A `bind` map adds named scalar captures by `$scope.field` reference. No implicit actor access. Captures obey [expression scopes](core.md#expressions-and-guards) at **every** use, including wildcard intersections and correlated worker results. The three iteration names are reserved. Null becomes an absent optional attribute, not a default value. Use Cedar `has` before reading it. Missing fields and incompatible types are rejected statically. Vector captures are not silently converted to sets. Explicitly bind `{"asSet":"$context.ids"}` for unordered membership tests, losing duplicates. Cedar has no application entity store or host-defined extensions here. Only `context` is bound; entity variables, hierarchy and tags are not available. The expression adapter accepts scalar literals, sets and records, attribute access and presence checks, conditionals, boolean, arithmetic and comparison operators, set methods, patterns and Cedar's decimal, IP, datetime and duration functions. The official Lean Cedar checker and evaluator operate on expressions; no policy combining, default-deny or skip-on-error rule is involved.
+`bind` captures references once per reached stage. `each` captures references for each visited element before its Cedar call. In `each` and its transitive dependencies, `$local.item`, `$local.index`, `$local.key` (maps) and `$local.acc` (reduce) refer to that iteration. A nested loop shadows the outer iteration; use its `bind` to capture outer values. Captures run in sorted name order, not on demand inside Cedar branches. Both maps support `{ "asSet": source }` for explicit vector conversion. No duplicate capture names or shadowing of iteration attributes.
 
-| Operator | Body | Result |
-| --- | --- | --- |
-| `map` | Long | Integer vector in input order, preserving duplicates |
-| `filter` | Bool | Stable subsequence of the input |
-| `any` | Bool | Stop at first true; empty is false |
-| `all` | Bool | Stop at first false; empty is true |
-| `reduce` | Same scalar type as literal initial value | Left fold; empty returns initial. Only Long, Bool and String accumulators. |
+Cedar sees scalar captures, sets of non-nullable scalars and the immediate scalar fields of records. Null is absent **only at the Cedar boundary**; guard optional reads with `has`. Use structural selectors for other fields. Each iteration binds `context.index` (stage-local Long), `context.item` when representable as above, `context.key` on maps and `context.acc` on reduce. Use `each` to derive scalar attributes from complex items. Vectors and maps are never Cedar sets by default.
 
-All input vectors are immutable. A later assignment map sees earlier writes, never sibling writes. There is no cross-revision cache. Only canonical data is stored in a definition: the compiler resolves names into a closed ordered plan at each use, retaining the original source for fingerprinting. Neither selectors nor scratch accumulators become persistent context implicitly.
+| Operator | Contract |
+| --- | --- |
+| `map` | Transform each value, never keys. Return a vector in input order with duplicates, a map with the same keys, or a canonical deduplicated set. |
+| `filter` | Bool predicate. Return a stable subsequence or the matching map entries/set members. |
+| `any`, `all` | Bool predicates. Stop at the first true/false respectively; empty returns false/true. |
+| `reduce` | Vector only. Left fold with Long, Bool or String seed and same-typed result at every step. Empty returns the seed. |
+
+Visit vectors in order, maps in wire-key order and sets in canonical element order. The adapter supports Cedar scalar literals, records, sets, attribute reads, presence checks, conditionals, boolean operations, comparisons, checked Long arithmetic, set operations, patterns and the model's decimal, IP, datetime and duration functions.
 
 ## Limits and failure
 
-Evaluation is bounded separately from the ordinary settlement budget. The compiler checks each pipeline's conservative structural cost (including all conditional arms); runtime charges that same per-item cost before each Cedar call. It is an abstract unit count, not wall-clock time. Each stage costs one plus its maximum cardinality times its body cost. The body charge is its JSON tree node count plus one per capture and one for iteration. Add 256 units once per explicit set capture. A standalone value has a cardinality of one. Each pipeline is limited to 16,384 units. Bodies have at most 256 JSON nodes and depth 32. Limit string literals, captured strings and accumulator strings to 1,024 UTF-8 bytes each; at most 16 captures per stage. Intermediate vectors cannot exceed their input lengths. Long arithmetic uses Cedar's checked 64-bit semantics; values crossing back into Reprise, including fold steps, must be safe integers. An evaluation error, out-of-range result, excess input or budget violation fails the entire decision with `type`. There is no partial result or fallback to another guard. Existing proposal and proof checkers do not certify arbitrary selector logic.
+At most eight declarations on any dependency path. Limit each use to 16,384 abstract units, independent of the 100-operation settlement limit. Count repeated dependencies separately. Bound compile-time expansion before copying subplans. Every stage costs one setup unit plus its dependencies. Charge structural path segments individually and reserve the source cardinality bound for collection scans or copies. Charge 256 units for each explicit `asSet` capture. For each Cedar call charge one plus the full EST node count (including conditional arms), capture count and projected record/set work. Multiply call and `each` dependency costs by `maxItems` (one for `value`). `maxItems` is a promise in 1–256; check it against the input before traversal, even for short circuits. Runtime reserves traversal units for all rows before materialization, converts fixed projections once, and charges the remaining body and per-item work only for visited rows. Structural scans reserve the actual input size. No inner budget reset.
+
+At most 16 captures total per stage, 256 EST nodes, depth 32, 1,024 UTF-8 bytes per string and safe integers crossing the Cedar boundary, including accumulator steps. Bound collection intermediates by source cardinality (at most 256); count entries and nested values against [private value limits](model.md#local-schemas) before retaining output, even for discarded or deduplicated results. A statically excessive plan is rejected; dynamic faults roll back the turn. The proof checkers do not certify arbitrary Cedar expressions or domain rules.

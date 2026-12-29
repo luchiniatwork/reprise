@@ -8,7 +8,7 @@ From the repository root in the [pinned shell](../README.md#build-and-check):
 
 ```sh
 bun formal/lean/cedar/prepare.mjs
-(cd formal/lean && lake build reprise --wfail)
+(cd formal/lean && lake build --wfail && lake build reprise --wfail)
 bun - <<'JS'
 import { withReprise } from './formal/lean/client.mjs';
 import machine from './examples/medals.machine.json';
@@ -34,9 +34,23 @@ The kernel consumes Cedar's [JSON expression syntax](https://docs.cedarpolicy.co
 (cd formal/lean/cedar && bun install --frozen-lockfile --ignore-scripts)
 bun formal/lean/cedar/author.mjs 'context.acc + context.item'
 bun formal/lean/tests/cedar.mjs
+bun formal/lean/tests/selectors.mjs
 ```
 
 [author.mjs](author.mjs) uses the official Rust/Wasm parser in `@cedar-policy/cedar-wasm` to extract one condition expression. It does not use a policy decision to stand in for a value. The package is scoped to this directory and needed only for text authoring and parser-backed tests. Ship the resulting JSON, not the expression string or an arbitrary Wasm module. The compiler validates every use with `Cedar.Validation.typeOf`. The runtime calls `Cedar.Spec.evaluate` on the bounded immutable inputs. Cedar records, sets, checked arithmetic, optional attributes, comparisons, conditionals, patterns and the model's built-in extension functions are usable inside expressions. Selectors have no application entities, network, time or mutable function registry. The result must fit the declared Reprise type. See [the adapter](../Reprise/Selectors/Cedar.lean), [pipeline compiler](../Reprise/Compiler/Selectors.lean) and [execution loop](../Reprise/Selectors/Run.lean).
+
+## Typed reads and nested calls
+
+[Quote](../../../examples/quote.machine.json) stores a map of baskets. Initialize with `{"fee":2}`. Send `{"type":"QUOTE","customer":"Ada"}`. The first guard checks the customer key. A map over baskets keeps each customer key. Its `each.subtotal` selects the current order, then folds its SKU vector. Inside that fold `$local.item` means a SKU, not the basket. The `price` selector follows the SKU's pinned catalog reference. Both occurrences of tea count. The next assignment reads the freshly written totals: Ada owes 13 and Ben owes 7. Unknown customers are denied without computing totals.
+
+Use `read` paths for exact fields, dynamic map keys and vector indices. Presence is structural: `exists` on a present null returns true. In Cedar alone, null instead becomes an absent optional attribute. Use `bind` for stage captures and `each` for item-dependent captures. Read complex fields with a named selector: Cedar record attributes expose only immediate scalar members. Use [the operator table](../../../specs/cedar.md#typed-reads) for the precise conversion, ordering and failure rules.
+
+### Lean integration
+
+- [Compiler](../Reprise/Compiler/Selectors.lean): `Compiler.Selector.source scopes {} credit ref pointer` returns a `Plan` with `result.field`, `stages` and worst-case `cost`. A direct reference has no stages. Keep the use site's schemas and local `Model`; do not combine event or worker scopes. Use `Selector.compile` for a whole named selector and `Selector.compatible` for derived result types. Use `usedNames maxStages` on plan arrays and `operandNames` on compiled arguments when registering new use sites in `checkUses`.
+- [Typed paths](../Reprise/Compiler/Paths.lean): `Selector.compilePath scopes rootField segments pointer credit` returns closed `steps`, a `fields` array starting with the root, `target` and `cost`. Each field retains its mutation policies. `pathOperands steps` extracts dynamic and literal operands. For a separate parameter use `Selector.operand` or `Selector.keyOperand` with `Selector.source scopes` and empty locals. Count each cost against remaining credit. Reading an address grants **no** write rights.
+- [Runtime](../Reprise/Selectors/Reads.lean): construct `Selectors.Env` from `Core.actorScopes` and that actor's `definition.model`, with empty locals. Use `Selectors.position (Selectors.evaluate Selectors.maxStages) env step` for a typed address (`.field` carries a validated wire key, `.index` a signed integer). Use `Position.lookup` for existing data. Check insertion bounds separately. `Selectors.argument` evaluates compiled operands. Thread one `Eval` credit through all endpoints against the same pre-operation data. A successful read returns `some (some json, remaining)` or `some (none, remaining)` for Missing. Outer `none` is Error. Never reset credit inside traversal.
+- [Executable path and budget test](../tests/Selectors.lean) and [order and credit proofs](../Reprise/Proofs/Selectors.lean) cover typed addresses, nested charging and the stable filter mask. These are not proofs of arbitrary authored predicates.
 
 ## Dependency and proof boundary
 

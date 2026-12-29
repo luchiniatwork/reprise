@@ -183,7 +183,7 @@ def completed (chart : Chart) (paths : Array String) : Array String := Id.run do
       if regions.all complete.contains then complete := complete.insert id ()
   return chart.order complete.keys.toArray true
 
-private def testGuard (edge : Edge) (actor : Actor) (event : Option Fields)
+private def testGuard (model : Model) (edge : Edge) (actor : Actor) (event : Option Fields)
     (paths : Array String) (log : GuardLog) : Bool × GuardLog := Id.run do
   if log.failed then return (false, log)
   let some g := edge.guard | return (true, log)
@@ -191,13 +191,13 @@ private def testGuard (edge : Edge) (actor : Actor) (event : Option Fields)
     | some fields => (actorScopes actor).insert "event" fields
     | none => actorScopes actor
   let pass ← if let some plan := J.field? g "selector" then do
-      let some (.bool b) := Selectors.run plan scopes | return (false, {log with failed := true})
+      let some (.bool b) := Selectors.run plan scopes model | return (false, {log with failed := true})
       pure b
     else pure (passes g scopes paths)
   return (pass, { log with trace := log.trace.push (.guard actor.incarnation edge.id pass) })
 
 def enabled (chart : Chart) (edge : Edge) (actor : Actor) (event : Option Fields := none) : Bool × GuardLog :=
-  testGuard edge actor event (chart.active actor.value) {}
+  testGuard chart.definition.model edge actor event (chart.active actor.value) {}
 
 /-- A targetless candidate consumes no exit set, even when another winner exits its source. -/
 def winners (chart : Chart) (candidates : Array Edge) : Array Edge := Id.run do
@@ -234,7 +234,7 @@ def select (chart : Chart) (actor : Actor) (event : Option Fields := none) : Sel
       let mut found := none
       for key in keys do
         for edge in chart.group id trigger key do
-          let (pass, tested) := testGuard edge actor event paths log
+          let (pass, tested) := testGuard chart.definition.model edge actor event paths log
           log := tested
           if pass then
             found := some edge

@@ -26,7 +26,7 @@ def Term.read (σ : Scopes) : Term → Option Scalar
   | .literal v => some v
   | .ref scope key => fetch σ scope key
 
-theorem read_eq {j t} (h : decode j = some t) (σ) : readExpr j σ = t.read σ := by
+theorem read_eq {j t} (h : decode j = some t) (σ) (model : Model := {}) : readExpr j σ model = t.read σ := by
   cases j <;> simp only [decode, Option.map_eq_some_iff, readExpr, atom] at h ⊢
   case obj => contradiction
   case str s =>
@@ -86,8 +86,8 @@ theorem provides_event {fields schema} (m : matchesSchema (fields.erase "type") 
 theorem infer_sound {d a f p σ j term}
     (inp : matchesSchema (Actor.input a) (Definition.input d)) (ctx : Models f a.context)
     (payload : Provides p σ) (h : decode j = some term) :
-    Holds (readExpr j ((actorScopes a σ).insert "context" a.context)) (infer d f p term) := by
-  rw [read_eq h]
+    Holds (readExpr j ((actorScopes a σ).insert "context" a.context) d.model) (infer d f p term) := by
+  rw [read_eq h _ d.model]
   cases term with
   | literal v => exact classify_sound v
   | ref scope key =>
@@ -120,7 +120,7 @@ def single (j : Json) : Option (String × Json) :=
 
 theorem evaluate_single {j key rhs schema σ updates model}
     (h : single j = some (key,rhs)) (run : evaluate j schema σ model = .ok updates) :
-    ∃ v, readExpr rhs σ = some v ∧ updates = (∅ : Fields).insert key v := by
+    ∃ v, readExpr rhs σ model = some v ∧ updates = (∅ : Fields).insert key v := by
   unfold single at h
   split at h <;> try contradiction
   rename_i entries obj
@@ -129,7 +129,7 @@ theorem evaluate_single {j key rhs schema σ updates model}
   cases h
   simp only [evaluate, obj, J.sorted, pairs, List.mergeSort_singleton, List.forIn_cons,
     List.forIn_nil, bind, Except.bind, pure, Except.pure] at run
-  cases read : readExpr rhs σ <;> rw [read] at run <;> try contradiction
+  cases read : readExpr rhs σ model <;> rw [read] at run <;> try contradiction
   cases hs : J.field? schema key <;> rw [hs] at run <;> try contradiction
   rename_i spec
   rename_i v
@@ -139,7 +139,7 @@ theorem evaluate_single {j key rhs schema σ updates model}
 theorem assign_single {a σ j key rhs schema ctx model}
     (h : single j = some (key,rhs))
     (run : assign #[j] schema (actorScopes a σ) model = .ok ctx) :
-    ∃ v, readExpr rhs ((actorScopes a σ).insert "context" a.context) = some v ∧
+    ∃ v, readExpr rhs ((actorScopes a σ).insert "context" a.context) model = some v ∧
       ctx = a.context.insert key v := by
   have old : (actorScopes a σ).get? "context" = some a.context := by simp [actorScopes]
   simp only [assign, old, ← Array.foldlM_toList, List.foldlM_cons, List.foldlM_nil,

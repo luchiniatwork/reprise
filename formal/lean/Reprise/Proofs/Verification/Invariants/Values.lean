@@ -89,7 +89,7 @@ theorem assign_from {maps key scope field schema a σ ctx model}
   rename_i s f eq
   simp only [Bool.and_eq_true,beq_iff_eq] at h
   obtain ⟨v,read,rfl⟩ := assign_single pair run
-  rw [read_eq eq] at read
+  rw [read_eq eq _ model] at read
   rw [h.1,h.2]
   exact ⟨v,read,by simp⟩
 

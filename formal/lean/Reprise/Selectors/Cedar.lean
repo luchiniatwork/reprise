@@ -13,10 +13,15 @@ def stringLimit := 1024
 def budget := 16384
 def maxStages := 8
 
-def setupCost (bindings : J.Object) : Nat :=
-  bindings.toList.foldl (fun cost (_, v) => if v matches .obj _ then cost + vectorLimit else cost) 1
+/-- Attribute descriptors are closed compiler output: scalar (omitted),
+    scalar record fields, scalar set capacity, or an unexposed complex item. -/
+def projectionCost : Json → Nat
+  | .arr fields => fields.size
+  | .num n => (J.safeNat (.num n)).toOption.getD budget
+  | _ => 0
 
-def callCost (size : Nat) (bindings : J.Object) := 1 + size + bindings.size
+def callCost (size bindings : Nat) (project : J.Object) :=
+  project.toList.foldl (fun cost (_, v) => cost + projectionCost v) (1 + size + bindings)
 
 def bodySize : Json → Nat := J.fold
   (fun j => match j with

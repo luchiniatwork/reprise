@@ -1,42 +1,7 @@
-import Reprise.Data.Model
-import Reprise.Compiler.Validation
-import Reprise.Selectors.Cedar
+import Reprise.Compiler.Reads
 
 open Lean
-namespace Reprise.Compiler
-
-/-- Keep model metadata separate from term scopes. No path string can
-    accidentally read a catalog or schema as a legacy scalar. -/
-structure Scopes where
-  records : Dict Json := {}
-  model : Model := {}
-
-def Scopes.ofList (pairs : List (String × Json)) (model : Model := {}) : Scopes :=
-  ⟨Std.TreeMap.ofList pairs, model⟩
-
-def Scopes.insert (s : Scopes) (key : String) (schema : Json) : Scopes :=
-  { s with records := s.records.insert key schema }
-
-def Scopes.field? (s : Scopes) (ref : String) : Option Json := do
-  guard (ref.startsWith "$")
-  let [scope, field] := (ref.drop 1).toString.splitOn "." | none
-  guard (scope != "selectors")
-  J.field? (← s.records.get? scope) field
-
-def Scopes.privateRef? (s : Scopes) (expr : Json) : Option Json := do
-  let .str ref := expr | none
-  let decl ← s.field? ref
-  guard (Model.Field.rich decl)
-  return decl
-
-def reference (value path : String) (scopes : Scopes) : Check String := do
-  unless value.startsWith "$" do invalid .reference path "Expected a field reference"
-  if let some decl := scopes.field? value then
-    if Model.Field.rich decl then invalid .type path "Private type requires a typed use"
-    if let .str t := decl then return t
-  invalid .reference path s!"Unknown field reference {value}"
-
-namespace Selector
+namespace Reprise.Compiler.Selector
 open Cedar.Validation Reprise.Selectors
 
 private def initialType (j : Json) (path : String) : Check String := do
@@ -48,85 +13,219 @@ private def initialType (j : Json) (path : String) : Check String := do
     return "string"
   | _ => invalid .type path "Expected a scalar initial accumulator"
 
-private def captures (j : Json) (path : String) (scopes : Scopes) : Check (List (String × QualifiedType)) := do
-  let raw ← record j path
-  if raw.size > 16 then invalid .shape path "Too many Cedar captures"
-  readMap j path fun key value loc => do
+private def qualify (f : Model.Field) (ty : CedarType) : QualifiedType :=
+  if f.nullable then .optional ty else .required ty
+
+/-- Only project the immediate scalar fields of a record. Do not expand a
+    shared schema DAG or convert its vector fields to unordered Cedar sets. -/
+private def projection (m : Model) (f : Model.Field) : Check (Option QualifiedType × Option Json) := do
+  if let some t := f.kind.base?.bind scalarType then return (some (qualify f t), none)
+  match f.kind with
+  | .record fields =>
+    let mut attrs := []
+    for (k,decl) in J.sorted (← record fields "") do
+      let child ← m.resolve decl
+      if let some ty := child.kind.base?.bind scalarType then
+        attrs := (k, qualify child ty) :: attrs
+    return (some (qualify f (.record (.make attrs))), some (toJson (attrs.map Prod.fst)))
+  | .set t limit =>
+    if t != "#entry" then
+      let child ← m.resolve (.str t)
+      if let some ty := child.kind.base?.bind scalarType then
+        if !child.nullable then return (some (qualify f (.set ty)), some (toJson limit))
+  | _ => pure ()
+  return (none, some .null)
+
+private structure Bindings where
+  attrs : List (String × QualifiedType) := []
+  project : J.Pairs := []
+  code : J.Pairs := []
+  cost : Nat := 0
+
+private def captures (m : Model) (resolve : Resolve) (locals : Locals) (reserved : List String)
+    (o : J.Object) (path : String) (credit : Nat) : Check Bindings := do
+  let mut b : Bindings := {}
+  for (key, raw) in J.sorted o do
+    let loc := J.pointer path key
     let _ ← name (.str key) loc
-    if ["item", "index", "acc"].contains key then invalid .shape loc "Reserved iteration binding"
-    if let .obj obj := value then
-      members obj loc ["asSet"] ["asSet"]
-      let .str ref := obj.getD "asSet" .null | invalid .reference loc "Expected a vector reference"
-      unless (← reference ref (loc ++ "/asSet") scopes) == "integers" do
-        invalid .type loc "asSet requires a vector"
-      return .required (.set .int)
-    let .str ref := value | invalid .reference loc "Expected a field reference"
-    let t ← reference ref loc scopes
-    let some ty := scalarType (t.replace "?" "") | invalid .type loc "Capture must be scalar"
-    return if t.endsWith "?" then .optional ty else .required ty
+    if reserved.contains key then invalid .shape loc "Duplicate or reserved binding"
+    let asSet := raw matches .obj _
+    if asSet then members (← record raw loc) loc ["asSet"] ["asSet"]
+    let ref := if asSet then raw.getObjValD "asSet" else raw
+    let .str src := ref | invalid .reference loc "Expected a source reference"
+    let p ← resolve locals (credit - b.cost) src (if asSet then loc ++ "/asSet" else loc)
+    let mut code := if p.stages.isEmpty then ref else Json.mkObj [("plan", .arr p.stages)]
+    let mut f := p.result.field
+    let mut cost := b.cost + p.cost
+    if asSet then
+      let .vector t n _ := f.kind | invalid .type loc "asSet requires a vector"
+      f := {f with kind := .set t n}
+      code := Json.mkObj [("asSet", code)]
+      cost := cost + vectorLimit
+    withinBudget cost credit loc
+    let (some ty, desc) ← projection m f | invalid .type loc "Expected a Cedar-compatible capture"
+    let project := if asSet then b.project else match desc with
+      | none => b.project
+      | some d => (key,d) :: b.project
+    b := ⟨(key,ty) :: b.attrs, project, (key,code) :: b.code, cost⟩
+  return b
 
-structure Plan where
-  stages : Array Json
-  result : String
-  cost : Nat
+private structure Loop where
+  locals : Locals := {}
+  attrs : List (String × QualifiedType) := []
+  project : J.Pairs := []
+  extra : J.Pairs := []
+  expected : Option String := none
+  count : Nat := 1
 
-/-- A pipeline has one source. Expand only that dependency chain, checking the
-    actual use-site scopes, not a union of unrelated event and worker fields. -/
-private def resolve (scopes : Scopes) (seen : List String) : Nat → String → String → Check Plan
-  | 0, _, loc => invalid .shape loc "Selector pipeline too deep"
-  | fuel+1, key, loc => do
+private def iteration (m : Model) (src : Result) (op : String) (raw : J.Object) (path : String) : Check Loop := do
+  let .ok limit := J.positive (raw.getD "maxItems" .null)
+    | invalid .shape (path ++ "/maxItems") "Expected a positive size"
+  if limit > vectorLimit then invalid .shape (path ++ "/maxItems") "Item limit exceeded"
+  let mut loop : Loop := {
+    locals := (∅ : Locals).insert "index" (← m.resolve (.str "integer"))
+    attrs := [("index", .required .int)], count := limit
+    expected := if op == "map" then none else some "boolean" }
+  if op == "reduce" then
+    unless src.field.kind matches .vector .. do invalid .type (path ++ "/from") "Reduce requires a vector"
+    let expected ← initialType (raw.getD "initial" .null) (path ++ "/initial")
+    let some ty := scalarType expected | invalid .type path "Invalid accumulator"
+    loop := {loop with
+      locals := loop.locals.insert "acc" (← m.resolve (.str expected)),
+      attrs := ("acc", .required ty) :: loop.attrs, expected := some expected}
+  let t ← match src.field.kind with
+    | .vector t .. | .set t .. | .map _ t _ => pure t
+    | _ => invalid .type (path ++ "/from") "Expected a collection"
+  if let .map k .. := src.field.kind then
+    let key ← m.resolve (.str k)
+    let some ty := key.kind.base?.bind scalarType | invalid .type path "Invalid key"
+    loop := {loop with
+      locals := loop.locals.insert "key" key,
+      attrs := ("key", .required ty) :: loop.attrs, extra := [("keyType", .str k)]}
+  if src.field.kind matches .set .. then loop := {loop with extra := [("setSource", .bool true)]}
+  let item ← src.element m t path
+  let (attr, desc) ← projection m item
+  return {loop with
+    locals := loop.locals.insert "item" item,
+    attrs := (attr.toList.map ("item", ·)) ++ loop.attrs,
+    project := desc.toList.map ("item", ·)}
+
+private def result (m : Model) (src : Result) (op t : String) (limit : Nat) : Check Result := do
+  if op == "filter" then return src
+  if op != "map" then return ⟨← m.resolve (.str t), none⟩
+  match src.field.kind with
+  | .map k _ n => return computed (.map k t (min limit n))
+  | .set _ n => return computed (.set t (min limit n))
+  | .vector _ n _ => return computed (.vector t (min limit n) false)
+  | _ => invalid .type "" "Expected a collection"
+
+private def cedarStage (m : Model) (resolve : Resolve) (locals : Locals) (credit : Nat)
+    (src : Result) (raw : J.Object) (op path : String) : Check (Json × Result × Nat) := do
+  let required := if op == "value" then ["op","body"] else
+    ["op","from","maxItems","body"] ++ (if op == "reduce" then ["initial"] else [])
+  members raw path ("bind" :: required ++ (if op == "value" then [] else ["each"])) required
+  let tree := raw.getD "body" .null
+  let loc := path ++ "/body"
+  let .ok e := body tree | invalid .shape loc "Invalid or oversized Cedar EST"
+  let bind ← record (raw.getD "bind" (Json.mkObj [])) (path ++ "/bind")
+  let each ← record (raw.getD "each" (Json.mkObj [])) (path ++ "/each")
+  let count := bind.size + each.size
+  if count > 16 then invalid .shape path "Too many captures"
+  let loop ← if op == "value" then pure ({} : Loop) else iteration m src op raw path
+  let reserved := ["item", "index", "acc"] ++ (if loop.locals.contains "key" then ["key"] else [])
+  let fixed ← captures m resolve locals reserved bind (path ++ "/bind") credit
+  let repeated ← captures m resolve loop.locals (reserved ++ bind.keys) each (path ++ "/each")
+    ((credit - fixed.cost) / loop.count)
+  let project := Json.mkObj (loop.project ++ fixed.project ++ repeated.project)
+  let charge := callCost (bodySize tree) count (← record project path)
+  let cost := fixed.cost + loop.count * (charge + repeated.cost)
+  withinBudget cost credit path
+  let .ok t := resultType e (loop.attrs ++ fixed.attrs ++ repeated.attrs)
+    | invalid .type loc "Cedar type check failed"
+  if loop.expected.any (· != t) then invalid .type loc "Wrong Cedar result type"
+  let mut code := Json.obj raw
+  for (k,v) in loop.extra do code := code.setObjVal! k v
+  if raw.contains "bind" then code := code.setObjVal! "bind" (Json.mkObj fixed.code)
+  if raw.contains "each" then code := code.setObjVal! "each" (Json.mkObj repeated.code)
+  if project != Json.mkObj [] then code := code.setObjVal! "project" project
+  return (code, ← result m src op t loop.count, cost)
+
+/-- Reserve one unit before descent and pass only the remaining allowance
+    to each sibling. Repeated dependencies are bounded even during expansion.
+    A linear pipeline retains the original compiled array representation. -/
+private def resolve (scopes : Scopes) (seen : List String) : Nat → Resolve
+  | fuel, locals, credit, ref, loc => do
+    let m := scopes.model
+    unless ref.startsWith "$selectors." do
+      let f ← if ref.startsWith "$catalog." then do
+          pure (← m.catalog (ref.drop 9).toString loc).1
+        else if ref.startsWith "$local." then do
+          let some f := locals.get? (ref.drop 7).toString | invalid .reference loc "Unknown iteration field"
+          pure f
+        else do
+          let some decl := scopes.field? ref | invalid .reference loc s!"Unknown source {ref}"
+          m.resolve decl loc
+      return ⟨#[], ⟨f, none⟩, 0⟩
+    let key := (ref.drop 11).toString
     if seen.contains key then invalid .cycle loc "Recursive selector"
+    let n+1 := fuel | invalid .shape loc "Selector dependency too deep"
+    let remaining+1 := credit | invalid .shape loc "Selector worst-case budget exceeded"
     let some stage := (scopes.records.get? "selectors").bind (J.field? · key)
       | invalid .reference loc "Unknown selector"
     let path := J.pointer "/machine/selectors" key
     let raw ← record stage path
     let .str op := raw.getD "op" .null | invalid .shape (path ++ "/op") "Missing selector operation"
-    let syntaxTree := raw.getD "body" .null
-    let bodyPath := path ++ "/body"
-    let .ok e := body syntaxTree | invalid .shape bodyPath "Invalid or oversized Cedar EST"
-    let bind := raw.getD "bind" emptyObject
-    let bindings ← captures bind (path ++ "/bind") scopes
-    let obj ← record bind (path ++ "/bind")
-    let setup := setupCost obj
-    let charge := callCost (bodySize syntaxTree) obj
-    if op == "value" then
-      members raw path ["op", "body", "bind"] ["op", "body"]
-      let .ok t := resultType e bindings | invalid .type bodyPath "Cedar type check failed"
-      return ⟨#[stage.setObjVal! "name" (.str key)], t, setup + charge⟩
-    unless ["map", "filter", "reduce", "any", "all"].contains op do
-      invalid .unsupported (path ++ "/op") "Unknown selector operation"
-    let required := ["from", "op", "body", "maxItems"] ++ (if op == "reduce" then ["initial"] else [])
-    members raw path ("bind" :: required) required
-    let atFrom := path ++ "/from"
-    let .str src := raw.getD "from" .null | invalid .reference atFrom "Expected a vector source"
-    let prior ← if src.startsWith "$selectors." then
-        resolve scopes (key :: seen) fuel (src.drop 11).toString atFrom
-      else do pure (Plan.mk #[] (← reference src atFrom scopes) 0)
-    unless prior.result == "integers" do invalid .type atFrom "Expected a vector source"
-    let .ok limit := J.serial stage "maxItems" | invalid .shape (path ++ "/maxItems") "Expected a positive size"
-    if limit > vectorLimit then invalid .shape (path ++ "/maxItems") "Vector limit exceeded"
-    let mut attrs := [("item", Qualified.required CedarType.int), ("index", .required .int)] ++ bindings
-    let mut expected := if op == "map" then "integer" else "boolean"
-    if op == "reduce" then
-      expected ← initialType (raw.getD "initial" .null) (path ++ "/initial")
-      let some ty := scalarType expected | invalid .type path "Unsupported accumulator"
-      attrs := ("acc", .required ty) :: attrs
-    let cost := prior.cost + setup + limit * charge
-    if cost > budget then invalid .shape path "Selector worst-case budget exceeded"
-    let .ok t := resultType e attrs | invalid .type bodyPath "Cedar type check failed"
-    unless t == expected do invalid .type bodyPath s!"Expected a Cedar {expected} result"
-    let result := if op == "map" || op == "filter" then "integers" else t
-    return ⟨prior.stages.push (stage.setObjVal! "name" (.str key)), result, cost⟩
+    let next := resolve scopes (key :: seen) n
+    let prior ← if op == "value" then pure (Plan.mk #[] (computed .boolean) 0) else do
+      let .str src := raw.getD "from" .null | invalid .reference (path ++ "/from") "Expected a source"
+      next locals remaining src (path ++ "/from")
+    let left := remaining - prior.cost
+    let (code, out, extra) ← if ["value","map","filter","reduce","any","all"].contains op then
+        cedarStage m next locals left prior.result raw op path
+      else structural m next locals left prior.result stage op path
+    let cost := prior.cost + 1 + extra
+    withinBudget cost credit path
+    return ⟨prior.stages.push (code.setObjVal! "name" (.str key)), out, cost⟩
+
+/-- Public compiler hooks for typed path and operand consumers. -/
+def source (scopes : Scopes) : Resolve := resolve scopes [] maxStages
+
+def compilePath (scopes : Scopes) (root : Model.Field) (segments : Json) (path : String)
+    (credit := budget) : Check PathPlan :=
+  pathPlan scopes.model (source scopes) {} credit ⟨root, none⟩ segments path
 
 def compile (j : Json) (path : String) (scopes : Scopes) (dest : String) : Check Json := do
   members (← record j path) path ["selector"] ["selector"]
   let loc := path ++ "/selector"
   let key ← name (j.getObjValD "selector") loc
-  let plan ← resolve scopes [] maxStages key loc
-  unless dest.replace "?" "" == plan.result do invalid .type loc "Selector result type mismatch"
+  let plan ← source scopes {} budget ("$selectors." ++ key) loc
+  unless ← compatible scopes.model plan.result (← scopes.model.resolve (.str dest) loc) do
+    invalid .type loc "Selector result type mismatch"
   return Json.mkObj [("selector", .arr plan.stages)]
 
-/-- Reject unused declarations rather than allowing dead, untyped bodies. -/
+/-- Only compiled operands can contain subplans. Capture names such as
+    "body" or "op" must not hide dependencies or masquerade as stages. -/
+def pathOperands (steps : Array Json) : List Json :=
+  steps.toList.filterMap fun j => J.field? j "key" <|> J.field? j "index"
+
+private def stageOperands (stage : Json) : List Json := Id.run do
+  let mut args := ["start","end","key","value"].filterMap (J.field? stage ·)
+  if let some (.arr steps) := J.field? stage "path" then args := pathOperands steps ++ args
+  for k in ["bind","each"] do
+    if let some (.obj o) := J.field? stage k then
+      for (_,v) in o do args := (J.field? v "asSet").getD v :: args
+  return args
+
+def usedNames : Nat → Json → List String
+  | n+1, .arr stages => stages.toList.flatMap fun stage =>
+    match J.field? stage "name" with
+    | some (.str key) => key :: ((stageOperands stage).filterMap (J.field? · "plan")).flatMap (usedNames n)
+    | _ => []
+  | _, _ => []
+
+def operandNames (arg : Json) : List String :=
+  (J.field? arg "plan").toList.flatMap (usedNames maxStages)
+
 def checkUses (selectors : Json) (graph : Graph) : Check Unit := do
   let declared ← record selectors "/machine/selectors"
   if declared.isEmpty then return
@@ -135,13 +234,11 @@ def checkUses (selectors : Json) (graph : Graph) : Check Unit := do
   let patches := (actions ++ graph.transitions.map (·.toActions)).flatMap (·.assign)
   let rhs := patches.flatMap fun patch => ((J.obj patch).toOption.map (·.toList.toArray.map Prod.snd)).getD #[]
   for j in rhs ++ graph.transitions.filterMap (·.guard) do
-    if let some (.arr stages) := J.field? j "selector" then
-      for stage in stages do
-        if let some (.str key) := J.field? stage "name" then used := used.insert key ()
+    if let some plan := J.field? j "selector" then
+      for key in usedNames maxStages plan do used := used.insert key ()
   for (key, _) in J.sorted declared do
     let path := J.pointer "/machine/selectors" key
     let _ ← name (.str key) path
     unless used.contains key do invalid .reference path "Unused selector"
 
-end Selector
-end Reprise.Compiler
+end Reprise.Compiler.Selector

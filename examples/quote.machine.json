@@ -1,0 +1,53 @@
+{
+  "format": "statechart/1",
+  "id": "Quote",
+  "version": "1",
+  "schemas": {
+    "PriceList": { "type": "map", "keys": "id", "values": "integer", "maxItems": 8 },
+    "Sku": { "type": "id", "catalog": "prices" },
+    "Order": { "type": "vector", "items": "@Sku", "maxItems": 12 },
+    "Basket": { "type": "record", "fields": { "items": "@Order" } },
+    "Baskets": { "type": "map", "keys": "id", "values": "@Basket", "maxItems": 4 },
+    "Totals": { "type": "map", "keys": "id", "values": "integer", "maxItems": 4 }
+  },
+  "catalogs": { "prices": { "schema": "@PriceList", "value": { "tea": 3, "cake": 5 } } },
+  "input": { "fee": "integer" },
+  "events": { "QUOTE": { "customer": "id" } },
+  "contextSchema": { "baskets": "@Baskets", "totals": "@Totals", "due": "integer" },
+  "context": {
+    "baskets": { "Ada": { "items": ["tea", "cake", "tea"] }, "Ben": { "items": ["cake"] } },
+    "totals": {}, "due": 0
+  },
+  "selectors": {
+    "known": { "op": "hasKey", "from": "$context.baskets", "key": "$event.customer" },
+    "order": { "op": "read", "from": "$local.item", "path": [{ "field": "items" }] },
+    "price": { "op": "deref", "from": "$local.item" },
+    "subtotal": {
+      "op": "reduce", "from": "$selectors.order", "maxItems": 12, "initial": 0,
+      "each": { "price": "$selectors.price" },
+      "body": { "+": {
+        "left": { ".": { "left": { "Var": "context" }, "attr": "acc" } },
+        "right": { ".": { "left": { "Var": "context" }, "attr": "price" } }
+      } }
+    },
+    "quotes": {
+      "op": "map", "from": "$context.baskets", "maxItems": 4,
+      "each": { "subtotal": "$selectors.subtotal" }, "bind": { "fee": "$input.fee" },
+      "body": { "+": {
+        "left": { ".": { "left": { "Var": "context" }, "attr": "subtotal" } },
+        "right": { ".": { "left": { "Var": "context" }, "attr": "fee" } }
+      } }
+    },
+    "due": { "op": "read", "from": "$context.totals", "path": [{ "key": "$event.customer" }] }
+  },
+  "initial": "ready",
+  "states": {
+    "ready": { "on": { "QUOTE": [
+      { "guard": { "selector": "known" }, "assign": [
+        { "totals": { "selector": "quotes" } }, { "due": { "selector": "due" } }
+      ] },
+      { "deny": true }
+    ] } }
+  },
+  "publicView": { "due": "$context.due" }
+}
