@@ -1,0 +1,15 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "reprise-cedar-authoring",
+      "devDependencies": {
+        "@cedar-policy/cedar-wasm": "4.16.0",
+      },
+    },
+  },
+  "packages": {
+    "@cedar-policy/cedar-wasm": ["@cedar-policy/cedar-wasm@4.16.0", "", {}, "sha512-YB4WP/ei3EMRKhUjVOj6mzbxm2vp0kf/qr5gp8CebhCvsl5o+HWTNNkJ/KsvrnAmmN2e8oNpQvhK46W5z/vHEg=="],
+  }
+}

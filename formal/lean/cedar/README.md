@@ -1,0 +1,45 @@
+# Cedar in the Lean kernel
+
+[Named selectors](../../../specs/cedar.md) run synchronously inside the normal compiler and interpreter. [MedalReview](../../../examples/medals.machine.json) uses all five collection operators. This is not a service, authorization policy, JS callback or second checkpoint format.
+
+## Build and try it
+
+From the repository root in the [pinned shell](../README.md#build-and-check):
+
+```sh
+bun formal/lean/cedar/prepare.mjs
+(cd formal/lean && lake build reprise --wfail)
+bun - <<'JS'
+import { withReprise } from './formal/lean/client.mjs';
+import machine from './examples/medals.machine.json';
+await withReprise(async kernel => {
+  const result = await kernel.compile(machine);
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  const initial = await kernel.initialize(result.definition, {});
+  const next = await kernel.step(result.definition, initial.snapshot, {
+    kind: 'event', event: { type: 'COUNT', minimum: 2 },
+  });
+  console.log(next.outcome, next.projection.view.total); // accepted 16
+});
+JS
+```
+
+The chart selects `[3, 2, 3]`, doubles those awards, then sums them. A minimum of 9 denies the command. The Bun client only transports JSON. A Lean caller uses `Reprise.Compiler.compile`, `Reprise.Core.initialize` and `Reprise.Core.step` directly.
+
+## Author expressions
+
+The kernel consumes Cedar's [JSON expression syntax](https://docs.cedarpolicy.com/policies/syntax-json.html) (EST). For example, to obtain `body` for a fold from a readable expression:
+
+```sh
+(cd formal/lean/cedar && bun install --frozen-lockfile --ignore-scripts)
+bun formal/lean/cedar/author.mjs 'context.acc + context.item'
+bun formal/lean/tests/cedar.mjs
+```
+
+[author.mjs](author.mjs) uses the official Rust/Wasm parser in `@cedar-policy/cedar-wasm` to extract one condition expression. It does not use a policy decision to stand in for a value. The package is scoped to this directory and needed only for text authoring and parser-backed tests. Ship the resulting JSON, not the expression string or an arbitrary Wasm module. The compiler validates every use with `Cedar.Validation.typeOf`. The runtime calls `Cedar.Spec.evaluate` on the bounded immutable inputs. Cedar records, sets, checked arithmetic, optional attributes, comparisons, conditionals, patterns and the model's built-in extension functions are usable inside expressions. Selectors have no application entities, network, time or mutable function registry. The result must fit the declared Reprise type. See [the adapter](../Reprise/Selectors/Cedar.lean), [pipeline compiler](../Reprise/Compiler/Selectors.lean) and [execution loop](../Reprise/Selectors/Run.lean).
+
+## Dependency and proof boundary
+
+Before the first Lake build, [prepare.mjs](prepare.mjs) fetches fixed source archives for [Cedar](https://github.com/cedar-policy/cedar-spec/tree/031ba9512ee863f709a3497b19133da7186c64ab/cedar-lean) and [Batteries](https://github.com/leanprover-community/batteries/tree/18769424d1fbdc9c879be31a1c59d2f3aa5622b1), checks SHA-256, and stages the transitive Lean source files and notices under ignored `cedar/vendor/`. The only source patch imports `Batteries.Tactic.Init` for three upstream uses of `by_contra` on Lean 4.37.1. No upstream build scripts or precompiled objects are used. Subsequent preparation checks the local manifest; the prepared project builds offline. The native test and host build scripts run preparation automatically. Treat the checkout and local build tree as trusted; a local manifest is not authentication.
+
+The full Lean suite checks the ordinary kernel proofs, the legacy portable corpus, and separate [selector cases](../tests/cedar.mjs), including a modified in-memory Castle Field chart. The TypeScript reference engine deliberately does not run new charts. These checks do **not** prove the EST adapter or arbitrary domain rules correct. Changes to trusted sources invalidate separately reviewed custom proof pins. Do not update those pins without an independent review.

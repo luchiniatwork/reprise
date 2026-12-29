@@ -1,4 +1,5 @@
 import Reprise.Data
+import Reprise.Selectors.Run
 
 open Lean
 namespace Reprise.Core
@@ -83,7 +84,9 @@ private def compute (scopes : Scopes) : Nat → Json → Option Scalar
 
 def readExpr (expression : Json) (scopes : Scopes) : Option Scalar :=
   match expression with
-  | .obj _ => compute scopes (expressionLimit + 1) expression
+  | .obj o => match o.get? "selector" with
+    | some plan => Selectors.run plan scopes
+    | none => compute scopes (expressionLimit + 1) expression
   | _ => atom expression scopes
 
 /-- A compiled map may be a patch. Evaluate every RHS against the same scopes. -/

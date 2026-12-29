@@ -2,6 +2,8 @@
 
 The Lake library and private native process implement the [local compiler and interpreter contract](../../specs/core.md), [tree semantics](../../specs/extended.md) and [JSON shapes](../../src/contract.ts) alongside TypeScript. The separate [native host](host/README.md) uses that library directly, without a TypeScript fallback, CLI subprocess or JS gateway. Lean owns [HTTP and WebSocket handlers](host/public/README.md), decisions and [SQLite commits](host/commit/README.md); the [workers](host/workers/README.md) are simulated.
 
+Lean also implements [Cedar selectors](../../specs/cedar.md). See the [offline build and example](cedar/README.md) and [TypeScript transition plan](../../docs/typescript-engine.md). The portable harness still tests the shared language, not the Lean-only extension.
+
 The [local journal](Runtime.md) is a Lean library, not a public endpoint. See [decision proofs](KernelProofs.md), [machine property semantics](Verification.md), [static certificates and Order proofs](Static.md), [data certificates and Booking proofs](Invariants.md), [replay, fork and timer proofs](Evolution.md), [single-root host proofs](HostProofs.md) and [recorded parity](host/bench/README.md) for evidence and limits. Atomic durability and faithful reload are assumptions, not verified properties of SQLite or the IO implementation.
 
 ## Build and check
@@ -14,7 +16,7 @@ nix develop --no-update-lock-file --command bash formal/lean/check.sh
 
 # Or, inside `nix develop`, run individual checks:
 export LEAN_NUM_THREADS=2
-(cd formal/lean && lake build && lake build reprise)
+(cd formal/lean && bun cedar/prepare.mjs && lake build && lake build reprise)
 node formal/lean/tests/bridge.mjs
 bun formal/lean/tests/bridge.mjs
 bun formal/lean/harness/run.mjs --booking
@@ -24,7 +26,7 @@ bun formal/lean/harness/run.mjs
 
 [check.sh](check.sh) checks tool versions, builds the library and executable with warnings treated as errors, runs focused tests and exercises the [independent Bun harness](harness/README.md). `tests/data.mjs` checks codec round trips, canonical bytes and boundaries, not execution. `--compiled-input` skips native compilation and negative cases. The full run compares 34 cases (12 negative) in three variants: 102 compile results and 363 decisions, ignoring diagnostic message wording. These are tests, **not** a proof of equivalence or of live recovery. The [read-only job](../../.github/workflows/lean.yml) runs on pushes to `main` on Ubuntu, not on external PR input. It needs network access for tool downloads. Root `bun test` needs no Lean installation.
 
-The [flake](../../flake.nix) supplies Lean 4.37.1 with Lake, Bun 1.4.4 and Node 24. No package install is needed. Add library modules under `Reprise/`; the Lake glob includes them automatically. Build one with e.g. `lake build Reprise.Data`. Register new test entry points explicitly in `check.sh` (not all Lean test files run standalone).
+The [flake](../../flake.nix) supplies Lean 4.37.1 with Lake, Bun 1.4.4 and Node 24. The build-only preparation script fetches pinned Lean sources on first use. No JavaScript package install is needed for native execution. Add library modules under `Reprise/`; the Lake glob includes them automatically. Build one with e.g. `lake build Reprise.Data`. Register new test entry points explicitly in `check.sh` (not all Lean test files run standalone).
 
 For the separate Linux server build, loopback clients, crash matrix and parity preflight, use the [milestone 3 commands](../../README.md#milestone-3-checks). The [native check entry point](host/check-all.sh) is separate from the Lean CI job. It runs the [baseline](bench/README.md) preflight, not the timing suite.
 

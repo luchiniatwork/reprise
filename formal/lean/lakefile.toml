@@ -2,6 +2,12 @@ name = "reprise"
 defaultTargets = ["Reprise"]
 
 [[lean_lib]]
+name = "CedarRuntime"
+srcDir = "cedar/vendor"
+roots = ["Cedar", "Batteries"]
+globs = ["Cedar.+", "Batteries.+"]
+
+[[lean_lib]]
 name = "Reprise"
 globs = ["Reprise.+"]
 

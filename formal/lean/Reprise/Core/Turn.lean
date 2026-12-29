@@ -68,7 +68,7 @@ private def select (id : Nat) (event : Option Fields := none) : TreeM Selection 
 
 def dispatch (id : Nat) (event : Fields) : TreeM Outcome := do
   let selection ← select id (some event)
-  if selection.edges.isEmpty then return if selection.denied then .denied else .unhandled
+  if selection.edges.isEmpty then return selection.miss
   react id selection.edges (Std.TreeMap.ofList [("event", event)])
   return .accepted
 
@@ -83,6 +83,7 @@ private def repeatCharged (tick : TreeM Bool) : TreeM Unit := do
 def settle (id : Nat) : TreeM Unit := repeatCharged do
   if (← Tree.actor id).status == .done then return false
   let selection ← select id
+  if selection.failed then throw .type
   if !selection.edges.isEmpty then
     react id selection.edges
     return true
@@ -90,7 +91,8 @@ def settle (id : Nat) : TreeM Unit := repeatCharged do
   match item with
   | .raise event =>
     Tree.emit (.dequeue id event)
-    discard <| dispatch id (Std.TreeMap.ofList [("type", Scalar.str event)])
+    let result ← dispatch id (Std.TreeMap.ofList [("type", Scalar.str event)])
+    if let .failed reason := result then throw reason
   | .complete node =>
     Tree.emit (.complete id node)
     let edges := (← Tree.chart id).group node .complete
@@ -108,7 +110,9 @@ private def receive : Message → TreeM Unit
     if actor.status == .done || (← Tree.find? sender).isNone then return ← Tree.emit (.drop id)
     let some name := eventType? event | throw .type
     Tree.emit (.message id sender name)
-    if (← dispatch id event) == .accepted then settle id
+    let result ← dispatch id event
+    if let .failed reason := result then throw reason
+    if result == .accepted then settle id
   | .finish id => do
     let some actor ← Tree.find? id | return ← Tree.emit (.drop id)
     Tree.emit (.finish id)
@@ -134,7 +138,8 @@ def advance (to : Nat) : TreeM Unit := do
     let chart ← Tree.chart id
     let some edge := chart.definition.edge? timer.transition | throw .type
     let (pass, trace) := chart.enabled edge (← Tree.actor id)
-    Tree.appendTrace trace
+    Tree.appendTrace trace.trace
+    if trace.failed then throw .type
     if pass then
       react id #[edge]
       settle id

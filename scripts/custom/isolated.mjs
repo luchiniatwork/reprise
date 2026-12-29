@@ -42,6 +42,12 @@ function library(modules) {
     for (const [, dependency] of files[path].matchAll(/^import (Reprise\.[A-Za-z0-9_.]+)$/gm)) visit(dependency);
   }
   modules.forEach(visit);
+  // Cedar and Batteries are staged sources, not an inherited LEAN_PATH.
+  // Bind the bytes to the same independently reviewed support digest.
+  for (const file of new Bun.Glob('cedar/vendor/**/*.lean').scanSync({ cwd: leanRoot, onlyFiles: true })) {
+    requireData(/^cedar\/vendor\/(Cedar|Batteries)\/[a-zA-Z0-9_/]+\.lean$/.test(file), 'Unexpected Cedar source');
+    files[file] = source(leanRoot, file);
+  }
   return files;
 }
 

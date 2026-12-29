@@ -9,6 +9,7 @@ sha256sum --version | grep -F 'GNU coreutils'
 
 (
   cd formal/lean
+  bun cedar/prepare.mjs
   toolchain=$(<lean-toolchain)
   lean --version | grep -F "version ${toolchain##*:v},"
   lake build --wfail
@@ -29,6 +30,8 @@ sha256sum --version | grep -F 'GNU coreutils'
   bun tests/target.mjs
   bun tests/proof.mjs
   bun tests/requests.mjs
+  (cd cedar && bun install --frozen-lockfile --ignore-scripts)
+  bun tests/cedar.mjs
   bun tests/data.mjs
   bun tests/compiler.mjs
   bun tests/selection.mjs

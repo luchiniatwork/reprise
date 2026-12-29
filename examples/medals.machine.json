@@ -1,0 +1,50 @@
+{
+  "format": "statechart/1",
+  "id": "MedalReview",
+  "version": "1",
+  "events": { "COUNT": { "minimum": "integer" } },
+  "contextSchema": { "awards": "integers", "total": "integer", "valid": "boolean" },
+  "context": { "awards": [1, 3, 2, 3], "total": 0, "valid": false },
+  "selectors": {
+    "validAwards": {
+      "op": "all", "from": "$context.awards", "maxItems": 8,
+      "body": { ">": { "left": { ".": { "left": { "Var": "context" }, "attr": "item" } }, "right": { "Value": 0 } } }
+    },
+    "selected": {
+      "op": "filter", "from": "$context.awards", "maxItems": 8,
+      "bind": { "min": "$event.minimum" },
+      "body": { ">=": {
+        "left": { ".": { "left": { "Var": "context" }, "attr": "item" } },
+        "right": { ".": { "left": { "Var": "context" }, "attr": "min" } }
+      } }
+    },
+    "qualifies": {
+      "op": "any", "from": "$selectors.selected", "maxItems": 8,
+      "body": { "Value": true }
+    },
+    "doubled": {
+      "op": "map", "from": "$selectors.selected", "maxItems": 8,
+      "body": { "*": { "left": { ".": { "left": { "Var": "context" }, "attr": "item" } }, "right": { "Value": 2 } } }
+    },
+    "sum": {
+      "op": "reduce", "from": "$selectors.doubled", "maxItems": 8, "initial": 0,
+      "body": { "+": {
+        "left": { ".": { "left": { "Var": "context" }, "attr": "acc" } },
+        "right": { ".": { "left": { "Var": "context" }, "attr": "item" } }
+      } }
+    }
+  },
+  "initial": "ready",
+  "states": {
+    "ready": {
+      "entry": { "assign": { "valid": { "selector": "validAwards" } } },
+      "on": { "COUNT": [
+        { "guard": { "eq": ["$context.valid", false] }, "deny": true },
+        { "guard": { "selector": "qualifies" }, "target": "counted", "assign": { "total": { "selector": "sum" } } },
+        { "deny": true }
+      ] }
+    },
+    "counted": { "type": "final" }
+  },
+  "publicView": { "total": "$context.total" }
+}

@@ -6,6 +6,8 @@ Compile a JSON statechart, record a run, then replay or fork it locally. The [in
 
 For a shared run, use the [native host](#run-the-native-host) and [TypeScript client](src/remote/README.md). The host persists decisions and runs simulated workers. The [Booking recovery demo](src/remote/README.md#simulated-booking-recovery) returns a confirmed booking to draft without erasing the original confirmation. No production providers, public rewind controls or cross-language SDKs.
 
+Lean is the target execution engine. Its [Cedar selectors](specs/cedar.md) use the official Lean evaluator and type checker. The TypeScript engine continues to run the shared subset. See the [migration gates](docs/typescript-engine.md) before choosing a runtime.
+
 ## Verify a machine
 
 Can an order ship without an earlier accepted payment? Check the [Order rules](examples/order.properties.json) with Bun 1.4.4 from a clean checkout. No Lean, install or services needed:

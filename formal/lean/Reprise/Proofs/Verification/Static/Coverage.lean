@@ -50,7 +50,9 @@ theorem settle {p} (h : Frame c s a p) (ha : a.value = #[leaf]) (no : stable c l
   apply once
   simp only [EStateM.run_bind, h.actor, done, Bool.false_eq_true, ↓reduceIte]
   erw [choose_run h none]
-  simp [select_none ha no, Tree.popLocal, (h.log (s.trace ++ (c.select a).trace)).actor,
+  have success : (c.select a).failed = false := by
+    simp [Chart.select, ha, show (c.path leaf).all (fun id => (c.group id .always).isEmpty) = true from no]
+  simp [success, select_none ha no, Tree.popLocal, (h.log (s.trace ++ (c.select a).trace)).actor,
     EStateM.run_bind, h.queue]
 
 private theorem finish (ha : At c #[leaf] s) (no : stable c leaf)
@@ -140,7 +142,10 @@ private theorem dispatch {fields}
   erw [choose_run h (some fields)] at eq
   dsimp only at eq
   split at eq
-  · split at eq <;> cases eq
+  · unfold Selection.miss at eq
+    split at eq
+    · cases eq
+    · split at eq <;> cases eq
   · rename_i ne
     rw [EStateM.run_bind] at eq
     split at eq <;> cases eq

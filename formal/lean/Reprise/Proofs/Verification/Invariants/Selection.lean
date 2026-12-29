@@ -136,12 +136,19 @@ theorem event_miss {fields} (frame : Frame c s a a.pending)
   have choose : SelectEvent 0 fields s (.ok sel (logged c s a fields)) :=
     .more frame.chart (.more frame.actor (.more rfl rfl))
   have empty : sel.edges.isEmpty := Array.isEmpty_iff.mpr miss
-  let o : Outcome := if sel.denied then .denied else .unhandled
-  have refuse : o ≠ .accepted := by unfold o; split <;> simp
+  let o := sel.miss
+  have refuse : o ≠ .accepted := by
+    unfold o Selection.miss
+    split
+    · simp
+    · split <;> simp
   refine ⟨o,logged c s a fields,refuse,(execute_exact _ _ _).mp ?_⟩
   refine Seq.more (x := o) (t := logged c s a fields) (.more choose ?_) ?_
   · rw [ite_eq_left empty]; rfl
-  · unfold o; split <;> rfl
+  · unfold o Selection.miss
+    split
+    · rfl
+    · split <;> rfl
 
 /-- Classify all raw executions after admission. The third branch reaches
 react regardless of whether any subsequent operation succeeds. -/

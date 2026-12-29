@@ -63,7 +63,8 @@ private def tick (to : Nat) : TreeM Bool := do
   let chart ← Tree.chart id
   let some edge := chart.definition.edge? timer.transition | throw .type
   let (pass, trace) := chart.enabled edge (← Tree.actor id)
-  Tree.appendTrace trace
+  Tree.appendTrace trace.trace
+  if trace.failed then throw .type
   if pass then
     Turn.react id #[edge]
     Turn.settle id
@@ -100,8 +101,9 @@ def Tick (to : Nat) : Rule Bool :=
       | some edge =>
         Seq (phase (Tree.actor t.actor)) fun actor =>
         let (pass, log) := chart.enabled edge actor
-        Seq (phase (Tree.appendTrace log)) fun _ =>
-          if pass then
+        Seq (phase (Tree.appendTrace log.trace)) fun _ =>
+          if log.failed then fault .type
+          else if pass then
             Seq (phase (Turn.react t.actor #[edge])) fun _ =>
             Seq (phase (Turn.settle t.actor)) fun _ =>
             Seq (phase Turn.drain) fun _ => yields true
@@ -124,6 +126,8 @@ private theorem tick_exact (target : Nat) : Exact (Tick target) (tick target) :=
       intro actor
       apply Seq.exact_run (phase_exact _)
       intro
+      split
+      · exact fault_exact .type
       split
       · exact Seq.exact_run (phase_exact _) fun _ =>
           Seq.exact_run (phase_exact _) fun _ =>

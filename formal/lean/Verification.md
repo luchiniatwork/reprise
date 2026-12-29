@@ -89,6 +89,7 @@ Inside the [pinned shell](README.md#build-and-check), from `formal/lean/`:
 
 ```sh
 export LEAN_NUM_THREADS=2
+bun cedar/prepare.mjs
 lake build Reprise.Proofs.Verification --wfail
 lake env lean -DwarningAsError=true --run tests/Verification.lean
 lake env lean -DwarningAsError=true tests/KernelAxioms.lean

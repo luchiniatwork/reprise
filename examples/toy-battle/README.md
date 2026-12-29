@@ -11,7 +11,7 @@ bun examples/toy-battle/monte-carlo.mjs 1 73     # isolate seed 73
 To compare every decision, including full checkpoints, traces and intents, with the Lean kernel, use the pinned Lean shell:
 
 ```sh
-(cd formal/lean && lake build reprise)
+(cd formal/lean && bun cedar/prepare.mjs && lake build reprise)
 bun examples/toy-battle/monte-carlo.mjs --lean 30 1
 ```
 

@@ -38,7 +38,7 @@ replace the `bash` build above with:
 ```sh
 source "$host_src/bench/build.sh"
 link_bench "$work/driver"
-(cd formal/lean && lake build --wfail reprise repriseBench)
+(cd formal/lean && bun cedar/prepare.mjs && lake build --wfail reprise repriseBench)
 ```
 
 Link serially. The two scratch modules and driver use `LEAN_PATH` from

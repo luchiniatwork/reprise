@@ -1,0 +1,8 @@
+{
+  "name": "reprise-cedar-authoring",
+  "private": true,
+  "packageManager": "bun@1.4.4",
+  "devDependencies": {
+    "@cedar-policy/cedar-wasm": "4.16.0"
+  }
+}

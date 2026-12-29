@@ -25,7 +25,7 @@ private def declarations (machine : Json) : Check Declarations := do
       "/machine/format" "Expected statechart/1"
   let required := ["id", "version", "initial", "states"]
   members raw "/machine" (required ++ ["format", "input", "events", "context", "contextSchema",
-    "publicView", "indexes", "recovery", "children"]) required
+    "publicView", "indexes", "recovery", "children", "selectors"]) required
   let id ← name (raw.getD "id" .null) "/machine/id"
   let ver ← version (raw.getD "version" .null) "/machine/version"
   let input ← schema (raw.getD "input" emptyObject) "/machine/input"
@@ -42,7 +42,9 @@ private def declarations (machine : Json) : Check Declarations := do
   let data ← fields (raw.getD "context" emptyObject) "/machine/context" contextSchema .context {}
   let .ok context := J.readContext data
     | invalid .type "/machine/context" "Expected a context record"
-  let scopes : Scopes := Std.TreeMap.ofList [("input", input), ("context", contextSchema)]
+  let selectors := raw.getD "selectors" emptyObject
+  let _ ← record selectors "/machine/selectors"
+  let scopes : Scopes := Std.TreeMap.ofList [("input", input), ("context", contextSchema), ("selectors", selectors)]
   let refs ← readMap (raw.getD "publicView" emptyObject) "/machine/publicView" fun k v loc => do
     let _ ← name (.str k) loc
     let .str ref := v | invalid .reference loc "Expected a field reference"
@@ -90,6 +92,7 @@ private def prepare (bindings : Json) : Nat → Json → String → Option Json 
       contracts := contracts.insert key child.info
       pending := pending.push (key, child.finish)
     let g ← compileGraph d.raw bindings d.scopes d.events { children := contracts, parent }
+    Selector.checkUses (d.raw.getD "selectors" emptyObject) g.graph
     let idle := quiescentLeaves g.graph parent.isSome
     let rules ← recovery (d.raw.getD "recovery" emptyObject) bindings g.invocations idle
     let pub := contract d g.graph

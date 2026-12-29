@@ -70,11 +70,11 @@ private def readNode (source : Source) (bindings : Json) (scopes : Scopes)
   members raw path (["id", "tags", "entry", "exit"] ++ extra)
   let (initial, children) ← if compound then readStates raw path (some id) parallel
     else pure (none, #[])
-  let alias ← (raw.get? "id").mapM (name · (path ++ "/id"))
+  let nodeAlias ← (raw.get? "id").mapM (name · (path ++ "/id"))
   let tags ← distinct (raw.getD "tags" (.arr #[])) (path ++ "/tags")
   for tag in tags, i in [:tags.size] do
     let _ ← name (.str tag) s!"{path}/tags/{i}"
-  let mut node : Node := { id, parent, initial, alias, final, tags }
+  let mut node : Node := { id, parent, initial, «alias» := nodeAlias, final, tags }
   if parallel then
     let loc := path ++ "/regions"
     let regions ← distinct (raw.getD "regions" .null) loc true
@@ -101,11 +101,11 @@ private def bindNames (entries : Array Entry) (bindings : Json) (symbols : Symbo
   for entry in entries do
     let node := entry.node
     syms := { syms with nodes := syms.nodes.insert node.id node }
-    if let some alias := node.alias then
-      if syms.aliases.contains alias then
+    if let some key := node.alias then
+      if syms.aliases.contains key then
         errors := errors.push ⟨.duplicate, entry.path ++ "/id", "Duplicate alias"⟩
         continue
-      syms := { syms with aliases := syms.aliases.insert alias node.id }
+      syms := { syms with aliases := syms.aliases.insert key node.id }
     if let some inv := node.invoke then
       if syms.invocations.contains inv.id then
         errors := errors.push ⟨.duplicate, entry.path ++ "/invoke/id", "Duplicate invocation"⟩

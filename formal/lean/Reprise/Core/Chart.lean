@@ -20,7 +20,15 @@ structure Selection where
   edges : Array Edge := #[]
   denied : Bool := false
   trace : Array Trace := #[]
+  failed : Bool := false
   deriving BEq
+
+def Selection.miss (s : Selection) : Outcome :=
+  if s.failed then .failed .type else if s.denied then .denied else .unhandled
+
+structure GuardLog where
+  trace : Array Trace := #[]
+  failed : Bool := false
 
 /-- Derived indexes; not part of a checkpoint. -/
 structure Chart where
@@ -175,19 +183,21 @@ def completed (chart : Chart) (paths : Array String) : Array String := Id.run do
       if regions.all complete.contains then complete := complete.insert id ()
   return chart.order complete.keys.toArray true
 
-private def testGuard (edge : Edge) (actor : Actor) (event : Option Fields) (paths : Array String) : Bool × Array Trace :=
-  match edge.guard with
-  | none => (true, #[])
-  | some g =>
-    let scopes := actorScopes actor
-    let scopes := match event with
-      | some fields => scopes.insert "event" fields
-      | none => scopes
-    let pass := passes g scopes paths
-    (pass, #[.guard actor.incarnation edge.id pass])
+private def testGuard (edge : Edge) (actor : Actor) (event : Option Fields)
+    (paths : Array String) (log : GuardLog) : Bool × GuardLog := Id.run do
+  if log.failed then return (false, log)
+  let some g := edge.guard | return (true, log)
+  let scopes := match event with
+    | some fields => (actorScopes actor).insert "event" fields
+    | none => actorScopes actor
+  let pass ← if let some plan := J.field? g "selector" then do
+      let some (.bool b) := Selectors.run plan scopes | return (false, {log with failed := true})
+      pure b
+    else pure (passes g scopes paths)
+  return (pass, { log with trace := log.trace.push (.guard actor.incarnation edge.id pass) })
 
-def enabled (chart : Chart) (edge : Edge) (actor : Actor) (event : Option Fields := none) : Bool × Array Trace :=
-  testGuard edge actor event (chart.active actor.value)
+def enabled (chart : Chart) (edge : Edge) (actor : Actor) (event : Option Fields := none) : Bool × GuardLog :=
+  testGuard edge actor event (chart.active actor.value) {}
 
 /-- A targetless candidate consumes no exit set, even when another winner exits its source. -/
 def winners (chart : Chart) (candidates : Array Edge) : Array Edge := Id.run do
@@ -205,6 +215,8 @@ def winners (chart : Chart) (candidates : Array Edge) : Array Edge := Id.run do
 /-- Selection traces tests and denials in leaf visitation order, not winner order.
     Append `take` only in the caller, after charging for each individual winner. -/
 def select (chart : Chart) (actor : Actor) (event : Option Fields := none) : Selection := Id.run do
+  if event.isNone && actor.value.all (fun leaf =>
+      (chart.path leaf).all fun id => (chart.group id .always).isEmpty) then return {}
   let paths := chart.active actor.value
   let keys := match event with
     | some fields => (descriptors ((eventType? fields).getD "")).map some
@@ -213,7 +225,7 @@ def select (chart : Chart) (actor : Actor) (event : Option Fields := none) : Sel
   let mut visited : Dict Bool := {}
   let mut candidates := #[]
   let mut denied := false
-  let mut trace := #[]
+  let mut log : GuardLog := {}
   for leaf in actor.value do
     for id in (chart.path leaf).reverse do
       if let some matched := visited.get? id then
@@ -222,8 +234,8 @@ def select (chart : Chart) (actor : Actor) (event : Option Fields := none) : Sel
       let mut found := none
       for key in keys do
         for edge in chart.group id trigger key do
-          let (pass, tested) := testGuard edge actor event paths
-          trace := trace ++ tested
+          let (pass, tested) := testGuard edge actor event paths log
+          log := tested
           if pass then
             found := some edge
             break
@@ -232,10 +244,11 @@ def select (chart : Chart) (actor : Actor) (event : Option Fields := none) : Sel
       let some edge := found | continue
       if edge.deny then
         denied := true
-        trace := trace.push (.deny actor.incarnation edge.id)
+        log := { log with trace := log.trace.push (.deny actor.incarnation edge.id) }
       else candidates := candidates.push edge
       break
-  return ⟨chart.winners candidates, denied, trace⟩
+  if log.failed then return { failed := true, trace := log.trace }
+  return ⟨chart.winners candidates, denied, log.trace, false⟩
 
 end Chart
 end Reprise.Core

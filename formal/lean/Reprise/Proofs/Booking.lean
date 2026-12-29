@@ -41,7 +41,7 @@ def SelectEvent (id : Nat) (event : Fields) : Rule Selection :=
 
 def Dispatch (id : Nat) (event : Fields) : Rule Outcome :=
   Seq (SelectEvent id event) fun sel =>
-  if sel.edges.isEmpty then yields (if sel.denied then .denied else .unhandled)
+  if sel.edges.isEmpty then yields sel.miss
   else Seq (phase (Turn.react id sel.edges (Std.TreeMap.ofList [("event", event)])))
        fun _ => yields .accepted
 

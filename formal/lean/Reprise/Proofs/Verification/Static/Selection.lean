@@ -62,8 +62,12 @@ private theorem select_cover (c : Chart) (a : Actor) (event : Option Fields)
   change one (c.select a event).edges
   unfold Chart.select
   simp only [ha, Id.run, ← Array.forIn_toList, List.forIn_cons, List.forIn_nil, bind, pure]
+  split
+  · exact .inl rfl
   generalize run : forIn (m := Id) (c.path leaf).reverse _ _ = out
   suffices one out.2.1 by
+    split
+    · exact .inl rfl
     rcases this with h | ⟨e,h,hp⟩
     · rw [h]; exact .inl (by simp [Chart.winners])
     · rw [h]
@@ -79,7 +83,7 @@ private theorem select_cover (c : Chart) (a : Actor) (event : Option Fields)
     · exact .inl hs
     · exact hs
   generalize hk : forIn (m := Id) (_ : List (Option String)) _ _ = found
-  let hit := fun p : Array Trace × Option Edge => ∀ e, p.2 = some e → P e
+  let hit := fun p : GuardLog × Option Edge => ∀ e, p.2 = some e → P e
   suffices hit found by
     split
     · rename_i e he

@@ -31,18 +31,20 @@ In `nix develop --no-update-lock-file`, from the repository root, this builds a 
 set -euo pipefail
 cd formal/lean
 export LEAN_NUM_THREADS=2
-lake build Reprise:static --wfail
+bun cedar/prepare.mjs
+lake build Reprise:static CedarRuntime:static --wfail
 source host/sqlite/build.sh
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 build_sqlite "$out"
 export LEAN_PATH="$PWD/.lake/build/lib/lean:$LEAN_PATH"
 lib=$PWD/.lake/build/lib/libreprise_Reprise.a
+cedar=$PWD/.lake/build/lib/libreprise_CedarRuntime.a
 cd "$out"
 printf '%s\n' 'import Reprise.Data' 'import Sqlite' \
   'def main : IO Unit := do IO.println Reprise.profile; IO.println (← Reprise.Sqlite.runtime)' >Smoke.lean
 lean -DwarningAsError=true -c Smoke.c Smoke.lean
-leanc -o smoke Smoke.c "$lib" "${sqlite_link[@]}"
+leanc -o smoke Smoke.c "$lib" "$cedar" "${sqlite_link[@]}"
 env -i ./smoke
 ```
 

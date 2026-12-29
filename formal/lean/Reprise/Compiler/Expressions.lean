@@ -1,10 +1,7 @@
-import Reprise.Compiler.Validation
+import Reprise.Compiler.Selectors
 
 open Lean
 namespace Reprise.Compiler
-
-/-- Scope names map to validated flat schemas. -/
-abbrev Scopes := Dict Json
 
 def fits (v : Json) (fieldType : String) : Bool :=
   match v with
@@ -15,12 +12,6 @@ def fits (v : Json) (fieldType : String) : Bool :=
   | .bool _ => fieldType == "boolean" || fieldType == "boolean?"
   | .str s => fieldType == "string" || fieldType == "string?" ||
       ((fieldType == "id" || fieldType == "id?") && !s.isEmpty)
-
-def reference (value path : String) (scopes : Scopes) : Check String := do
-  unless value.startsWith "$" do invalid .reference path "Expected a field reference"
-  if let [scope, field] := (value.drop 1).toString.splitOn "." then
-    if let some (.str t) := (scopes.get? scope).bind (J.field? · field) then return t
-  invalid .reference path s!"Unknown field reference {value}"
 
 private def signature (op loc : String) (arity : Nat) : Check (List String × String) := do
   let i := "integer"
@@ -86,16 +77,19 @@ def fields (value : Json) (path : String) (dest : Json) (mode : FieldMode)
   unless patch do
     let _ ← checked (J.sorted types).toArray fun (key, _) _ => do
       unless raw.contains key do invalid .type (J.pointer path key) s!"Missing field {key}"
-  let _ ← checked (J.sorted raw).toArray fun (key, item) _ => do
+  let entries ← checked (J.sorted raw).toArray fun (key, item) _ => do
     let loc := J.pointer path key
     let some (.str t) := types.get? key
       | invalid (if patch then .reference else .type) loc s!"Unknown field {key}"
     if mode == .context then
       unless fits item t do invalid .type loc s!"Expected {t}"
+    else if patch && (J.field? item "selector").isSome then
+      return (key, ← Selector.compile item loc scopes t)
     else
       if mode == .request && (item matches .obj _) then invalid .type loc "Expected a scalar request expression"
       let _ ← expression item loc scopes (some t)
-  return value
+    return (key, item)
+  return Json.mkObj entries.toList
 
 def matchesEvent (descriptor event : String) : Bool :=
   descriptor == event || descriptor == "*" ||
@@ -139,6 +133,7 @@ private def guardAt (scopes : Scopes) (hasNode : String → Bool) : Nat → Json
 
 def checkGuard (value : Json) (path : String) (scopes : Scopes)
     (hasNode : String → Bool) : Check Json := do
+  if (J.field? value "selector").isSome then return ← Selector.compile value path scopes "boolean"
   guardAt scopes hasNode (J.depth value) value path
   return value
 
