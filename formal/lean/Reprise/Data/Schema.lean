@@ -137,6 +137,33 @@ def resolve (m : Model) (decl : Json) (path := "") : Check Field := do
 def canReplace (m : Model) (f : Field) : Bool :=
   f.mutations.contains "set" && !m.locked.contains f.type
 
+def Kind.collection? : Kind → Option (String × Nat)
+  | .vector t n _ | .map _ t n | .set t n => some (t,n)
+  | _ => none
+
+/-- A collection's permission to move whole items is not permission
+    to edit their contents. Records can grant descent only via set. -/
+def Field.descend (f : Field) (op : String) : Bool :=
+  f.mutations.contains "set" && (f.kind.collection?.isNone || f.mutations.contains op)
+
+/-- Creating, discarding or moving an item also affects every protected
+    field inside it. Check declarations even if a container is empty. -/
+def canMutate (m : Model) (f : Field) (op : String) : Bool :=
+  f.mutations.contains op && !m.locked.contains f.type
+
+def canTransfer (m : Model) (src dst : Field) : Bool := Id.run do
+  unless m.canMutate src "move" && m.canMutate dst "move" do return false
+  if (src.mutations == ["move"]) != (dst.mutations == ["move"]) then return false
+  let some (a,_) := src.kind.collection? | return false
+  let some (b,_) := dst.kind.collection? | return false
+  let .ok x := m.resolve (.str a) | return false
+  let .ok y := m.resolve (.str b) | return false
+  unless x.sameType y do return false
+  match src.kind, dst.kind with
+  | .map k .., .map l .. => return k == l
+  | .map .., _ | _, .map .. => return false
+  | _, _ => return true
+
 def catalog (m : Model) (key : String) (path := "") : Check (Field × Json) := do
   let some raw := J.field? m.catalogs key | invalid .reference path s!"Unknown catalog {key}"
   let loc := J.pointer "/machine/catalogs" key

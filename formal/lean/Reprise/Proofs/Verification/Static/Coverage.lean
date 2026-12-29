@@ -1,3 +1,4 @@
+-- The passive fragment excludes all writes, including typed mutations.
 import Reprise.Proofs.Verification.Static.Reaction
 import Reprise.Proofs.Advance
 
@@ -166,15 +167,16 @@ def land (c : Chart) (v : Array String) (es : Array Edge) (post : String → Boo
   | _ => false
 
 def passive (a : Actions) : Bool :=
-  a.assign.isEmpty && a.raise.isEmpty && a.stop?.isNone && a.spawn?.isNone && a.sendTo?.isNone
+  a.assign.isEmpty && a.raise.isEmpty && a.stop?.isNone && a.spawn?.isNone && a.sendTo?.isNone &&
+    a.mutate?.isNone
 
 def plain (e : Edge) : Bool :=
   passive e.toActions && e.target.isSome && e.history?.isNone
 
 theorem plain_batch {e} (h : plain e) : Batch #[e] := by
   simp only [plain, passive, Bool.and_eq_true, Array.isEmpty_iff, Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨ha,hr⟩,hs⟩,hc⟩,hm⟩,ht⟩,hh⟩ := h
-  exact .event (by change Actions.mk _ _ _ _ _ = {}; rw [ha,hr,hs,hc,hm]) ht hh
+  obtain ⟨⟨⟨⟨⟨⟨⟨ha,hr⟩,hs⟩,hc⟩,hm⟩,hw⟩,ht⟩,hh⟩ := h
+  exact .event (by change Actions.mk _ _ _ _ _ _ = {}; rw [ha,hr,hs,hc,hm,hw]) ht hh
 
 variable {d : Definition} {prev next : Snapshot}
 

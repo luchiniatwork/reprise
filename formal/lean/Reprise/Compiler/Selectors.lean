@@ -1,4 +1,5 @@
 import Reprise.Compiler.Reads
+import Reprise.Data.Graph
 
 open Lean
 namespace Reprise.Compiler.Selector
@@ -226,12 +227,22 @@ def usedNames : Nat → Json → List String
 def operandNames (arg : Json) : List String :=
   (J.field? arg "plan").toList.flatMap (usedNames maxStages)
 
+private def writeOperands (address : WritePath) : List Json :=
+  let slots := address.slot?.toList.flatMap fun slot =>
+    ["key","index","member"].filterMap (J.field? slot ·)
+  pathOperands address.path ++ slots
+
 def checkUses (selectors : Json) (graph : Graph) : Check Unit := do
   let declared ← record selectors "/machine/selectors"
   if declared.isEmpty then return
   let mut used : Dict Unit := {}
   let actions := graph.nodes.flatMap fun n => #[n.entry?, n.exit?].filterMap id
-  let patches := (actions ++ graph.transitions.map (·.toActions)).flatMap (·.assign)
+  let allActions := actions ++ graph.transitions.map (·.toActions)
+  for action in allActions do
+    for op in action.mutate?.getD #[] do
+      let args := (op.target :: op.source?.toList).flatMap writeOperands ++ op.value?.toList
+      for key in args.flatMap operandNames do used := used.insert key ()
+  let patches := allActions.flatMap (·.assign)
   let rhs := patches.flatMap fun patch => ((J.obj patch).toOption.map (·.toList.toArray.map Prod.snd)).getD #[]
   for j in rhs ++ graph.transitions.filterMap (·.guard) do
     if let some plan := J.field? j "selector" then

@@ -1,5 +1,5 @@
-import Lean.Elab.Term
 import Reprise.Proofs.Verification.Static
+import Lean.Elab.Term
 
 /-! Optional elaboration helper for **trusted local** generated applications.
 The result consists of ordinary constructor data. No evaluator is used to
@@ -36,6 +36,8 @@ deriving instance ToExpr for Model
 deriving instance ToExpr for Scalar
 deriving instance ToExpr for Child
 deriving instance ToExpr for SendTo
+deriving instance ToExpr for WritePath
+deriving instance ToExpr for Mutation
 deriving instance ToExpr for Actions
 deriving instance ToExpr for Invoke
 deriving instance ToExpr for Node

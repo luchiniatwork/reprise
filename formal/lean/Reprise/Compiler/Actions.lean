@@ -1,3 +1,4 @@
+import Reprise.Compiler.Mutations
 import Reprise.Compiler.Expressions
 import Reprise.Compiler.Selectors
 
@@ -14,7 +15,7 @@ structure Slots where
   parent : Option Json
   invoked : Dict Unit := {}
 
-def actionKeys := ["assign", "raise", "stop", "spawn", "sendTo"]
+def actionKeys := ["assign", "mutate", "raise", "stop", "spawn", "sendTo"]
 
 /-- Preserve singleton vs authored array pointers while normalizing both. -/
 def alternatives (value : Json) (path : String)
@@ -63,6 +64,8 @@ def actions (raw : J.Object) (path : String) (scopes : Scopes) (events : Json)
   let assign ← (raw.get? "assign").mapM fun value =>
     alternatives value (path ++ "/assign") fun v loc _ =>
       fields v loc (scopes.records.getD "context" emptyObject) .assign scopes
+  let mutate? ← (raw.get? "mutate").mapM fun value =>
+    mutations value (path ++ "/mutate") scopes
   let raise ← (raw.get? "raise").mapM fun value => do
     checked (← list value (path ++ "/raise") true) fun v i => do
       let loc := s!"{path}/raise/{i}"
@@ -78,6 +81,6 @@ def actions (raw : J.Object) (path : String) (scopes : Scopes) (events : Json)
   let sendTo? ← (raw.get? "sendTo").mapM fun value => do
     checked (← list value (path ++ "/sendTo") true) fun v i =>
       message v s!"{path}/sendTo/{i}" scopes slots
-  return ⟨assign.getD #[], raise.getD #[], stop?, spawn?, sendTo?⟩
+  return ⟨assign.getD #[], raise.getD #[], stop?, spawn?, sendTo?, mutate?⟩
 
 end Reprise.Compiler

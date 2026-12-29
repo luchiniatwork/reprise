@@ -1,0 +1,46 @@
+{
+  "format": "statechart/1",
+  "id": "Stockroom",
+  "version": "1",
+  "schemas": {
+    "Rack": { "type": "vector", "items": "id", "maxItems": 3, "unique": true },
+    "Bin": { "type": "record", "fields": {
+      "rack": { "type": "@Rack", "mutations": ["move"] },
+      "visits": "integer"
+    } },
+    "Bins": { "type": "map", "keys": "id", "values": "@Bin", "maxItems": 8 },
+    "Tags": { "type": "set", "items": "id", "maxItems": 2 }
+  },
+  "contextSchema": { "bins": "@Bins", "tags": "@Tags", "lastSize": "integer" },
+  "context": {
+    "bins": { "north": { "rack": ["a", "b"], "visits": 0 }, "south": { "rack": ["c"], "visits": 0 } },
+    "tags": [], "lastSize": 0
+  },
+  "events": { "TRANSFER": { "src": "id", "dst": "id", "item": "id" }, "TAG": { "name": "id" }, "UNTAG": { "name": "id" } },
+  "selectors": {
+    "source": { "op": "read", "from": "$context.bins", "path": [{ "key": "$event.src" }, { "field": "rack" }] },
+    "position": { "op": "indexOf", "from": "$selectors.source", "value": "$event.item" },
+    "destination": { "op": "read", "from": "$context.bins", "path": [{ "key": "$event.dst" }, { "field": "rack" }] },
+    "count": { "op": "size", "from": "$selectors.destination" },
+    "visits": { "op": "read", "from": "$context.bins", "path": [{ "key": "$event.dst" }, { "field": "visits" }] },
+    "next": {
+      "op": "value", "bind": { "n": "$selectors.visits" },
+      "body": { "+": { "left": { ".": { "left": { "Var": "context" }, "attr": "n" } }, "right": { "Value": 1 } } }
+    }
+  },
+  "initial": "ready",
+  "states": {
+    "ready": { "on": {
+      "TRANSFER": { "mutate": [
+        { "op": "move",
+          "from": { "root": "bins", "path": [{ "key": "$event.src" }, { "field": "rack" }], "index": "$selectors.position" },
+          "to": { "root": "bins", "path": [{ "key": "$event.dst" }, { "field": "rack" }] } },
+        { "op": "set", "at": { "root": "bins", "path": [{ "key": "$event.dst" }, { "field": "visits" }] }, "value": "$selectors.next" },
+        { "op": "set", "at": { "root": "lastSize" }, "value": "$selectors.count" }
+      ] },
+      "TAG": { "mutate": [{ "op": "insert", "at": { "root": "tags" }, "value": "$event.name" }] },
+      "UNTAG": { "mutate": [{ "op": "remove", "at": { "root": "tags", "member": "$event.name" } }] }
+    } }
+  },
+  "publicView": { "lastSize": "$context.lastSize" }
+}

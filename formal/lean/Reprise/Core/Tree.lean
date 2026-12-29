@@ -1,4 +1,5 @@
 import Reprise.Core.Tree.Draft
+import Reprise.Core.Mutations
 
 namespace Reprise.Core.Tree
 
@@ -78,7 +79,7 @@ private def send (a : Actor) (spec : SendTo) (scopes : Scopes) : TreeM Unit := d
 def act (id : Nat) (actions : Actions) (extra : Scopes := {}) : TreeM Unit := do
   let a ← actor id
   let d := (← chart id).definition
-  let context ← checked (assign actions.assign d.contextSchema (actorScopes a extra) d.model)
+  let context ← checked (writeActions actions d (actorScopes a extra))
   updateActor id fun current =>
     { current with context, queue := current.queue ++ actions.raise.map QueueItem.raise }
   let scopes := actorScopes { a with context } extra

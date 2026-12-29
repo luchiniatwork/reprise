@@ -1,3 +1,4 @@
+-- Parallel writers reserve context roots, not runtime addresses.
 import Reprise.Compiler.Expressions
 
 open Lean
@@ -31,6 +32,11 @@ private def addWriter (parallel : String) (events : List String) (previous : Wri
   for patch in actions.assign do
     let o ← record patch (path ++ "/assign")
     for (key, _) in J.sorted o do locations := key :: locations
+  -- Address expressions can alias and edits can shift other positions.
+  -- Reserve the whole root even when a leaf appears statically distinct.
+  for op in actions.mutate?.getD #[] do
+    locations := op.target.root :: locations
+    if let some src := op.source? then locations := src.root :: locations
   if let some spawn := actions.spawn? then locations := ("slot:" ++ spawn.child) :: locations
   if let some slot := actions.stop? then locations := ("slot:" ++ slot) :: locations
   let mut writers := previous

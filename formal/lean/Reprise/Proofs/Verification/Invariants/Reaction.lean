@@ -1,4 +1,5 @@
 import Reprise.Proofs.Verification.Invariants.Entry
+import Reprise.Core.Mutations
 
 namespace Reprise.Verification.Invariants
 open Core Proofs Static
@@ -33,8 +34,8 @@ theorem Batch.leaves {n} (batch : Batch c before es) (l : Land c before es dst n
   cases batch with
   | start => simp only [Chart.leaves,v,← Array.forIn_toList,List.forIn_nil]
   | edge _ _ basicEdge =>
-    have hist := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
-      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp basicEdge).1).1).1).1).2
+    simp only [basic, Bool.and_eq_true] at basicEdge
+    obtain ⟨⟨⟨⟨⟨⟨_,hist⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := basicEdge
     simp only [Chart.leaves, v, ← Array.forIn_toList, List.forIn_cons, List.forIn_nil,
       Option.isNone_iff_eq_none.mp hist]
 
@@ -58,8 +59,8 @@ private theorem act (h : Frame c s a) (ok : basic e) (σ) :
       | .error reason => .error reason s
       | .ok ctx => .ok () (writeContext s a ctx) := by
   simp only [basic, Bool.and_eq_true, Array.isEmpty_iff, Option.isNone_iff_eq_none] at ok
-  obtain ⟨⟨⟨⟨_,raise⟩,stop⟩,spawn⟩,send⟩ := ok
-  simp only [Tree.act, EStateM.run_bind, h.actor, h.chart, Tree.checked, stop, spawn,
+  obtain ⟨⟨⟨⟨⟨_,raise⟩,stop⟩,spawn⟩,send⟩,mutate⟩ := ok
+  simp only [Tree.act, writeActions, mutate, EStateM.run_bind, h.actor, h.chart, Tree.checked, stop, spawn,
     send, Option.getD_none, raise, Array.map_empty, Array.append_empty,
     ← Array.forIn_toList, List.forIn_nil]
   cases assign e.assign c.definition.contextSchema (actorScopes a σ) c.definition.model <;> try rfl

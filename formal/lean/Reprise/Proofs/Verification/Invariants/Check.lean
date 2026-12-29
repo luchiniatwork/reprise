@@ -1,3 +1,4 @@
+-- Only legacy patches have an abstract transfer function in this checker.
 import Reprise.Proofs.Verification.Invariants.Transfer
 
 namespace Reprise.Verification.Invariants
@@ -12,7 +13,7 @@ def flat (c : Chart) (n : Node) : Bool :=
 
 def basic (e : Edge) : Bool :=
   e.target.isSome && e.history?.isNone && e.raise.isEmpty &&
-  e.stop?.isNone && e.spawn?.isNone && e.sendTo?.isNone
+  e.stop?.isNone && e.spawn?.isNone && e.sendTo?.isNone && e.mutate?.isNone
 
 def owner (d : Definition) (id : String) :=
   d.graph.nodes.find? fun n => n.invoke.any (·.id == id)

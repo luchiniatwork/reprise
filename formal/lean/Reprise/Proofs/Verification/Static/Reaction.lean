@@ -1,4 +1,5 @@
 import Reprise.Proofs.Verification.Static.Chart
+import Reprise.Core.Mutations
 
 /-! Frame rules for the real state/error monad. Only a successful operation
 has to re-establish the invariant; faults cannot be published. -/
@@ -148,7 +149,7 @@ theorem Batch.leaves {es} (b : Batch es) (c : Chart) (ha : a.value = v) :
 private theorem act (extra) :
     Ensures (At c v) (Tree.act 0 {} extra) (fun _ => At c v) := by
   rintro s x t ⟨a,h,hv⟩ run
-  simp only [Tree.act, EStateM.run_bind, h.actor, h.chart, Tree.checked,
+  simp only [Tree.act, writeActions, EStateM.run_bind, h.actor, h.chart, Tree.checked,
     Option.getD_none, ← Array.forIn_toList, List.forIn_nil, EStateM.run_pure] at run
   cases val : assign #[] c.definition.contextSchema (actorScopes a extra) c.definition.model <;> rw [val] at run
   · cases run

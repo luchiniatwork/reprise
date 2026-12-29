@@ -35,23 +35,64 @@ instance : FromJson SendTo where
     members j ["to", "event", "payload"]
     return ⟨← field j "to", ← field j "event", ← expressions (← field j "payload")⟩
 
+/-- A closed path with an optional collection slot (key, index or member).
+    Operands are compiled under the action's scopes, never text to reparse. -/
+structure WritePath where
+  root : String
+  path : Array Json
+  slot? : Option Json := none
+  deriving Inhabited, BEq, ToJson
+
+instance : FromJson WritePath where
+  fromJson? j := do
+    members j ["root", "path"] ["slot"]
+    let path ← arr (← field j "path")
+    unless path.size ≤ J.depthLimit do throw "oversized write path"
+    for step in path do
+      let _ ← obj step
+    let slot ← (field? j "slot").mapM fun v => do
+      let _ ← obj v
+      return v
+    return ⟨← field j "root", path, slot⟩
+
+structure Mutation where
+  op : String
+  target : WritePath
+  source? : Option WritePath := none
+  value? : Option Json := none
+  deriving Inhabited, BEq, ToJson
+
+instance : FromJson Mutation where
+  fromJson? j := do
+    let op : String ← field j "op"
+    let keys ← match op with
+      | "move" => pure ["source"]
+      | "set" | "insert" => pure ["value"]
+      | "remove" => pure []
+      | _ => throw "unknown mutation"
+    members j (["op", "target"] ++ keys)
+    return ⟨op, ← field j "target", ← optional j "source", field? j "value"⟩
+
 structure Actions where
   assign : Array Json := #[]
   raise : Array String := #[]
   stop? : Option String := none
   spawn? : Option Child := none
   sendTo? : Option (Array SendTo) := none
+  mutate? : Option (Array Mutation) := none
   deriving Inhabited, BEq, ToJson
 
 private def actionKeys := ["assign", "raise"]
-private def actionOptions := ["stop", "spawn", "sendTo"]
+private def actionOptions := ["stop", "spawn", "sendTo", "mutate"]
 private def readActions (j : Json) : Read Actions := do
   let assign ← arr (← field j "assign")
   -- Assignment RHSs may be operator trees; requests still use scalar syntax.
   for patch in assign do
     let _ ← obj patch
+  let mutations : Option (Array Mutation) ← optional j "mutate"
+  if mutations.any (fun xs => xs.isEmpty || xs.size > vectorLimit) then throw "invalid mutation count"
   return ⟨assign, ← field j "raise", ← optional j "stop",
-    ← optional j "spawn", ← optional j "sendTo"⟩
+    ← optional j "spawn", ← optional j "sendTo", mutations⟩
 
 instance : FromJson Actions where
   fromJson? j := do

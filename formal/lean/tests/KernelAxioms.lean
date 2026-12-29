@@ -2,6 +2,7 @@ import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import Reprise.Proofs.Kernel
 import Reprise.Proofs.Model
+import Reprise.Proofs.Mutations
 import Reprise.Proofs.Selectors
 import Reprise.Proofs.Journal
 import Reprise.Proofs.Fork
