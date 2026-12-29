@@ -1,0 +1,5 @@
+-std=c++20
+-DLEAN_EMSCRIPTEN
+-DNDEBUG
+-I../../../build/lean-browser/src
+-I../../../build/lean-browser/src/include

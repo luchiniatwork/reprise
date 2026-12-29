@@ -6,6 +6,7 @@
   "scripts": {
     "test": "bun test",
     "build": "bun test && bun scripts/build.mjs",
+    "build:lean": "bun formal/lean/browser/build.mjs",
     "probe:xstate": "bun research/xstate-probe.cjs"
   },
   "devDependencies": {

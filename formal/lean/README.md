@@ -68,7 +68,7 @@ The original three operations are stateless. For them, malformed JSON, unsupport
 
 Only send trusted compiled definitions, their settled private snapshots and host-selected recorded envelopes. Shape checks establish neither authority nor reachability. Do not forward the private API, snapshots, traces, intents or Lean ABI to remote users. A host must authenticate commands, construct ingress itself and expose only authorized public updates. Only local writer operations append in-memory entries. No bridge operation dispatches work or makes a durable commit.
 
-**Distribution:** build for the destination OS and architecture. Keep the native loader and shared libraries available (including the Nix store loader on Linux); copying the executable alone is not a portable bundle. The [fingerprint helper](Reprise/Compiler/Fingerprint.lean) requires a trusted GNU coreutils `sha256sum` on the child's `PATH` at runtime. It hashes canonical UTF-8 via stdin, not shell arguments. Do not allow caller-controlled binaries or search paths. Test a packaged installation in its target environment.
+**Distribution:** build for the destination OS and architecture. Keep the native loader and shared libraries available (including the Nix store loader on Linux); copying the executable alone is not a portable bundle. The [fingerprint helper](Reprise/Compiler/Fingerprint.lean) hashes canonical UTF-8 directly in Lean, including in the [optional offline browser build](browser/README.md). Do not allow caller-controlled binaries or search paths. Test a packaged installation in its target environment.
 
 ## Structured private data
 

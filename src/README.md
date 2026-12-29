@@ -22,7 +22,7 @@ bun scripts/verify.mjs --lean --requests --demo booking
 bun scripts/verify.mjs --lean --require-proof --requests --demo booking
 ```
 
-The [typed client](lean.ts) owns one child per callback, not an HTTP server. Use a trusted checkout and executable environment with GNU `sha256sum`. Supply lowered machines and matching bindings, not Cedar source files. Check capabilities before using a new feature. Await **each** operation before the next, including across actors. Subscribe synchronously; an accepted write notifies observers before its promise resolves. Read the initial projection separately. Do not share handles across sessions.
+The [typed client](lean.ts) owns one child per callback, not an HTTP server. Use a trusted checkout and executable environment. The [opt-in browser build](../formal/lean/browser/README.md) runs the same session inside the page, without a child. Supply lowered machines and matching bindings, not Cedar source files. Check capabilities before using a new feature. Await **each** operation before the next, including across actors. Subscribe synchronously; an accepted write notifies observers before its promise resolves. Read the initial projection separately. Do not share handles across sessions.
 
 ```ts
 import { withLean } from './src/lean.ts';

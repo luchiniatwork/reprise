@@ -92,8 +92,8 @@ producing a trusted journal. `Journal.archive` returns an action producing
 bytes. Import recompiles, compares the entire definition, validates lineage,
 recomputes every entry from genesis, checks each cause digest in order and
 checks the header seal. Never resume from archive snapshots. Hashes detect
-accidental edits, not intentionally replaced histories. The SHA-256 helper
-requires trusted GNU `sha256sum` on PATH (the pinned Nix shell). Measure
+accidental edits, not intentionally replaced histories. The [SHA-256 helper](Reprise/Compiler/Fingerprint.lean)
+runs in Lean without launching another process. Measure
 source compilation and archive hashing separately from warm pure replay.
 
 Use parsed JSON with unique keys and scalar strings. Safe-integer validation

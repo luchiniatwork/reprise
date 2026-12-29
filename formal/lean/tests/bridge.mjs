@@ -63,10 +63,11 @@ for (const reply of replies) {
   assert.equal(typeof reply.error, 'string');
 }
 
-// Missing digest helper must fail closed, without disabling source validation.
-const [failed, rejected] = batch([JSON.stringify({ v: 1, op: 'compile', machine: order }), negative],
+// No external hash helper: preserve the pinned Order identity and source validation without a PATH.
+const [compiled, rejected] = batch([JSON.stringify({ v: 1, op: 'compile', machine: order }), negative],
   { ...process.env, PATH: '/nonexistent' });
-assert.match(failed.error, /fingerprint/);
+assert.equal(compiled.result.ok, true);
+assert.equal(compiled.result.definition.fingerprint, 'sha256:19124b6bae445553947084a818944bb136f5f56d504a8740e93c61888617c3f5');
 assert.equal(rejected.result.ok, false);
 
 const runtime = process.versions.bun ? `Bun ${process.versions.bun}` : `Node ${process.version}`;

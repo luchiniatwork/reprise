@@ -17,8 +17,8 @@ nix develop --no-update-lock-file --command bash -ec '
 ## Startup and lifetime
 
 - `Registry.load examplesDir` compiles four fixed host paths with their bindings
-  and checks the shipped identities and fingerprints. Use a trusted directory
-  and trusted `sha256sum` on PATH. `registry.pins` and `registry.resolve pin`
+  and checks the shipped identities and fingerprints. Use a trusted directory.
+  The compiler computes SHA-256 in process. `registry.pins` and `registry.resolve pin`
   give the source `artifact.machine`, `artifact.definition.bindings` and compiled
   `artifact.definition` for retention. `registry.pin? machine version` is for
   creation; never substitute a newer version when restoring a root.

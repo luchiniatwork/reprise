@@ -75,10 +75,14 @@
 
       eachSystem = lib.genAttrs (builtins.attrNames releases);
     in {
-      devShells = eachSystem (system: {
-        default = nixpkgs.legacyPackages.${system}.mkShell (sqliteEnv system // {
-          packages = toolsFor system ++ (import ./formal/lean/host/transport/packages.nix nixpkgs.legacyPackages.${system});
+      devShells = eachSystem (system: let pkgs = nixpkgs.legacyPackages.${system}; in {
+        default = pkgs.mkShell (sqliteEnv system // {
+          packages = toolsFor system ++ (import ./formal/lean/host/transport/packages.nix pkgs);
         });
+        browser = pkgs.mkShell {
+          packages = toolsFor system ++ [ pkgs.emscripten pkgs.curl ];
+          REPRISE_EMSCRIPTEN = "${pkgs.emscripten}";
+        };
       });
 
       checks = eachSystem (system: {

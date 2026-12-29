@@ -54,8 +54,8 @@ paired examples, not an equivalence proof.
 
 - **hash:** the production fingerprint function over identical precomputed
   canonical strings (child then parent for Proof). Includes UTF-8, SHA-256
-  and formatting. Lean launches trusted GNU `sha256sum` per digest; TS uses
-  WebCrypto. **compile:** actual compiler on parsed data, including canonical
+  and formatting. The historical reference run used GNU `sha256sum` per
+  digest. Current Lean computes SHA-256 in process; TS uses Web Crypto. **compile:** actual compiler on parsed data, including canonical
   encoding and those hashes. Hash is an independent probe, not subtracted.
 - **kernel:** full in-memory histories, no bridge, journal or recompilation.
   Includes implementation costs such as TS snapshot canonicalization, copying
