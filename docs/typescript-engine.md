@@ -12,6 +12,33 @@
 
 No removal date, remote migration, storage upgrade or new production provider is implied.
 
+## Consumer inventory and support window
+
+Both implementations remain supported for the common subset throughout migration. No end date or deprecation is approved. Keep historical evidence and its execution dependencies available until a tested replacement exists and a separate decision sets a window. A missing capability is an error, not permission to call another kernel.
+
+| Consumer | Available now | Retirement requirement |
+| --- | --- | --- |
+| Local compiler, core and journal | [Typed private session](../src/README.md#run-a-private-lean-session); [CLI demo](../examples/local.mjs) with `--lean`. The existing synchronous API and [shared histories](../examples/histories.ts) stay intact. | Migrate each caller to awaited operations and scoped handles. Verify replay, worker capture and forks without changing old artifacts. |
+| Authoring and simulation | The [authoring CLI](../formal/lean/cedar/machine.mjs) and [Castle v3](../examples/toy-battle/native.mjs) use the typed client. The [v2 driver](../examples/toy-battle/monte-carlo.mjs) retains TS simulation, differential comparison and native-only compact replay. | Keep the independent board, policy, oracle, rejection checks and v2 evidence. Measure representative batches before changing defaults. |
+| Companion validation, monitors and bounded search | [Native checks](../formal/lean/Reprise/Local/Properties.lean) use the ordinary journal, shared search traversal, Lean rule translator and strict-history monitor. `--lean` replays each violation, including private witness and draft checks. | Keep [frozen digest and differential tests](../formal/lean/tests/local.mjs). The [new theorems](../formal/lean/Reprise/Proofs/Local.lean) cover refusal exclusion and history-bit sufficiency, not parsing, serialization, BFS completeness or application rules. |
+| Proof drivers and worker reads | `--lean --require-proof` revalidates companion targets before the existing kernel check. [Read discovery](../src/verification/requests.ts) still instruments TS turns. [Specialist jobs](../formal/lean/Custom.md) remain isolated and separately pinned. | Observe actual ordered ID reads on speculative Lean drafts, including faults and skipped keys. A trace or final snapshot cannot replace this. Require independent review of changed support and driver digests before rerunning specialist packages. |
+| Local inspector | [Async model](../src/inspector/lean.ts) and [renderer](../examples/inspector-lean.ts) take a trusted live local client. [DOM tests](../formal/lean/tests/local-ui.mjs) use the actual supervised process, not a browser runtime. The shipped classic script still runs the TS subset only. | Supply a reviewed local browser build of Lean, Cedar and canonical hashing. Run the sandboxed network-blocked `file:` walkthrough, including a fresh Cedar input on a fork. Measure startup, size and throughput. No hosted fallback. |
+| Discovery, feeds and recovery | [Native host](../formal/lean/host/README.md) already owns public discovery, version pins and simulated rewind. Keep the [SDK, transport and remote inspector](../src/remote/README.md) public-only. [TS recovery](../src/recovery.ts) still checks private planner parity. | Retain both Order pins, crash and two-client tests. No new public operations or storage migration. |
+| Parity, benchmarks and tests | [Portable runner](../formal/lean/harness/README.md), [bench drivers](../formal/lean/bench/README.md), focused native tests and Bun suites still exercise TS independently. | Replace each oracle with independently authored decisions and fault controls before removal. Never count a same-kernel comparison as independent evidence. |
+
+### Measure the local boundary
+
+After the [Castle setup](../examples/toy-battle/README.md#native-v3), run `bun formal/lean/bench/session.mjs` from the root. The [probe](../formal/lean/bench/session.mjs) checks complete Booking, Order and Proof journals and compares seeded game counters before reporting. On one shared Linux x86-64 development machine with Bun 1.4.4, median setup and inspection of the three histories over five trials took 8 ms in Bun versus 63 ms including native child launch and exit. Seeds 1–30 with the oracle and one job took 2.37 s for TS v2 and 8.00 s for Lean v3, excluding compilation. Different charts and process costs make this a deployment comparison, not a kernel benchmark.
+
+The shared-subset browser script measured 134,323 bytes. The new UI module was 41,103 bytes **without** a transport or runtime. The separate native executable was 139,977,488 bytes before runtime dependencies. Neither is a Lean browser bundle. The native toolchain supplies target-specific libraries, and the current digest helper launches GNU `sha256sum`. Browser packaging, canonical digest parity, offline walkthroughs and browser measurements are still required before changing defaults.
+
+### Migrate without rewriting history
+
+1. Preserve the exact authored or lowered machine, bindings, definition, journal, cause digests and seal. Import the archive with the selected session. A fingerprint alone does not authenticate state.
+2. Compare every position from genesis and from retained checkpoints, including refusals and trailing unknowns. Fork under fresh names. Do not reuse a parent worker reference on a fork.
+3. Reopen counterexamples using their original companion and definition. Verify the exact identity, journal digest, failure and source pointers. Keep old reports with their original execution model. Only fresh proof jobs establish new proof evidence.
+4. Keep the public SDK and offline application separate. Do not ship private histories in the example bundle. Do not select the kernel from a business version or expose the private bridge over the network.
+
 ## Legacy expression migration
 
 1. **Supported now.** Preserve [shared guard and value operators](../specs/core.md#expressions-and-guards), including `$$` escapes, in both kernels. Preserve existing raw EST and named selector plans in Lean. Prefer [explicit Cedar source](../formal/lean/cedar/README.md#author-a-machine) for new Lean-only scalar computations. No implicit conversion, fallback, deprecation warning in decisions or feature switch by business version.

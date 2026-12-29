@@ -37,8 +37,8 @@ async function receive(chunks) {
   }
 }
 
-export async function withReprise(run, { binary = executable, timeout = 30_000 } = {}) {
-  const child = spawn(binary, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+export async function withReprise(run, { binary = executable, timeout = 30_000, quiet = false } = {}) {
+  const child = spawn(binary, [], { stdio: ['pipe', 'pipe', quiet ? 'ignore' : 'inherit'] });
   const chunks = child.stdout[Symbol.asyncIterator]();
   const closed = new Promise(resolve => child.once('close', resolve));
   let failure;
@@ -86,6 +86,7 @@ export async function withReprise(run, { binary = executable, timeout = 30_000 }
 
   try {
     const result = await run({
+      local: (method, args) => request({ op: 'local', method, args }),
       compile: (machine, bindings) => request(bindings === undefined
         ? { op: 'compile', machine } : { op: 'compile', machine, bindings }),
       initialize: (definition, input) => request({ op: 'initialize', definition, input }),

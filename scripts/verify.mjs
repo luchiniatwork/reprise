@@ -8,8 +8,9 @@ import { openCounterexample, searchProperties } from '../src/verification.ts';
 import { searchRequests } from '../src/verification/requests.ts';
 
 const usage = `Set VERIFIER_BUILD to the exact source and toolchain ID.
-bun scripts/verify.mjs [--require-proof] [--requests] REQUEST.json [--witness RULE NEW_FILE [--draft NEW_FILE]]
-bun scripts/verify.mjs [--require-proof] [--requests] --demo order|broken-order|booking|broken-booking|cleared-booking
+bun scripts/verify.mjs [--lean] [--require-proof] [--requests] REQUEST.json [--witness RULE NEW_FILE [--draft NEW_FILE]]
+bun scripts/verify.mjs [--lean] [--require-proof] [--requests] --demo order|broken-order|booking|broken-booking|cleared-booking
+--lean uses the private native session for companion rules. It cannot be combined with --requests.
 --require-proof checks every obligation with the pinned Lean toolchain. Otherwise search is bounded only.
 --requests infers root worker ID reads. A read witness is a private archive, not a companion draft.
 REQUEST.json contains {start, companion, search}. With --requests, companion is optional. See src/README.md.`;
@@ -18,10 +19,11 @@ function save(path, value) {
   writeFileSync(path, `${canonical(value)}\n`, { flag: 'wx', mode: 0o600 });
 }
 
-async function saveWitness(counterexample, file, draftFile) {
+async function saveWitness(counterexample, file, draftFile, open) {
+  const verified = draftFile ? await open(counterexample) : null;
   save(file, counterexample);
   if (!draftFile) return;
-  const { draft, omittedPositions } = await openCounterexample(counterexample);
+  const { draft, omittedPositions } = verified;
   save(draftFile, draft);
   if (omittedPositions.length) console.error('Local-only attempts omitted at positions:', omittedPositions.join(', '));
 }
@@ -44,9 +46,18 @@ async function main(args) {
     console.log(usage);
     return 0;
   }
+  if (args[0] === '--lean') {
+    const { withLean } = await import('../src/lean.ts');
+    return withLean(kernel => verify(args.slice(1), kernel));
+  }
+  return verify(args, { searchProperties, openCounterexample });
+}
+
+async function verify(args, kernel) {
   const required = args[0] === '--require-proof';
   if (required) args.shift();
   const requests = args[0] === '--requests';
+  if (requests && kernel.capabilities) throw new Error('Request observation requires the shared subset');
   if (requests) args.shift();
   const source = args.shift();
   const demo = source === '--demo' ? args.shift() : null;
@@ -60,7 +71,7 @@ async function main(args) {
   if (!rules && !(requests && keys(request, 'start', 'search'))) throw new Error('Invalid request');
   const maxSites = backend?.checkLimits(request);
   const build = process.env.VERIFIER_BUILD;
-  const search = rules ? await searchProperties(request.start, request.companion, request.search, build) : null;
+  const search = rules ? await kernel.searchProperties(request.start, request.companion, request.search, build) : null;
   if (search && !search.ok) {
     console.error(JSON.stringify({ error: 'Invalid companion', codes: search.diagnostics.map(d => d.code) }));
     return 2;
@@ -78,7 +89,7 @@ async function main(args) {
     if (found.site) {
       if (draftFile) throw new Error('Read witness cannot use --draft');
       save(file, found.archive);
-    } else await saveWitness(found.counterexample, file, draftFile);
+    } else await saveWitness(found.counterexample, file, draftFile, kernel.openCounterexample);
   }
   const summary = rules ? await summarize(report) : {};
   if (requests) summary.requests = await summarize(report.requests);

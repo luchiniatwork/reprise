@@ -130,6 +130,7 @@ async def messages(port):
     async with feed(port, protocols=["other", PROTOCOL], origin=ORIGIN) as a, feed(port) as b:
         for ws in (a, b):
             assert ws.subprotocol == PROTOCOL
+            assert ws.response is not None
             assert "Sec-WebSocket-Extensions" not in ws.response.headers
         await asyncio.gather(exchange(a, "hello\x00🌎"), exchange(b), post(port))
         await a.send(["x" * 8192, "é" * 4096])

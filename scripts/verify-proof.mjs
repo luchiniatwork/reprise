@@ -42,7 +42,8 @@ export function checkLimits({ start, companion, search }) {
 function sourceDigest() {
   const paths = ['scripts/verify.mjs', 'scripts/verify-proof.mjs', 'scripts/verify-summary.mjs', 'examples/counterexamples.mjs',
     'package.json', 'bun.lock', 'flake.nix', 'flake.lock', 'formal/lean/lean-toolchain',
-    'formal/lean/lakefile.toml', 'formal/lean/lake-manifest.json', 'formal/lean/cedar/prepare.mjs'];
+    'formal/lean/lakefile.toml', 'formal/lean/lake-manifest.json', 'formal/lean/cedar/prepare.mjs',
+    'formal/lean/Main.lean', 'formal/lean/client.mjs'];
   for (const pattern of ['src/**/*.ts', 'formal/lean/Reprise/**/*.lean', 'formal/lean/cedar/vendor/**/*.lean']) {
     paths.push(...new Bun.Glob(pattern).scanSync({ cwd: root, onlyFiles: true }));
   }

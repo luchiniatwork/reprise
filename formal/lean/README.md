@@ -32,7 +32,7 @@ For the separate Linux server build, loopback clients, crash matrix and parity p
 
 ## Private server integration
 
-**Conformance only.** This is the private CLI, not the [public server](host/Main.lean) or the [v1 client](../../src/remote/README.md).
+**Local execution and conformance only.** Prefer the [typed Bun session](../../src/README.md#run-a-private-lean-session) for local actors and verification. This is the private CLI, not the [public server](host/Main.lean) or the [v1 client](../../src/remote/README.md).
 
 Use [client.mjs](client.mjs) in a trusted Node 24 or Bun process. One callback owns one child. Await each call before the next. The callback result is returned after clean shutdown. Example from the repository root:
 
@@ -62,10 +62,11 @@ await withReprise(async ({ compile, initialize, step }) => {
 | `{v:1,op:"compile",machine,bindings?}` | `CompileResult` from `Reprise.Compiler.compile`. Omitted bindings use the empty manifest; explicit `null` is invalid. |
 | `{v:1,op:"initialize",definition,input}` | `Decision` via `Reprise.Core.handleRequest` |
 | `{v:1,op:"step",definition,snapshot,recorded}` | `Decision` via the same handler |
+| `{v:1,op:"local",method,args}` | [Session operations](../../specs/runtime.md#private-lean-session) via [Local.lean](Reprise/Local.lean). Each process owns its handles. |
 
-Malformed JSON, unsupported operations or versions, missing or extra fields, undecodable private artifacts and digest failures return `{v:1,error:string}`. An invalid source returns `ok:false` **inside the result**. Invalid input or recorded data and failed turns likewise produce ordinary decisions. Transport version `v:1` is separate from machine format `statechart/1`, business `version` and tree profile `reprise-core/1`.
+The original three operations are stateless. For them, malformed JSON, unsupported operations or versions, missing or extra fields, undecodable private artifacts and digest failures return `{v:1,error:string}`. An invalid source returns `ok:false` **inside the result**. Invalid input or recorded data and failed turns likewise produce ordinary decisions. Transport version `v:1` is separate from machine format `statechart/1`, business `version` and tree profile `reprise-core/1`.
 
-Only send trusted compiled definitions, their settled private snapshots and host-selected recorded envelopes. Shape checks establish neither authority nor reachability. Do not forward the private API, snapshots, traces, intents or Lean ABI to remote users. A host must authenticate commands, construct ingress itself and expose only authorized public updates. No operation here dispatches work or commits a journal entry.
+Only send trusted compiled definitions, their settled private snapshots and host-selected recorded envelopes. Shape checks establish neither authority nor reachability. Do not forward the private API, snapshots, traces, intents or Lean ABI to remote users. A host must authenticate commands, construct ingress itself and expose only authorized public updates. Only local writer operations append in-memory entries. No bridge operation dispatches work or makes a durable commit.
 
 **Distribution:** build for the destination OS and architecture. Keep the native loader and shared libraries available (including the Nix store loader on Linux); copying the executable alone is not a portable bundle. The [fingerprint helper](Reprise/Compiler/Fingerprint.lean) requires a trusted GNU coreutils `sha256sum` on the child's `PATH` at runtime. It hashes canonical UTF-8 via stdin, not shell arguments. Do not allow caller-controlled binaries or search paths. Test a packaged installation in its target environment.
 

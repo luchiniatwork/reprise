@@ -8,6 +8,8 @@ For a shared run, use the [native host](#run-the-native-host) and [TypeScript cl
 
 Lean is the target execution engine. Its [Cedar selectors](specs/cedar.md) use the official Lean evaluator and type checker. The [Inventory example](examples/inventory.machine.json) combines these with [structured context and a pinned catalog](specs/model.md). [Quote](examples/quote.machine.json) prices repeated items with nested selectors and preserves the customer keys. [Stockroom](examples/stockroom.machine.json) uses [typed mutations](specs/mutations.md) to transfer items between protected racks. [Awards](examples/awards.cedar.json) shows [readable Cedar authoring](formal/lean/cedar/README.md#author-a-machine) for guards, selectors and computed writes. The TypeScript engine continues to run the shared subset. See the [migration gates](docs/typescript-engine.md) before choosing a runtime.
 
+For local execution with Lean, use the [typed Bun client](src/README.md#run-a-private-lean-session) or `bun examples/local.mjs --lean` after the native build. This needs no running host. The static browser inspector still uses the shared-subset interpreter; it cannot open Lean-only evidence.
+
 ## Verify a machine
 
 Can an order ship without an earlier accepted payment? Check the [Order rules](examples/order.properties.json) with Bun 1.4.4 from a clean checkout. No Lean, install or services needed:
@@ -101,7 +103,7 @@ Use [Bun](https://bun.sh/) for dependency management, scripts and tests. The ver
 ```sh
 bun test tests/conformance.test.mjs  # Execute the hand-authored JSON cases
 bun test                             # Bun suites including runtime, inspector and docs
-bun check --strict --target=esnext --module=preserve --allowImportingTsExtensions --resolveJsonModule --lib esnext,dom src/compiler.ts src/core.ts src/runtime.ts src/verification.ts src/verification/target.ts examples/inspector.ts
+bun check --strict --target=esnext --module=preserve --allowImportingTsExtensions --resolveJsonModule --lib esnext,dom src/compiler.ts src/core.ts src/runtime.ts src/verification.ts src/verification/target.ts src/lean.ts examples/inspector*.ts
 bun run build                        # Run tests, then assemble static build/examples/
 ```
 

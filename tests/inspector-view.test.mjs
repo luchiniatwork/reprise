@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { bookingHistory, proofHistory } from '../examples/histories.ts';
 import { createInspector } from '../src/inspector/model.ts';
 import { mount } from '../src/inspector/view.ts';
+import { recorder } from './inspector-dom.mjs';
 import { createActor } from '../src/runtime.ts';
 import { verificationExample } from '../examples/counterexamples.mjs';
 import { searchProperties } from '../src/verification.ts';
@@ -11,25 +12,7 @@ import bindings from '../examples/booking.bindings.json';
 
 // Record what the renderer creates and invoke its actual handlers. Not a browser or AT emulator.
 async function inspect(sources, check) {
-  let focus;
-  class Element {
-    children = [];
-    attributes = {};
-    listeners = {};
-    constructor(tag) { this.tag = tag; }
-    set innerHTML(_) { throw new Error('Unexpected HTML sink'); }
-    set textContent(text) { this.replaceChildren(text); }
-    get textContent() { return this.children.map(c => typeof c === 'string' ? c : c.textContent).join(''); }
-    get childElementCount() { return this.children.filter(c => c instanceof Element).length; }
-    append(...parts) { this.children.push(...parts); }
-    replaceChildren(...parts) { this.children = parts; }
-    setAttribute(key, value) { this.attributes[key] = value; }
-    addEventListener(name, handler) { this.listeners[name] = handler; }
-    focus() { focus = this; }
-    all(tag) {
-      return [...(this.tag === tag ? [this] : []), ...this.children.flatMap(c => c instanceof Element ? c.all(tag) : [])];
-    }
-  }
+  const { Element, focused } = recorder();
   const saved = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const main = new Element('main'), status = new Element('p');
   const click = title => main.all('button').find(b => b.textContent.startsWith(title)).listeners.click();
@@ -63,7 +46,7 @@ async function inspect(sources, check) {
     Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: tag => new Element(tag) } });
     const app = createInspector(sources);
     mount(app, main, status);
-    await check({ app, main, status, click, submit, open, select, focused: () => focus });
+    await check({ app, main, status, click, submit, open, select, focused });
   } finally {
     if (saved) Object.defineProperty(globalThis, 'document', saved);
     else Reflect.deleteProperty(globalThis, 'document');

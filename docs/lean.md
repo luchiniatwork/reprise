@@ -9,11 +9,11 @@ Follow the [verification commands](../README.md#milestone-3-checks). The Lean su
 - **Proved for a model:** [host safety](../formal/lean/HostProofs.md) for one serialized root under atomic commit and trusted input assumptions.
 - **Tested, not proved:** agreement with TypeScript, JSON parsing, archive exchange, storage, network and restart behavior. The proofs do not cover every microstep, the entire compiler, native code generation or external services.
 
-The host owns execution. Remote clients exchange commands, receipts and authorized projections, never private checkpoints. The local TypeScript interpreter and offline inspector remain independent of Lean.
+The host owns execution. Remote clients exchange commands, receipts and authorized projections, never private checkpoints. The default offline inspector still runs TypeScript. The [typed private session](../src/README.md#run-a-private-lean-session) uses a supervised local Lean process, not the host.
 
 ## Machine properties
 
-The [author guide](verification/README.md) separates bounded TypeScript checks from the [proof-required gate](../specs/verification.md#local-proof-required-gate). Eligible rules use checked applications of soundness theorems over [executable kernel histories](../formal/lean/Verification.md), not just a graph traversal or a sample run.
+The [author guide](verification/README.md) separates bounded checks (shared TypeScript subset or opt-in Lean) from the [proof-required gate](../specs/verification.md#local-proof-required-gate). Eligible rules use checked applications of soundness theorems over [executable kernel histories](../formal/lean/Verification.md), not just a graph traversal or a sample run.
 
 - [Static certificates](../formal/lean/Static.md) prove both Order rules, including payment strictly before shipping. The proof covers every finite sequence of raw step attempts after accepted initialization; [positive shipping](../tests/cases/order-ship.case.json) is a separate test.
 - [Inductive certificates](../formal/lean/Invariants.md) prove Booking's settled ID invariant and required ID reads. The latter cover actual evaluation before possible rollback, including failed initialization. They do not prove where the ID came from.

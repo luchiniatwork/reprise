@@ -4,13 +4,8 @@ import { record } from '../core/ingress.ts';
 import { FORMAT, type Accepted, type Archive, type Checkpoint, type Entry, type Interval, type Journal } from './contract.ts';
 import { checkTimeline, compileSource, copy, decide, keys, pending, requireData } from './decision.ts';
 
-export class Divergence extends Error {
-  constructor(readonly position: number, readonly cause: unknown, readonly path: string,
-    readonly recorded: unknown, readonly computed: unknown) {
-    super(`Replay diverged at position ${position}: ${path}`);
-    this.name = 'Divergence';
-  }
-}
+import { Divergence } from './divergence.ts';
+export { Divergence };
 
 // Walk only mismatches. Evidence must not give the caller a mutable reference to the journal.
 function compare(position: number, cause: unknown, path: string, recorded: unknown, computed: unknown) {

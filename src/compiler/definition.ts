@@ -8,12 +8,8 @@ import { fields, reference } from './expressions.ts';
 import { graph } from './graph.ts';
 import { recovery } from './recovery.ts';
 
-export async function fingerprint(json: string): Promise<string> {
-  const bytes = new TextEncoder().encode(json);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0'));
-  return `sha256:${hex.join('')}`;
-}
+import { fingerprint } from '../fingerprint.ts';
+export { fingerprint };
 
 function declarations(machine: unknown) {
   const raw = record(machine, '/machine');

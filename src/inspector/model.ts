@@ -1,56 +1,15 @@
 // Local developer view. Only the model holds writers; the DOM gets detached data.
 import { canonical } from '../compiler/data.ts';
 import { Chart } from '../core/chart.ts';
-import { readInput, record } from '../core/ingress.ts';
-import { Divergence, type Definition, type Effect, type Entry, type LocalActor, type Outcome } from '../runtime.ts';
-import type { Actor } from '../contract.ts';
+import { readInput } from '../payload.ts';
+import type { Effect, Entry, LocalActor, Outcome } from '../runtime.ts';
+import { charts } from './presentation.ts';
+export { attemptLabel, describeError } from './presentation.ts';
 import { copy } from '../runtime/decision.ts';
-import type { OpenCounterexample, Property } from '../verification.ts';
+import { openCounterexample, type OpenCounterexample, type Property } from '../verification.ts';
 import { openFile } from './file.ts';
 
 type Evidence = Pick<OpenCounterexample, 'rule' | 'previous'> & { property: Property };
-
-function actors(entry?: Entry) {
-  return entry?.decision.snapshot?.actors ?? [];
-}
-
-// Include lifetimes that ended in this turn, so their last transitions remain inspectable.
-function charts(definition: Definition, entry: Entry, previous?: Entry) {
-  const current = actors(entry);
-  const byId = new Map([...actors(previous), ...current].map(actor => [actor.incarnation, actor]));
-  function pinned(actor: Actor): Definition {
-    const parent = actor.parent === null ? null : byId.get(actor.parent);
-    const chart = actor.incarnation === 0 ? definition : parent && actor.slot && pinned(parent).children[actor.slot];
-    if (!chart || chart.fingerprint !== actor.fingerprint) {
-      throw new Error(`Missing pinned definition for actor #${actor.incarnation}`);
-    }
-    return chart;
-  }
-  return [...byId.values()].map(actor => {
-    const { incarnation, parent, slot, owner } = actor;
-    const active = current.some(item => item.incarnation === incarnation);
-    const origin = parent === null ? 'Root' : `Child of #${parent} · ${slot} · ${owner ? `invoked by ${owner}` : 'spawned'}`;
-    return { definition: pinned(actor), incarnation, lifetime: active ? origin : `${origin} · ended this turn`,
-      leaves: active ? actor.value : [] };
-  });
-}
-
-export function attemptLabel({ cause }: Entry) {
-  if ('kind' in cause) return cause.kind;
-  const outer = cause.recorded;
-  const inner = outer.kind === 'deliver' ? record(outer.recorded) : outer;
-  const type = record(inner?.event)?.type;
-  if (inner?.kind === 'event' && typeof type === 'string') return type;
-  if (typeof inner?.kind !== 'string') return 'Malformed attempt';
-  return ['done', 'error', 'unknown'].includes(inner.kind) ? `Simulated ${inner.kind}` : inner.kind;
-}
-
-export function describeError(error: unknown) {
-  if (error instanceof Divergence) {
-    return `${error.message} · cause ${JSON.stringify(error.cause)} · recorded ${JSON.stringify(error.recorded)} · computed ${JSON.stringify(error.computed)}`;
-  }
-  return error instanceof Error ? error.message : 'Inspection failed';
-}
 
 export function createInspector(sources: LocalActor[]) {
   const writers = new Map(sources.map(actor => [actor.timeline, actor]));
@@ -116,7 +75,7 @@ export function createInspector(sources: LocalActor[]) {
   return {
     view, select,
     async open(file: Blob) {
-      const { actor: source, rule, previous, companion } = await openFile(file);
+      const { actor: source, rule, previous, companion } = await openFile(file, openCounterexample);
       const { timeline } = source;
       if (writers.has(timeline)) throw new Error('Timeline already open. Reload to start a new session.');
       const property = companion.properties.find(item => item.id === rule.id)!;

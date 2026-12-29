@@ -1,5 +1,6 @@
 // Lean-only. The old portable fixture is also a frozen test of archive compatibility.
 import assert from 'node:assert/strict';
+import { CryptoHasher, deepEquals } from 'bun';
 import { spawnSync } from 'node:child_process';
 import { withReprise } from '../client.mjs';
 import { canonical } from '../../../src/compiler/data.ts';
@@ -51,6 +52,13 @@ const chance = { input, attempts: [...pending,
   attempt(done(3, 1), 'stale'), attempt(done(4, 2)), attempt(done(4, 2), 'stale'),
 ] };
 const [chain] = await batch(definition, [chance]);
+// Keep exercising the original standalone driver as a wire regression, not as an independent oracle.
+const standalone = spawnSync(import.meta.dir + '/../.lake/build/bin/repriseBatch', [], {
+  input: JSON.stringify({ definition, runs: [{ input, recorded: chance.attempts.map(a => a.recorded) }] }),
+  encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024,
+});
+assert.equal(standalone.status, 0);
+assert.ok(deepEquals(JSON.parse(standalone.stdout), chain), 'standalone batch mismatch');
 verify(chance, chain, stats);
 assert.deepEqual(chain.at(-1).snapshot.actors[0].context.discards, [26]);
 
@@ -86,7 +94,7 @@ const openings = [input.red0, input.red1, input.red2, input.red3, input.blue0, -
   return { input, attempts: [attempt(place('red', tile, slot), ok ? 'accepted' : 'denied')] };
 }));
 const opened = await batch(definition, openings);
-openings.forEach((record, i) => verify(record, opened[i], stats));
+openings.forEach((record, i) => { verify(record, opened[i], stats); });
 
 // A buried trigger becomes eligible after returning the tile that covered it.
 const buried = { input: { ...input, red0: 21, red1: 22, red2: 6, red3: 7, red4: 12,
@@ -132,7 +140,7 @@ for (const player of ['red', 'blue']) {
   const deal = { redStarts: player === 'red', castles: true };
   for (const [p, first, base] of [[player, attack, offset], [other, defend, 24 - offset]]) {
     const ids = new Set([...first, ...Array.from({ length: 24 }, (_, i) => base + i)]);
-    [...ids].slice(0, 20).forEach((id, i) => deal[p + i] = id);
+    [...ids].slice(0, 20).forEach((id, i) => { deal[p + i] = id; });
   }
   const game = start(deal), attempts = [];
   function act(command) {
@@ -171,7 +179,7 @@ function journal(commands) {
 for (const chart of [legacy, machine]) {
   const archive = journal([{ op: 'create', arg: { machine: chart, bindings, input, timeline: 'castle-2' } },
     ...[...sample, sample.at(-1)].map(a => ({ op: 'portable', arg: a.recorded })), { op: 'export' }]).at(-1);
-  if (chart === legacy) assert.equal(new Bun.CryptoHasher('sha256').update(canonical(archive)).digest('hex'),
+  if (chart === legacy) assert.equal(new CryptoHasher('sha256').update(canonical(archive)).digest('hex'),
     '73e4ed158e760d2caeaf1bee2ea6bc6d5e3602b9b3dec53357c35457c1c99000');
   const id = 'sandbox';
   const effect = { timeline: 'castle-2', actor: 0, ...archive.entries[3].decision.snapshot.actors[0].pending[0] };

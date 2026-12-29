@@ -1,6 +1,7 @@
 import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 import Reprise.Proofs.Kernel
+import Reprise.Proofs.Local
 import Reprise.Proofs.Model
 import Reprise.Proofs.Mutations
 import Reprise.Proofs.Selectors
@@ -22,7 +23,8 @@ modules and recovery policy scheduler, not just selected entry points. -/
 open Lean Reprise.Recovery
 
 run_cmd do
-  let required := [``Safety.stale_or_blocked, ``Safety.admission_blocks,
+  let required := [``Reprise.Proofs.Local.skipped, ``Reprise.Proofs.Local.sameVerdict,
+    ``Reprise.Proofs.Local.sameSuccessor, ``Safety.stale_or_blocked, ``Safety.admission_blocks,
     ``Safety.completion, ``Safety.retry, ``Safety.refused, ``Safety.refused_stays,
     ``Safety.changed_forward, ``Safety.no_repeat, ``Safety.correction,
     ``Safety.resume, ``Safety.failed_mail]
@@ -42,9 +44,8 @@ run_cmd do
       if let .axiomInfo _ := decl then throwError "axiom in {mod}: {decl.name}"
       unless decl.isTheorem do continue
       checked := checked + 1
-      if mod == `Reprise.Proofs.Recovery then
-        recovery := recovery + 1
-        missing := missing.erase decl.name
+      missing := missing.erase decl.name
+      if mod == `Reprise.Proofs.Recovery then recovery := recovery + 1
       if (`Reprise.Proofs.Host).isPrefixOf mod then host := host + 1
       if (`Reprise.Proofs.Verification).isPrefixOf mod then verification := verification + 1
       if [``Reprise.Verification.Static.Order.paid, ``Reprise.Verification.Static.Order.cancelled].contains decl.name then
@@ -62,5 +63,5 @@ run_cmd do
   if verification == 0 then throwError "no verification theorems audited"
   if applications != 2 then throwError "missing Order theorem in axiom audit"
   if booking != 3 then throwError "missing Booking theorem in axiom audit"
-  unless missing.isEmpty do throwError "missing recovery theorems in axiom audit: {missing}"
+  unless missing.isEmpty do throwError "missing local or recovery theorems in axiom audit: {missing}"
   logInfo m!"Audited {checked} theorems ({host} host, {verification} verification, {recovery} recovery). Axioms: {used}."

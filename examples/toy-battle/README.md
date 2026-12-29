@@ -26,7 +26,7 @@ bun formal/lean/cedar/machine.mjs examples/toy-battle.cedar.json examples/toy-ba
 bun formal/lean/cedar/machine.mjs --check examples/toy-battle.cedar.json build/castle.machine.json examples/toy-battle.bindings.json
 ```
 
-The [private batch driver](../../formal/lean/tests/Batch.lean) decodes one trusted definition for a group of independent histories. It calls the ordinary `Core.initialize` and `Core.step`, always starting at genesis and using only its own last accepted snapshot. The client never supplies a checkpoint or an expected outcome to Lean. No JS game code runs inside the chart. All worker outcomes are recorded data. The [seeded policy](policy.mjs) uses the [oracle](oracle.mjs) and its own deterministic RNG, not native state, to choose attempts. Replay of the first game and every hundredth thereafter compares every native decision, including refusals, traces and intents. [Native tests](../../formal/lean/tests/castle.mjs) also compare the ordinary CLI and batch driver, import and replay journals, and fork with `pick` pending. A parent's worker reference is stale on its fork.
+The [typed client](../../src/lean.ts) uses the [private batch operation](../../formal/lean/Reprise/Local.lean), which decodes one trusted definition for a group of independent histories. It calls the ordinary `Core.initialize` and `Core.step`, always starting at genesis and using only its own last accepted snapshot. The client never supplies a checkpoint or an expected outcome to Lean. No JS game code runs inside the chart. All worker outcomes are recorded data. The [seeded policy](policy.mjs) uses the [oracle](oracle.mjs) and its own deterministic RNG, not native state, to choose attempts. Replay of the first game and every hundredth thereafter compares every native decision, including refusals, traces and intents. [Native tests](../../formal/lean/tests/castle.mjs) also compare the ordinary CLI and batch driver, import and replay journals, and fork with `pick` pending. A parent's worker reference is stale on its fork.
 
 A mismatch exits nonzero. The first stderr line for a failed game is a **private** JSON prefix: save only that line locally. Run `bun examples/toy-battle/native.mjs --replay path/to/failure.json` to recheck it without sampling. Use `1 SEED` to reproduce a budget failure. The 500-decision test limit is not a game rule. Neither the prefix nor the private test runner is a player API. Do not publish inputs, journals, snapshots, attempted envelopes or worker data.
 
@@ -71,7 +71,7 @@ To compare every decision, including full checkpoints, traces and intents, with 
 bun examples/toy-battle/monte-carlo.mjs --lean 30 1
 ```
 
-Both engines compile the chart and advance their own checkpoints using identical recorded inputs. Re-run a native discrepancy with `--lean 1 SEED`. The plain `--replay` command checks a prefix with TypeScript only.
+Both engines compile the chart and advance their own checkpoints using identical recorded inputs. Re-run a native discrepancy with `--lean 1 SEED`. The plain `--replay` command checks a prefix with TypeScript only. Use `--lean --replay file.json` to replay that same compact v2 recording under Lean alone, with the independent oracle. Neither option rewrites the recording for v3.
 
 ### What runs in v2
 

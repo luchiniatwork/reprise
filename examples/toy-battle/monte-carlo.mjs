@@ -29,18 +29,32 @@ function checkAttempt(previous, next, accepted) {
   }
 }
 
-export function replay(definition, { input, attempts }) {
-  let current = initialize(definition, input);
+function checkReplay({ input, attempts }, current, advance) {
   const game = start(input);
   verify(game, current);
-  for (const { recorded, accepted } of attempts) {
-    const next = step(definition, current.snapshot, recorded);
+  for (const [index, { recorded, accepted }] of attempts.entries()) {
+    const next = advance(current, recorded, index);
     checkAttempt(current, next, accepted);
     if (accepted) apply(game, command(recorded));
     verify(game, next);
     current = next;
   }
   return current;
+}
+
+export function replay(definition, record) {
+  return checkReplay(record, initialize(definition, record.input),
+    (current, recorded) => step(definition, current.snapshot, recorded));
+}
+
+export async function replayNative({ input, attempts }) {
+  const { withLean } = await import('../../src/lean.ts');
+  return withLean(async kernel => {
+    const compiled = await kernel.compile(machine, bindings);
+    assert.ok(compiled.ok, 'Invalid legacy definition');
+    const [decisions] = await kernel.batch(compiled.definition, [{ input, recorded: attempts.map(a => a.recorded) }]);
+    return checkReplay({ input, attempts }, decisions[0], (_, _recorded, index) => decisions[index + 1]);
+  });
 }
 
 function play(definition, seed, stats, maxSteps) {
@@ -118,8 +132,8 @@ export function simulate(definition, games, seed = 1, maxSteps = 500) {
 
 // Feed the same recorded ingress to both kernels, each using its own checkpoints.
 async function compareKernels(definition, games, seed) {
-  const { withReprise } = await import('../../formal/lean/client.mjs');
-  return withReprise(async native => {
+  const { withLean } = await import('../../src/lean.ts');
+  return withLean(async native => {
     const result = await native.compile(machine, bindings);
     assert.deepEqual(result, { ok: true, definition });
     const stats = counters(seed);
@@ -154,16 +168,16 @@ if (import.meta.main) {
   if (native) args.shift();
   const [count = '100', first = '1', ...extra] = args;
   try {
-    const definition = await build();
-    if (count === '--replay' && !native && args.length === 2) {
-      const result = replay(definition, await Bun.file(first).json());
+    if (count === '--replay' && args.length === 2) {
+      const record = await Bun.file(first).json();
+      const result = native ? await replayNative(record) : replay(await build(), record);
       console.log(result.projection);
     } else {
       if (extra.length || ![count, first].every(x => /^\d+$/.test(x) && Number(x) <= 0xffffffff) || !Number(count)) {
         throw new Error('Usage: bun examples/toy-battle/monte-carlo.mjs [--lean] [games [firstSeed]] | --replay file.json');
       }
       const run = native ? compareKernels : simulate;
-      const { edges: _edges, ...summary } = await run(definition, Number(count), Number(first));
+      const { edges: _edges, ...summary } = await run(await build(), Number(count), Number(first));
       console.log(JSON.stringify(summary, null, 2));
     }
   } catch (error) {

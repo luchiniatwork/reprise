@@ -1,9 +1,16 @@
 import type { Schema } from '../contract.ts';
-import { readInput } from '../core/ingress.ts';
-import type { Entry, Projection } from '../runtime.ts';
+import { readInput } from '../payload.ts';
+import type { Entry as LegacyEntry, Projection } from '../runtime.ts';
+import type { LeanEntry } from '../lean/contract.ts';
 import type { Condition } from '../verification.ts';
 import { MAX_MIB } from './file.ts';
-import { attemptLabel, describeError, type Inspector, type View } from './model.ts';
+import { attemptLabel, describeError } from './presentation.ts';
+import type { Inspector as LegacyInspector } from './model.ts';
+import type { LeanInspector } from './lean.ts';
+
+type Inspector = LegacyInspector | LeanInspector;
+type View = ReturnType<Inspector['view']>;
+type Entry = LegacyEntry | LeanEntry;
 
 // Strings are text nodes. Never interpret a recorded cause, schema, error or receipt as markup.
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, ...children: (Node | string)[]) {
@@ -114,7 +121,9 @@ function fields(form: HTMLFormElement, prefix: string, schema: Schema) {
   };
 }
 
-function submit(form: HTMLFormElement, title: string, run: () => string | undefined) {
+type Feedback = string | undefined | Promise<void>;
+
+function submit(form: HTMLFormElement, title: string, run: () => Feedback) {
   const action = el('button', title);
   action.type = 'submit';
   const error = el('small');
@@ -122,13 +131,15 @@ function submit(form: HTMLFormElement, title: string, run: () => string | undefi
   form.append(action, error);
   form.addEventListener('submit', event => {
     event.preventDefault();
-    error.textContent = run() ?? '';
+    const result = run();
+    if (result instanceof Promise) return result;
+    error.textContent = result ?? '';
   });
   return form;
 }
 
 type Focus = 'timeline' | 'history' | 'controls' | 'failure';
-type Change = (run: () => void, focus?: Focus) => string | undefined;
+type Change = (run: () => void | Entry | Promise<void | LeanEntry>, focus?: Focus) => Feedback;
 
 function controls(app: Inspector, state: View, change: Change) {
   const heading = el('h2', `Sandbox controls · ${state.timeline}`);
@@ -249,9 +260,28 @@ function failurePanel(app: Inspector, { entry, evidence, definition }: View, cha
 }
 
 export function mount(app: Inspector, main: HTMLElement, status: HTMLElement) {
+  // Leave synchronous shared-subset controls synchronous. Never issue overlapping
+  // native commands, or let a delayed response replace a newly selected timeline.
+  async function pending<T>(result: Promise<T>, done: (result: T) => void) {
+    const previous = document.activeElement;
+    main.inert = true;
+    status.textContent = 'Checking locally…';
+    try {
+      const value = await result;
+      main.inert = false;
+      done(value);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    } catch (error) {
+      main.inert = false;
+      status.textContent = describeError(error);
+      if (previous instanceof HTMLElement) previous.focus();
+    }
+  }
+
   const change: Change = (run, focus = 'history') => {
     try {
-      run();
+      const result = run();
+      if (result instanceof Promise) return pending(result, () => render(focus));
       render(focus);
     } catch (error) {
       const message = describeError(error);
@@ -320,7 +350,11 @@ export function mount(app: Inspector, main: HTMLElement, status: HTMLElement) {
       try {
         const result = app.verify(start);
         const from = start === 'genesis' ? 'genesis' : `r${point?.revision} at p${point?.position}`;
-        status.textContent = `${identity} · verified from ${from} through p${last} · ${result.entries.length} entries recomputed`;
+        const done = (value: { entries: Entry[] }) => {
+          status.textContent = `${identity} · verified from ${from} through p${last} · ${value.entries.length} entries recomputed`;
+        };
+        if (result instanceof Promise) return pending(result, done);
+        done(result);
       } catch (error) {
         status.textContent = describeError(error);
       }

@@ -62,13 +62,32 @@ function stateObligation({ when, assert }: ReturnType<typeof translated>) {
     ? { state: when.stateIn, expr: `$context.${expr.context}` } : null;
 }
 
-/** Call immediately after a fresh local search, never with a report from disk. */
-export async function prepareTargets(start: SearchStart, companion: unknown, search: Extract<SearchResult, { ok: true }>) {
-  const rules = copy(companion);
-  const { machine, definition } = await recompile(copy(start));
+type SearchIdentity = Extract<SearchResult, { ok: true }>['evidence'];
+type CheckedSearch = { evidence: SearchIdentity; results: { id: string; path: string }[] };
+
+async function validate(start: SearchStart, rules: unknown, { executionModel: model, verifierBuild }: SearchIdentity) {
+  if (model === 'lean/reprise-local/1') {
+    const { withLean } = await import('../lean.ts');
+    return withLean(async kernel => {
+      const actor = 'archive' in start ? await kernel.importJournal(start.archive) : await kernel.createActor(start);
+      const { machine, definition } = await actor.inspect();
+      const checked = await kernel.verifyJournal(await actor.export(), rules, verifierBuild);
+      requireData(checked.ok, 'Invalid proof companion');
+      const { machine: name, profile, fingerprint, artifactDigest, propertiesDigest, semantics } = checked.evidence;
+      return { machine, definition, identity: { machine: name, profile, fingerprint, artifactDigest, propertiesDigest, semantics } };
+    });
+  }
+  requireData(model === 'typescript/reprise-local/1', 'Unsupported proof execution model');
+  const { machine, definition } = await recompile(start);
   const compiled = await compileProperties(definition, rules);
   requireData(compiled.ok, 'Invalid proof companion');
-  const { identity } = compiled.program;
+  return { machine, definition, identity: compiled.program.identity };
+}
+
+/** Call immediately after a fresh local search, never with a report from disk. */
+export async function prepareTargets(start: SearchStart, companion: unknown, search: CheckedSearch) {
+  const rules = copy(companion);
+  const { machine, definition, identity } = await validate(copy(start), rules, search.evidence);
   const { semantics } = identity;
   matchIdentity(identity, search.evidence);
   const { properties } = rules as Companion;

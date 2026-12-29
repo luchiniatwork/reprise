@@ -1,6 +1,6 @@
 // Trusted build step only. No expression parsing, rewriting or evaluation on replay.
 import { canonical, fail, Invalid, pointer } from '../../../src/compiler/data.ts';
-import { withReprise } from '../client.mjs';
+import { withLean } from '../../../src/lean.ts';
 import { cedar, parser } from './author.mjs';
 
 function expression(value, path) {
@@ -92,7 +92,7 @@ if (import.meta.main) {
   }
   const input = await read(source);
   const bindings = args.length ? await read(args[0]) : undefined;
-  const result = await withReprise(kernel => author(kernel, input, bindings));
+  const result = await withLean(kernel => author(kernel, input, bindings));
   if (!result.ok) {
     console.error(JSON.stringify(result.diagnostics));
     process.exitCode = 1;

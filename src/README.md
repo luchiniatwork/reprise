@@ -7,6 +7,41 @@
 
 Treat arguments as immutable. Use trusted definitions and their own snapshots; checking a fingerprint does not authenticate a checkpoint. The projection exposes active paths, tags and the declared view, not pending work or private context. It cannot resume execution.
 
+## Run a private Lean session
+
+In the [pinned shell](../formal/lean/README.md#build-and-check), run these commands from the repository root:
+
+```sh
+bun formal/lean/cedar/prepare.mjs
+(cd formal/lean && lake build --wfail && lake build reprise --wfail)
+bun examples/local.mjs --lean
+export VERIFIER_BUILD="$(git rev-parse HEAD):bun$(bun --version):lean$(lean -V)"
+bun scripts/verify.mjs --lean --demo order
+bun scripts/verify.mjs --lean --require-proof --demo order
+```
+
+The [typed client](lean.ts) owns one child per callback, not an HTTP server. Use a trusted checkout and executable environment with GNU `sha256sum`. Supply lowered machines and matching bindings, not Cedar source files. Check capabilities before using a new feature. Await **each** operation before the next, including across actors. Subscribe synchronously; an accepted write notifies observers before its promise resolves. Read the initial projection separately. Do not share handles across sessions.
+
+```ts
+import { withLean } from './src/lean.ts';
+import machine from './examples/medals.machine.json';
+
+await withLean(async client => {
+  const original = await client.createActor({ machine, timeline: 'review', input: {} });
+  await original.send({ type: 'COUNT', minimum: 2 });
+  const saved = await original.export();
+  await original.close();
+  const reader = await client.importJournal(saved);
+  const point = await reader.at(0);
+  await reader.replay({ from: point });
+  const alternative = await reader.fork(0, 'alternative');
+  await alternative.send({ type: 'COUNT', minimum: 3 });
+  console.log((await reader.getSnapshot())?.view.total, (await alternative.getSnapshot())?.view.total); // 16 12
+});
+```
+
+For trusted low-level callers the session also exposes async `compile`, `initialize`, `step` and `batch`. Prefer writers for correlation, replay and forks. Use `actor.eventTypes(revision)` for structural candidates, not authority to send. Call `client.verifyJournal`, `client.searchProperties` and `client.openCounterexample` with the arguments described below. The Lean witness reader has no write methods. Fork before changing input. Keep private errors, snapshots, receipts and archives off the public protocol. See the [compatibility matrix](../docs/typescript-engine.md#consumer-inventory-and-support-window) before moving other consumers.
+
 ## Actors and virtual time
 
 Every machine uses `format: "statechart/1"` and the same entry points. A machine’s business `version` never selects semantics. For example, use the [parallel chart](../specs/extended.md#source-and-graph) to finish both regions at tick 5:
@@ -173,7 +208,7 @@ Only exit **0** passes: every supplied rule has a fresh Lean-checked application
 
 - [Inductive proofs](../formal/lean/Invariants.md): required ID reads and `stateIn` implying `not` of `eq` between a context field and null. Flat single-root charts only, with unguarded plain edges, at most one singleton patch per transition and isolated worker waits with success and error handlers. No nested states, entry or exit actions, internal events, history, timers or children. Insufficient facts after 32 proposal passes cannot earn a proof.
 - [Static proofs](../formal/lean/Static.md#semantics-and-eligibility): one root, ordinary and compound states, top-level finals, unconditional exact event handlers with plain targets (including aliases and inheritance). Combine `stateIn`, `previouslyIn`, `previouslyAccepted` and booleans. Guards, actions, workers, timers, parallelism, data comparisons and other unsupported constructs cannot earn a static proof.
-- `evidence`, `searchStatus`, `observations` and `triggers` describe **only** bounded TypeScript testing. `proofEvidence` and each `proof` identify the [checked application](../specs/verification.md#local-proof-required-gate). The theorem does not certify TypeScript, compiler correctness, successful sample initialization or external effects.
+- `evidence`, `searchStatus`, `observations` and `triggers` describe **only** bounded testing by the selected kernel. `proofEvidence` and each `proof` identify the [checked application](../specs/verification.md#local-proof-required-gate). The theorem does not certify TypeScript, compiler correctness, successful sample initialization or external effects.
 - Exit **1** requires a replayed violation. Exit **3** means incomplete proof: unsupported input, no proposal within 32 points, open obligations or resource limit. Try a smaller chart or reproduce a suspected failure with more samples; more samples cannot prove a rule. Exit **2** means an error, including absent tools, invalid requests or proof/replay contradictions. See the [driver and limits](../formal/lean/Static.md#local-driver-and-limits).
 
 ## Inspect a timeline

@@ -1,10 +1,8 @@
-import { openCounterexample } from '../verification.ts';
-
 export const MAX_MIB = 2;
 
 // JSON.parse checks the grammar but loses duplicate members and rounds numbers.
 // Check those tokens too, including differently escaped spellings of the same key.
-function parseAndVerify(text: string) {
+function parseAndVerify<T>(text: string, verify: (value: unknown) => Promise<T>) {
   const value = JSON.parse(text);
   const levels: Set<string>[] = [];
   for (const [token] of text.matchAll(/"(?:[^"\\]|\\[\s\S])*"\s*:?|[{}[\]]|-?\d[\d.eE+-]*/g)) {
@@ -18,14 +16,14 @@ function parseAndVerify(text: string) {
       keys.add(key);
     } else if (token[0] !== '"' && !/^-?\d+$/.test(token)) throw new Error('Expected an integer literal');
   }
-  return openCounterexample(value);
+  return verify(value);
 }
 
-export async function openFile(file: Blob) {
+export async function openFile<T>(file: Blob, verify: (value: unknown) => Promise<T>) {
   if (file.size > MAX_MIB * 1024 * 1024) throw new Error(`Choose a file no larger than ${MAX_MIB} MiB.`);
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
-    return await parseAndVerify(text);
+    return await parseAndVerify(text, verify);
   } catch {
     // Even syntax, compilation and divergence diagnostics can contain private data.
     throw new Error('Could not verify this file. Choose a trusted counterexample JSON file from --witness.');

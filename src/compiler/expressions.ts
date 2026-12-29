@@ -1,21 +1,11 @@
 import { EXPRESSION_LIMIT, VECTOR_LIMIT, type Context, type Expression, type Expressions,
-  type FieldType, type Guard, type Operation, type Scalar, type Value, type Schema } from '../contract.ts';
+  type FieldType, type Guard, type Operation, type Schema } from '../contract.ts';
 import { checked, fail, list, members, pointer, record } from './data.ts';
 
-export type Scopes = Record<string, Schema>;
+import { fits } from '../payload.ts';
+export { fits };
 
-export function fits(value: unknown, type: Exclude<FieldType, 'integers'>): value is Scalar;
-export function fits(value: unknown, type: FieldType): value is Value;
-export function fits(value: unknown, type: FieldType): value is Value {
-  if (value === null) return type.endsWith('?');
-  switch (type) {
-    case 'integers': return Array.isArray(value) && value.length <= VECTOR_LIMIT && value.every(Number.isSafeInteger);
-    case 'integer': case 'integer?': return Number.isSafeInteger(value);
-    case 'boolean': case 'boolean?': return typeof value === 'boolean';
-    case 'string': case 'string?': return typeof value === 'string' && !/[\uD800-\uDFFF]/u.test(value);
-    case 'id': case 'id?': return typeof value === 'string' && value.length > 0 && !/[\uD800-\uDFFF]/u.test(value);
-  }
-}
+export type Scopes = Record<string, Schema>;
 
 export function reference(value: string, path: string, scopes: Scopes): FieldType {
   if (!value.startsWith('$')) fail('reference', path, 'Expected a field reference');

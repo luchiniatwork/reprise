@@ -1,7 +1,7 @@
 // Trusted local simulation only. The oracle and seeded policy select test inputs;
 // only the native compiler and Core produce the decisions checked below.
 import assert from 'node:assert/strict';
-import { withReprise } from '../../formal/lean/client.mjs';
+import { withLean } from '../../src/lean.ts';
 import { author } from '../../formal/lean/cedar/machine.mjs';
 import source from '../toy-battle.cedar.json';
 import bindings from '../toy-battle.bindings.json';
@@ -10,7 +10,7 @@ import { apply, legal, start, strength } from './oracle.mjs';
 import { choose, command, deal, event, probe, random } from './policy.mjs';
 
 export async function build(chart = source) {
-  const result = await withReprise(k => author(k, chart, bindings));
+  const result = await withLean(k => author(k, chart, bindings));
   assert.ok(result.ok, JSON.stringify(result.diagnostics));
   return result;
 }
@@ -19,15 +19,7 @@ export async function build(chart = source) {
 // phases, legal lists or oracle checkpoints go to the native process.
 export async function batch(definition, records) {
   const runs = records.map(({ input, attempts }) => ({ input, recorded: attempts.map(a => a.recorded) }));
-  const binary = import.meta.dir + '/../../formal/lean/.lake/build/bin/repriseBatch';
-  const child = Bun.spawn([binary], {
-    stdin: new Blob([JSON.stringify({ definition, runs })]), stdout: 'pipe', stderr: 'inherit',
-  });
-  const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-  assert.equal(code, 0, 'native batch failed');
-  const lines = output.trimEnd().split('\n');
-  assert.equal(lines.length, records.length, 'incomplete native batch');
-  return lines.map(line => JSON.parse(line));
+  return withLean(k => k.batch(definition, runs));
 }
 
 const opponent = player => player === 'red' ? 'blue' : 'red';

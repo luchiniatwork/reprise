@@ -1,10 +1,11 @@
 // Explanations for people, not a second verifier. Report pointers and schema
 // types only; never render literal assignments, payloads or evaluated values.
 import type { Definition, Edge, Expression } from '../contract.ts';
+import type { LeanDefinition } from '../lean/contract.ts';
 import { pointer, type Raw } from '../compiler/data.ts';
 import type { Entry } from '../runtime.ts';
 
-function reference(value: Expression) {
+function reference(value: unknown) {
   return typeof value === 'string' && value.startsWith('$') && !value.startsWith('$$')
     ? value.slice(1).split('.') : null;
 }
@@ -17,7 +18,7 @@ function assignment(machine: unknown, transition: string, index: number, field: 
   return pointer(Array.isArray(at.assign) ? `${path}/${index}` : path, field);
 }
 
-function origin(d: Definition, edge: Edge, expr: Expression) {
+function origin(d: Definition | LeanDefinition, edge: Pick<Edge, 'source' | 'event'>, expr: unknown) {
   const source = reference(expr);
   if (!source) return { kind: expr === null ? 'clear' : 'literal' };
   const [kind, field] = source;
@@ -37,7 +38,7 @@ function origin(d: Definition, edge: Edge, expr: Expression) {
 
 // Structural facts: source of the field, transition writes and direct incoming
 // branches (including retries). Only a checked proof can establish closure.
-export function derivation(machine: unknown, d: Definition, state: string, expr: Expression) {
+export function derivation(machine: unknown, d: Definition | LeanDefinition, state: string, expr: Expression) {
   const at = d.sourceMap[state];
   const source = reference(expr);
   if (!source) return { state: at, kind: 'literal' };

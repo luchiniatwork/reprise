@@ -1,5 +1,6 @@
 import Reprise.Compiler
 import Reprise.Core.Request
+import Reprise.Local
 
 open Lean
 namespace Reprise.Bridge
@@ -25,13 +26,17 @@ def dispatch (request : Json) : IO (Except String Json) := do
     return (Core.handleRequest request).map toJson
   | _ => return .error "missing or unsupported operation"
 
-def respond (line : String) : IO String := do
+def respondWith (session : Option (IO.Ref Local.Session)) (line : String) : IO String := do
   let reply ← match Json.parse line with
-    | .ok request => dispatch request
+    | .ok request => match session, J.field? request "op" with
+      | some s, some (.str "local") => Local.dispatch s request
+      | _, _ => dispatch request
     | .error _ => pure (.error "invalid JSON")
   let body := match reply with
     | .ok result => ("result", result)
     | .error message => ("error", Json.str message)
   return (Json.mkObj [("v", toJson 1), body]).compress
+
+def respond := respondWith none
 
 end Reprise.Bridge

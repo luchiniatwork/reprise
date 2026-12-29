@@ -1,6 +1,6 @@
 # Verify a machine
 
-Use a [companion file](../../specs/verification.md#companion) to check a business rule without turning it into a guard. Or infer required ID checks from worker invocations and bindings without a rule file. Neither changes the machine, journal or decisions. **Start with Bun.** Lean is optional unless you require a proof.
+Use a [companion file](../../specs/verification.md#companion) to check a business rule without turning it into a guard. Or infer required ID checks from worker invocations and bindings without a rule file. Neither changes the machine, journal or decisions. **Start with Bun.** Lean is optional for shared-subset bounded checks. After the [native setup](../../src/README.md#run-a-private-lean-session), use `--lean` first on the same CLI for companion checks, including the optional proof gate. Use the default path for `--requests`. Do not send a Lean-only witness to the static inspector.
 
 ## Find an unpaid shipment
 
