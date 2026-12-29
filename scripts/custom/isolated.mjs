@@ -7,9 +7,9 @@ import { canonical } from '../../src/compiler/data.ts';
 import { fingerprint } from '../../src/compiler/definition.ts';
 import { requireData } from '../../src/runtime/decision.ts';
 import { checkedOutput } from '../verify-proof.mjs';
+import { offlineInputs, supportSource } from './inventory.mjs';
 
 const repo = resolve(import.meta.dir, '../..');
-const leanRoot = join(repo, 'formal/lean');
 const source = (dir, file) => {
   const path = join(dir, file);
   const stat = lstatSync(path);
@@ -30,7 +30,15 @@ import Reprise.Custom.Audit
 // Stage the transitive Reprise sources, not host, bridge or development files.
 // A missing edge cannot pull in other code: Lake sees only this fresh tree.
 function library(modules) {
-  const files = read(leanRoot, ['lakefile.toml', 'lake-manifest.json', 'lean-toolchain']);
+  // Independently reconstructed prerequisites, not approval of the build.
+  // Check before inspection, the fresh build and each consumer recheck.
+  const files = offlineInputs(repo, {
+    lake: '80dc4d34a62493ca08495dc951fed8972e618a508410ced05d31809245c2c3a7',
+    recipe: '30f15903055160422b0655705a2cba1b5e62276de37e98c342c5e43bbcda585f',
+    manifest: '7946480c8a52255917c851a59b6818531090ddc17260c851ccc592cd8efc13b3',
+    sources: 'af906f4b3a1cf4ae2a9c14c5af262ede9e7c7f80f289f69e0e4999e6a060560c',
+  });
+  for (const file of ['lakefile.toml', 'lean-toolchain']) files[file] = supportSource(repo, file);
   // Async elaboration can reserve an extra GiB of address space per waiting
   // task even with LEAN_NUM_THREADS=2. Pin the same limits for support builds.
   files['lakefile.toml'] = `moreLeanArgs = ${JSON.stringify(leanFlags)}\n${files['lakefile.toml']}`;
@@ -38,16 +46,10 @@ function library(modules) {
     requireData(/^Reprise(\.[A-Za-z0-9_]+)+$/.test(name), 'Bad support module');
     const path = name.replaceAll('.', '/') + '.lean';
     if (Object.hasOwn(files, path)) return;
-    files[path] = source(leanRoot, path);
+    files[path] = supportSource(repo, path);
     for (const [, dependency] of files[path].matchAll(/^import (Reprise\.[A-Za-z0-9_.]+)$/gm)) visit(dependency);
   }
   modules.forEach(visit);
-  // Cedar and Batteries are staged sources, not an inherited LEAN_PATH.
-  // Bind the bytes to the same independently reviewed support digest.
-  for (const file of new Bun.Glob('cedar/vendor/**/*.lean').scanSync({ cwd: leanRoot, onlyFiles: true })) {
-    requireData(/^cedar\/vendor\/(Cedar|Batteries)\/[a-zA-Z0-9_/]+\.lean$/.test(file), 'Unexpected Cedar source');
-    files[file] = source(leanRoot, file);
-  }
   return files;
 }
 
@@ -79,7 +81,8 @@ export async function snapshot(registration) {
     toolchainDigest: await digest({ tools, ...read(repo, ['flake.nix', 'flake.lock', 'package.json', 'bun.lock']) }),
     packageDigest: await digest(files), statementDigest: await fingerprint(files['Statement.lean']),
     observerDigest: await fingerprint(source(repo, observer)),
-    driverDigest: await digest({ launcher, ...read(repo, ['scripts/custom/isolated.mjs', 'scripts/verify-custom.mjs',
+    driverDigest: await digest({ launcher, ...read(repo, ['scripts/custom/isolated.mjs',
+      'scripts/custom/inventory.mjs', 'scripts/verify-custom.mjs',
       'scripts/verify-proof.mjs', 'scripts/verify-summary.mjs']) }),
   };
   return { modules, support, files, launcher, tools, pins };

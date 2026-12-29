@@ -22,6 +22,43 @@ and [driver](../../scripts/verify-custom.mjs) before use. Even opening Lean
 sources in an editor can run code. Use an isolated account or VM with no
 credentials, production services, agent forwarding or sensitive mounts.
 
+A clean clone is **not sufficient**. Disable automatic editor, language
+server and build startup before opening the checkout. Provision the following
+ignored inputs separately, on a trusted immutable tree, before inspection or
+verification. Neither command downloads dependencies, repairs the inventory
+or accepts new hashes from the local preparation manifest.
+
+- Supply `formal/lean/lake-manifest.json`, the 139-byte Lake 1.3.0 manifest
+  for this project with no packages, raw SHA-256
+  `80dc4d34a62493ca08495dc951fed8972e618a508410ced05d31809245c2c3a7`.
+- Supply `formal/lean/cedar/vendor/` from a separate clean preparation using
+  the [reviewed recipe](cedar/prepare.mjs), raw SHA-256
+  `30f15903055160422b0655705a2cba1b5e62276de37e98c342c5e43bbcda585f`.
+  Independently check both archive revisions and digests, the three import
+  insertions, and the closure of `Cedar.Spec.Evaluator` and
+  `Cedar.Validation.Typechecker`. Do not use the recipe's existing-directory
+  shortcut as a check. Require all 43 Cedar and 33 Batteries sources, three
+  license/notice files and the exact generated `manifest.json`.
+
+The [offline check](../../scripts/custom/inventory.mjs) uses fixed digests
+in the [driver](../../scripts/custom/isolated.mjs). To reproduce them, hash
+compact UTF-8 JSON with sorted keys and no trailing newline:
+
+- `manifest`: `{files, version}`, mapping every emitted relative path except
+  `manifest.json` to its raw SHA-256 in lowercase hex, with the recipe's raw
+  SHA-256 as `version`. The on-disk file must separately match the recipe's
+  pretty printing and emission order.
+- `sources`: the map from `cedar/vendor/`-prefixed paths to exact patched
+  UTF-8 source text (816,421 source bytes). Only these vendor files enter
+  `supportDigest` and the staged library, alongside the checked Lake inputs,
+  toolchain file and selected Reprise sources.
+
+An absent, altered, partial, extra or linked inventory fails before candidate
+pins or an isolated build (exit 2). The driver checks the snapshot again for
+each consumer. The helper is part of `driverDigest`. These checks do not
+approve the lock, authenticate host imports or protect against concurrent
+writers or mount changes. Protect the checkout and environment independently.
+
 The checked-in tool pin is for the repository's **x86_64-linux** Nix shell.
 Provision the shell and store inputs first. Require `/usr/bin/prlimit` and
 `/usr/bin/bwrap` with unprivileged user namespaces, network isolation and
@@ -136,7 +173,9 @@ exit as proof. A failed check does not refute the rule.
    The observer must return `{observations, triggers, firstFailure}` with only
    reviewed, redacted pointers and counters. Compare every ordered publication
    **before** updating history. Never presume a failed turn produced an intent.
-6. **Review upgrades.** Run `bun scripts/verify-custom.mjs --inspect-pins --trusted notice`
+6. **Review upgrades.** Only after separate authorization and independent
+   review of the offline inputs, run
+   `bun scripts/verify-custom.mjs --inspect-pins --trusted notice`
    to print candidate identities without building a consumer. Compare the
    exact changes with the protected lock; never automatically bless the
    output. Change the support namespace and semantics for incompatible API
@@ -189,7 +228,17 @@ correct ID does not mean inventory accepted anything or the email arrived.
 
 ## Focused checks
 
-From the repository root on the same trusted Linux host:
+The [synthetic inventory checks](../../scripts/custom/check-boundaries.mjs)
+use temporary fixtures only. They do not import the driver, registration or
+consumer. Run them explicitly with pinned Bun in an editor-free environment:
+
+```sh
+bun scripts/custom/check-boundaries.mjs
+```
+
+These checks do not validate actual dependencies, Lean, isolation or pins.
+The following live checks remain blocked without separate review and explicit
+authorization. From the repository root on the same trusted Linux host:
 
 ```sh
 LEAN_NUM_THREADS=2 nix develop --no-update-lock-file --command bun formal/lean/tests/custom.mjs
