@@ -8,6 +8,7 @@ import { fingerprint } from '../../src/compiler/definition.ts';
 import { requireData } from '../../src/runtime/decision.ts';
 import { checkedOutput } from '../verify-proof.mjs';
 import { offlineInputs, supportSource } from './inventory.mjs';
+import { compilerOutcome } from './outcome.mjs';
 
 const repo = resolve(import.meta.dir, '../..');
 const source = (dir, file) => {
@@ -82,7 +83,7 @@ export async function snapshot(registration) {
     packageDigest: await digest(files), statementDigest: await fingerprint(files['Statement.lean']),
     observerDigest: await fingerprint(source(repo, observer)),
     driverDigest: await digest({ launcher, ...read(repo, ['scripts/custom/isolated.mjs',
-      'scripts/custom/inventory.mjs', 'scripts/verify-custom.mjs',
+      'scripts/custom/inventory.mjs', 'scripts/custom/outcome.mjs', 'scripts/verify-custom.mjs',
       'scripts/verify-proof.mjs', 'scripts/verify-summary.mjs']) }),
   };
   return { modules, support, files, launcher, tools, pins };
@@ -162,12 +163,14 @@ export async function withLibrary(registration, approved, run) {
       for (const name of ['Statement', 'Proof']) {
         const file = `${name}.lean`;
         stage(dir, { [file]: files[file] });
-        const result = exec({ binary: true, args: ['--run', '/Build.lean', file], mounts: [
-          ...support, ...ro(join(dir, 'Build.lean'), '/Build.lean'), ...ro(join(dir, file), `/work/${file}`),
-          ...(name === 'Proof' ? ro(statement, '/review/Statement.olean') : []),
-        ] });
-        if (!ok(result) || !result.stdout.length) return { status: 'Unknown', reason: `${name.toLowerCase()}-build-failed` };
-        stage(dir, { [`${name}.olean`]: result.stdout });
+        const { object, unknown } = compilerOutcome(name, () => exec({
+          binary: true, args: ['--run', '/Build.lean', file], mounts: [
+            ...support, ...ro(join(dir, 'Build.lean'), '/Build.lean'), ...ro(join(dir, file), `/work/${file}`),
+            ...(name === 'Proof' ? ro(statement, '/review/Statement.olean') : []),
+          ],
+        }));
+        if (unknown) return unknown;
+        stage(dir, { [`${name}.olean`]: object });
       }
       // Different namespace. No proof module on LEAN_PATH; read declarations as
       // data, not commands, and recheck them in the independent environment.

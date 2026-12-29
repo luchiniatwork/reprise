@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { offlineInputs, supportSource } from './inventory.mjs';
+import { offlineInputs, supportSource, verifyManifest } from './inventory.mjs';
+import { compilerOutcome } from './outcome.mjs';
 
 const secret = 'private-fixture-value';
 const lake = 'synthetic Lake manifest\n';
@@ -31,8 +32,8 @@ const put = (path, data) => {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, data);
 };
-function denied(action) {
-  assert.throws(action, error => error.message === 'Invalid offline inputs' && !error.cause &&
+function denied(action, message = 'Invalid offline inputs') {
+  assert.throws(action, error => error.message === message && !error.cause &&
     !String(error.stack).includes(secret) && !JSON.stringify(error).includes(secret));
 }
 
@@ -106,16 +107,26 @@ for (const name of Object.keys(fixture)) {
   invalid(f => put(f.path(name), secret));
   invalid(f => { put(f.path(name), secret); f.manifest.files[name] = hash(secret); f.save(); });
 }
+// Exercise the production pre-read boundary alone: no tree, path or file
+// access. Give each case the matching map digest and exact serialization.
+function validate(files) {
+  const manifest = { version: hash(recipe), files };
+  return verifyManifest(JSON.stringify(manifest, null, 2), manifest.version, identity(manifest));
+}
+const valid = { [shim]: hash(secret) };
+assert.deepEqual(validate(valid), { names: [shim], files: valid });
 for (const name of ['../' + secret, '/absolute', 'Cedar/../../escape.lean', 'Cedar\\Bad.lean', 'Cedar//Bad.lean',
   'Cedar/./Bad.lean', 'Cedar/Bad.lean\n', 'Cedar/Bad\0.lean', 'manifest.json', '__proto__']) {
-  // Only corrupt JSON, never materialize these names. Even with a matching
-  // synthetic map digest, unsafe names are not inventory paths.
-  invalid(f => {
-    Object.defineProperty(f.manifest.files, name, { value: hash(secret), enumerable: true });
-    f.expected.manifest = identity(f.manifest);
-    f.save();
-  });
+  denied(() => validate({ [name]: hash(secret) }));
 }
+for (const value of [null, 0, secret, [hash(secret)], { nested: [[hash(secret)]] }]) {
+  denied(() => validate({ [shim]: value }));
+}
+const raw = JSON.stringify({ version: hash(recipe), files: valid }, null, 2);
+const digest = identity({ version: hash(recipe), files: valid });
+denied(() => verifyManifest(raw, hash(recipe), hash(secret)));
+denied(() => verifyManifest(raw + '\n', hash(recipe), digest));
+denied(() => verifyManifest(raw.replace('{\n', '{\n  "files": {},\n'), hash(recipe), digest));
 for (const name of ['.hidden', 'X.olean', 'Cedar/Extra.lean', 'Cedar/Spec/.hidden', 'unlisted/LICENSE']) {
   invalid(f => put(f.path(name), secret));
 }
@@ -151,6 +162,77 @@ for (const name of [evaluator, typechecker, shared, shim]) {
   invalid(() => {}, files);
 }
 invalid(() => {}, { ...fixture, 'Cedar/Unused.lean': '-- extra\n' });
-invalid(() => {}, { ...fixture, [shim]: Buffer.from([0xff]) });
 invalid(() => {}, { ...fixture, [shim]: 'import Batteries.Missing\n' });
+// A lossy decoder would produce exactly the accepted control's source map.
+// Change only the raw bytes and their inventory identities, not that map.
+const lossy = { ...fixture, [shim]: '\ufffd' };
+setup(f => assert.equal(f.read()[`cedar/vendor/${shim}`], '\ufffd'), lossy);
+invalid(f => {
+  const malformed = Buffer.from([0xff]);
+  put(f.path(shim), malformed);
+  f.manifest.files[shim] = hash(malformed);
+  f.expected.manifest = identity(f.manifest);
+  f.save();
+}, lossy);
 console.log('PASS synthetic offline inventory and support source checks');
+
+// Simulate the synchronous binary launch boundary, never a proof verdict.
+const empty = Buffer.alloc(0);
+const opaque = Buffer.from([0, 255, 10, 0, 128]);
+const diagnostic = Buffer.from(secret);
+const success = { status: 0, signal: null, stdout: opaque, stderr: empty };
+const ambiguous = { status: 1, signal: null, stdout: empty, stderr: empty };
+const oversized = Buffer.alloc(16 * 1024 * 1024 + 1);
+const limit = oversized.subarray(0, -1);
+const failure = action => denied(action, 'Isolation or tools unavailable');
+for (const stage of ['statement', 'Proof.lean', secret, null]) {
+  let called = false;
+  failure(() => compilerOutcome(stage, () => { called = true; return success; }));
+  assert.equal(called, false);
+}
+for (const [stage, reason] of [['Statement', 'statement-build-failed'], ['Proof', 'proof-build-failed']]) {
+  const finish = result => compilerOutcome(stage, () => result);
+  const failed = result => failure(() => finish(result));
+  const unknown = { unknown: { status: 'Unknown', reason } };
+  assert.deepEqual(finish(success), { object: opaque });
+  assert.equal(finish({ ...success, stdout: limit }).object, limit);
+  const fake = Buffer.from('{"status":"Proved"}');
+  assert.deepEqual(finish({ ...success, stdout: fake }), { object: fake });
+  // A valid nonzero status alone cannot identify a signal or its origin.
+  for (const status of [1, 2, 42, 124, 126, 127, 137, 152, 255]) {
+    assert.deepEqual(finish({ ...ambiguous, status }), unknown);
+    assert.deepEqual(finish({ ...ambiguous, status, stderr: diagnostic }), unknown);
+  }
+  assert.deepEqual(finish({ ...ambiguous, stderr: limit }), unknown);
+  for (const result of [null, undefined, {}, secret, Object.assign([], success), Object.create(ambiguous)]) failed(result);
+  // Real Buffer instances with inconsistent metadata, not just array-like objects.
+  for (const length of [-1, 0.5, 2, NaN]) {
+    const invalidCount = Object.defineProperty(Buffer.alloc(1), 'length', { value: length });
+    assert(Buffer.isBuffer(invalidCount));
+    failed({ ...success, stdout: invalidCount });
+    failed({ ...ambiguous, stderr: invalidCount });
+  }
+  failed({ ...success, stdout: empty });
+  failed({ ...success, stderr: diagnostic });
+  failed({ ...ambiguous, stdout: opaque });
+  for (const base of [ambiguous, success]) {
+    for (const key of ['status', 'stdout', 'stderr']) {
+      const result = { ...base };
+      delete result[key];
+      failed(result);
+    }
+    for (const status of [null, undefined, false, '0', -1, 0.5, 256, Infinity, NaN]) failed({ ...base, status });
+    for (const signal of ['SIGKILL', 'SIGTERM', 'SIGXCPU', 'SIGXFSZ', 'SIGSEGV', 9, '']) failed({ ...base, signal });
+    for (const code of ['EAGAIN', 'ENOENT', 'EACCES', 'ENOMEM', 'EMFILE', 'ETIMEDOUT', 'ENOBUFS', 'EPIPE']) {
+      const error = Object.assign(new Error(secret), { code });
+      failed({ ...base, error });
+      failure(() => compilerOutcome(stage, () => { throw error; }));
+    }
+    for (const stream of [null, undefined, '', secret, [], new Uint8Array(1), oversized,
+      { length: -1 }, { length: 0.5 }, { length: 0 }, { length: 1, byteLength: 1 }]) {
+      failed({ ...base, stdout: stream });
+      failed({ ...base, stderr: stream });
+    }
+  }
+}
+console.log('PASS synthetic Statement and Proof outer failure checks');

@@ -69,16 +69,28 @@ function checkTree(root, names) {
   }
 }
 
-function inventory(root, version, expected) {
-  const raw = text(bytes(join(root, 'manifest.json')));
-  const { files } = JSON.parse(raw);
+// Pure preflight: do not pretty-print nested input or use any listed paths
+// before validating the flat map, its independent digest and exact encoding.
+export function verifyManifest(raw, version, digest) {
+  let files;
+  try {
+    files = JSON.parse(raw)?.files;
+  } catch {
+    throw new Error('Invalid offline inputs');
+  }
   check(files && typeof files === 'object' && !Array.isArray(files));
-  check(raw === JSON.stringify({ version, files }, null, 2)); // no duplicates or other fields
   const names = Object.keys(files).sort();
   check(names.every(name => (moduleName.test(name) || notices.includes(name)) &&
     typeof files[name] === 'string' && /^[0-9a-f]{64}$/.test(files[name])));
   const ordered = Object.fromEntries(names.map(name => [name, files[name]]));
-  check(sha(JSON.stringify({ files: ordered, version })) === expected.manifest);
+  check(sha(JSON.stringify({ files: ordered, version })) === digest);
+  check(raw === JSON.stringify({ version, files }, null, 2)); // no duplicates or other fields
+  return { files, names };
+}
+
+function inventory(root, version, expected) {
+  const raw = text(bytes(join(root, 'manifest.json')));
+  const { files, names } = verifyManifest(raw, version, expected.manifest);
   checkTree(root, names);
 
   const sources = {};

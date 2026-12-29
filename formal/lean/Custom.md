@@ -46,8 +46,10 @@ compact UTF-8 JSON with sorted keys and no trailing newline:
 
 - `manifest`: `{files, version}`, mapping every emitted relative path except
   `manifest.json` to its raw SHA-256 in lowercase hex, with the recipe's raw
-  SHA-256 as `version`. The on-disk file must separately match the recipe's
-  pretty printing and emission order.
+  SHA-256 as `version`. Check the path grammar, scalar digests and complete
+  map identity before pretty printing. Require the exact on-disk format
+  before using listed paths and verify the recipe's emission order when
+  replaying the import closure in memory.
 - `sources`: the map from `cedar/vendor/`-prefixed paths to exact patched
   UTF-8 source text (816,421 source bytes). Only these vendor files enter
   `supportDigest` and the staged library, alongside the checked Lake inputs,
@@ -121,6 +123,21 @@ different target without an observed failure or an uncompiled proof. Exit 2
 means invalid input, unavailable isolation or tools, stale pins, audit failure,
 contradictory evidence or other verification error. Do not treat any nonzero
 exit as proof. A failed check does not refute the rule.
+
+At both Statement and Proof, the [launch result check](../../scripts/custom/outcome.mjs)
+rejects thrown or returned spawn errors (including reported timeouts and
+buffer overflow), signals, missing or invalid exit status, missing or
+nonbinary streams and either stream over 16 MiB. A successful exit requires
+nonempty stdout and empty stderr. A failed exit must not supply object bytes.
+These definite failures give exit 2 before printing a report or writing a
+witness, even with a reproduced violation. The helper is in `driverDigest`.
+
+**Remaining ambiguity:** With no separate failure, a nonzero exit and empty
+stdout still give `statement-build-failed` or `proof-build-failed` (**Unknown**),
+with or without stderr. This includes ordinary source rejection, but a late
+sandbox, import or compiler resource failure can look the same. Do not infer
+the cause from a number or diagnostic text. Only the independent audit below
+can establish the custom proof; the launch check passes on opaque bytes only.
 
 ## Write and review an extension
 
@@ -228,9 +245,10 @@ correct ID does not mean inventory accepted anything or the email arrived.
 
 ## Focused checks
 
-The [synthetic inventory checks](../../scripts/custom/check-boundaries.mjs)
-use temporary fixtures only. They do not import the driver, registration or
-consumer. Run them explicitly with pinned Bun in an editor-free environment:
+The [synthetic boundary checks](../../scripts/custom/check-boundaries.mjs)
+use temporary inventory fixtures and simulated launch results for both
+stages. They do not import the driver, registration or consumer. Run them
+explicitly with pinned Bun in an editor-free environment:
 
 ```sh
 bun scripts/custom/check-boundaries.mjs
