@@ -22,7 +22,7 @@ The first search is **Bounded**, not a proof. Follow the [machine verification g
 
 ## Stress-test a game
 
-Run `bun examples/toy-battle/monte-carlo.mjs 100 1` to play 100 seeded [Toy Battle: Castle Field](examples/toy-battle/README.md) games against the local interpreter. Both kernels compile the same [hand-authored chart](examples/toy-battle.machine.json). The client checks moves against a separate rules model, probes illegal moves and supports `--lean` for exact kernel comparisons.
+[Toy Battle: Castle Field](examples/toy-battle/README.md) version 3 runs on Lean with [readable Cedar, catalogs and protected tile transfers](examples/toy-battle.cedar.json). After the [native setup](examples/toy-battle/README.md#native-v3), run `bun examples/toy-battle/native.mjs 100 1` to check 100 seeded games against the independent oracle. For the unchanged [shared-subset v2 chart](examples/toy-battle.machine.json), `bun examples/toy-battle/monte-carlo.mjs 100 1` needs only Bun; add `--lean` before the count to compare v2 across kernels.
 
 ## Open the local inspector
 

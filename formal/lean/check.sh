@@ -13,7 +13,7 @@ sha256sum --version | grep -F 'GNU coreutils'
   toolchain=$(<lean-toolchain)
   lean --version | grep -F "version ${toolchain##*:v},"
   lake build --wfail
-  lake build reprise --wfail
+  lake build reprise repriseBatch --wfail
 
   # Register standalone tests here; some other files are stdin drivers.
   lake env lean -DwarningAsError=true tests/KernelAxioms.lean
@@ -34,6 +34,8 @@ sha256sum --version | grep -F 'GNU coreutils'
   lake env lean -DwarningAsError=true --run tests/Selectors.lean
   bun tests/cedar.mjs
   bun tests/authoring.mjs
+  lake env lean -DwarningAsError=true tests/Castle.lean
+  bun tests/castle.mjs
   bun tests/selectors.mjs
   lake env lean -DwarningAsError=true --run tests/Mutations.lean
   bun tests/mutations.mjs

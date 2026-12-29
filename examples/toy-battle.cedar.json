@@ -1,0 +1,343 @@
+{
+  "format": "statechart/1", "id": "ToyBattleCastleField", "version": "3",
+  "input": {
+    "redStarts": "boolean", "castles": "boolean",
+    "red0": "integer", "red1": "integer", "red2": "integer", "red3": "integer", "red4": "integer",
+    "red5": "integer", "red6": "integer", "red7": "integer", "red8": "integer", "red9": "integer",
+    "red10": "integer", "red11": "integer", "red12": "integer", "red13": "integer", "red14": "integer",
+    "red15": "integer", "red16": "integer", "red17": "integer", "red18": "integer", "red19": "integer",
+    "blue0": "integer", "blue1": "integer", "blue2": "integer", "blue3": "integer", "blue4": "integer",
+    "blue5": "integer", "blue6": "integer", "blue7": "integer", "blue8": "integer", "blue9": "integer",
+    "blue10": "integer", "blue11": "integer", "blue12": "integer", "blue13": "integer", "blue14": "integer",
+    "blue15": "integer", "blue16": "integer", "blue17": "integer", "blue18": "integer", "blue19": "integer"
+  },
+  "events": {
+    "DRAW": {"player":"id"}, "PLACE": {"player":"id", "tile":"integer", "slot":"integer"},
+    "USE": {"player":"id"}, "SKIP": {"player":"id"}, "DISCARD": {"player":"id", "slot":"integer"},
+    "RETREAT": {"player":"id", "source":"integer", "slot":"integer"}
+  },
+  "schemas": {
+    "Troops": {"type":"map", "keys":"string", "values":"integer", "maxItems":8},
+    "Troop": {"type":"string", "catalog":"strength"},
+    "Faces": {"type":"map", "keys":"integer", "values":"@Troop", "maxItems":48},
+    "Tile": {"type":"integer", "catalog":"faces"},
+    "Neighbors": {"type":"set", "items":"integer", "maxItems":5},
+    "Roads": {"type":"map", "keys":"integer", "values":"@Neighbors", "maxItems":17},
+    "Special": {"type":"map", "keys":"integer", "values":"string", "maxItems":4},
+    "Region": {"type":"record", "fields":{"bases":"@Neighbors", "points":"integer"}},
+    "Regions": {"type":"map", "keys":"integer", "values":"@Region", "maxItems":8},
+    "Box": {"type":"vector", "items":"@Tile", "maxItems":48, "unique":true},
+    "Deck": {"type":"vector", "items":"@Tile", "maxItems":20, "unique":true},
+    "Rack": {"type":"vector", "items":"@Tile", "maxItems":8, "unique":true},
+    "Pile": {"type":"vector", "items":"@Tile", "maxItems":40, "unique":true},
+    "Trophy": {"type":"vector", "items":"@Tile", "maxItems":1},
+    "Player": {"type":"record", "fields":{
+      "deck":{"type":"@Deck", "mutations":["move"]}, "rack":{"type":"@Rack", "mutations":["move"]}
+    }},
+    "Players": {"type":"map", "keys":"string", "values":"@Player", "maxItems":2},
+    "Base": {"type":"record", "fields":{"stack":{"type":"@Pile", "mutations":["move"]}}},
+    "Board": {"type":"map", "keys":"integer", "values":"@Base", "maxItems":15},
+    "Tops": {"type":"map", "keys":"integer", "values":"@Tile", "maxItems":15},
+    "Bases": {"type":"set", "items":"integer", "maxItems":15},
+    "Control": {"type":"map", "keys":"string", "values":"@Bases", "maxItems":2},
+    "Frontier": {"type":"vector", "items":"integer", "maxItems":17, "unique":true},
+    "Claims": {"type":"vector", "items":"string", "maxItems":8},
+    "Triggers": {"type":"vector", "items":"@Tile", "maxItems":4, "unique":true}
+  },
+  "catalogs": {
+    "strength": {"schema":"@Troops", "value":{"Kwak":0,"Skully":1,"Captain":2,"Jumbo":3,"Hook":4,"XB-42":5,"Star":6,"Roxy":7}},
+    "faces": {"schema":"@Faces", "value":{
+      "0":"Kwak", "1":"Kwak", "2":"Kwak", "3":"Skully", "4":"Skully", "5":"Skully",
+      "6":"Captain", "7":"Captain", "8":"Captain", "9":"Jumbo", "10":"Jumbo", "11":"Jumbo",
+      "12":"Hook", "13":"Hook", "14":"Hook", "15":"XB-42", "16":"XB-42", "17":"XB-42",
+      "18":"Star", "19":"Star", "20":"Star", "21":"Roxy", "22":"Roxy", "23":"Roxy",
+      "24":"Kwak", "25":"Kwak", "26":"Kwak", "27":"Skully", "28":"Skully", "29":"Skully",
+      "30":"Captain", "31":"Captain", "32":"Captain", "33":"Jumbo", "34":"Jumbo", "35":"Jumbo",
+      "36":"Hook", "37":"Hook", "38":"Hook", "39":"XB-42", "40":"XB-42", "41":"XB-42",
+      "42":"Star", "43":"Star", "44":"Star", "45":"Roxy", "46":"Roxy", "47":"Roxy"
+    }},
+    "roads": {"schema":"@Roads", "value":{
+      "0":[3,5,8,12], "1":[8,10,12,14], "2":[4,6,10,14],
+      "3":[0,8], "4":[2,10], "5":[0,12], "6":[2,14],
+      "7":[8,15], "8":[0,1,3,7], "9":[10,15], "10":[1,2,4,9],
+      "11":[12,16], "12":[0,1,5,11], "13":[14,16], "14":[1,2,6,13], "15":[7,9], "16":[11,13]
+    }},
+    "castles": {"schema":"@Special", "value":{"3":"redCastleL","4":"redCastleR","5":"blueCastleL","6":"blueCastleR"}},
+    "regions": {"schema":"@Regions", "value":{
+      "0":{"bases":[7,9,8,10,1], "points":3}, "1":{"bases":[8,3,0], "points":1}, "2":{"bases":[10,4,2], "points":1},
+      "3":{"bases":[11,13,12,14,1], "points":3}, "4":{"bases":[12,5,0], "points":1}, "5":{"bases":[14,6,2], "points":1},
+      "6":{"bases":[8,12,0,1], "points":2}, "7":{"bases":[10,14,2,1], "points":2}
+    }}
+  },
+  "contextSchema": {
+    "box":{"type":"@Box", "mutations":["move"]}, "players":"@Players", "board":"@Board",
+    "discards":{"type":"@Pile", "mutations":["move"]}, "trophy":{"type":"@Trophy", "mutations":["move"]},
+    "order":"integers", "valid":"boolean", "cursor":"integer",
+    "turn":"string", "enemy":"string", "extra":"boolean", "frontier":"@Frontier", "previous":"integer",
+    "tops":"@Tops", "control":"@Control", "claims":"@Claims", "red":"integer", "blue":"integer",
+    "played":"integer", "origin":"integer", "effect":"string", "triggers":"@Triggers", "twice":"boolean",
+    "size":"integer", "index":"integer", "winner":"string", "reason":"string", "captured":"integer"
+  },
+  "context": {
+    "box":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47],
+    "players":{"red":{"rack":[],"deck":[]},"blue":{"rack":[],"deck":[]}},
+    "board":{
+      "0":{"stack":[]}, "1":{"stack":[]}, "2":{"stack":[]}, "3":{"stack":[]}, "4":{"stack":[]},
+      "5":{"stack":[]}, "6":{"stack":[]}, "7":{"stack":[]}, "8":{"stack":[]}, "9":{"stack":[]},
+      "10":{"stack":[]}, "11":{"stack":[]}, "12":{"stack":[]}, "13":{"stack":[]}, "14":{"stack":[]}
+    },
+    "discards":[], "trophy":[], "order":[], "valid":false, "cursor":0,
+    "turn":"red", "enemy":"blue", "extra":false, "frontier":[], "previous":-1,
+    "tops":{}, "control":{"red":[],"blue":[]}, "claims":["","","","","","","",""], "red":0, "blue":0,
+    "played":-1, "origin":-1, "effect":"", "triggers":[], "twice":false,
+    "size":0, "index":-1, "winner":"", "reason":"", "captured":-1
+  },
+  "selectors": {
+    "colors": {"op":"all", "from":"$context.order", "maxItems":40,
+      "body":{"cedar":"if context.index < 20 then context.item >= 0 && context.item < 24 else context.item >= 24 && context.item < 48"}},
+    "distinct": {"op":"asSet", "from":"$context.order"},
+    "tileCount": {"op":"size", "from":"$selectors.distinct"},
+    "dealt": {"op":"read", "from":"$context.order", "path":[{"index":"$context.cursor"}]},
+    "boxIndex": {"op":"indexOf", "from":"$context.box", "value":"$selectors.dealt"},
+    "recipient": {"op":"value", "bind":{"cursor":"$context.cursor"}, "body":{"cedar":"if context.cursor < 20 then \"red\" else \"blue\""}},
+
+    "rack": {"op":"read", "from":"$context.players", "path":[{"key":"$context.turn"},{"field":"rack"}]},
+    "deck": {"op":"read", "from":"$context.players", "path":[{"key":"$context.turn"},{"field":"deck"}]},
+    "other": {"op":"read", "from":"$context.players", "path":[{"key":"$context.enemy"},{"field":"rack"}]},
+    "rackSize": {"op":"size", "from":"$selectors.rack"}, "deckSize": {"op":"size", "from":"$selectors.deck"},
+    "otherSize": {"op":"size", "from":"$selectors.other"},
+    "canDraw": {"op":"value", "bind":{"n":"$selectors.rackSize", "left":"$selectors.deckSize"},
+      "body":{"cedar":"context.n < 8 && context.left > 0"}},
+    "rackIndex": {"op":"indexOf", "from":"$selectors.rack", "value":"$event.tile"},
+    "face": {"op":"read", "from":"$catalog.faces", "path":[{"key":"$event.tile"}]},
+    "attack": {"op":"deref", "from":"$selectors.face"},
+
+    "stack": {"op":"read", "from":"$local.item", "path":[{"field":"stack"}]},
+    "height": {"op":"size", "from":"$selectors.stack"}, "top": {"op":"last", "from":"$selectors.stack"},
+    "occupied": {"op":"filter", "from":"$context.board", "maxItems":15,
+      "each":{"height":"$selectors.height"}, "body":{"cedar":"context.height > 0"}},
+    "visible": {"op":"map", "from":"$selectors.occupied", "maxItems":15,
+      "each":{"top":"$selectors.top"}, "body":{"cedar":"context.top"}},
+    "reds": {"op":"filter", "from":"$context.tops", "maxItems":15, "body":{"cedar":"context.item < 24"}},
+    "blues": {"op":"filter", "from":"$context.tops", "maxItems":15, "body":{"cedar":"context.item >= 24"}},
+    "redKeys": {"op":"keys", "from":"$selectors.reds"}, "blueKeys": {"op":"keys", "from":"$selectors.blues"},
+    "redSites": {"op":"asSet", "from":"$selectors.redKeys"}, "blueSites": {"op":"asSet", "from":"$selectors.blueKeys"},
+    "redBases": {"op":"read", "from":"$context.control", "path":[{"key":"red"}]},
+    "blueBases": {"op":"read", "from":"$context.control", "path":[{"key":"blue"}]},
+    "own": {"op":"read", "from":"$context.control", "path":[{"key":"$context.turn"}]},
+    "hostile": {"op":"read", "from":"$context.control", "path":[{"key":"$context.enemy"}]},
+    "boundary": {"op":"read", "from":"$catalog.regions", "path":[{"key":"$local.index"},{"field":"bases"}]},
+    "points": {"op":"read", "from":"$catalog.regions", "path":[{"key":"$local.index"},{"field":"points"}]},
+    "awards": {"op":"map", "from":"$context.claims", "maxItems":8,
+      "bind":{"red":"$selectors.redBases", "blue":"$selectors.blueBases"}, "each":{"bases":"$selectors.boundary"},
+      "body":{"cedar":"if context.item != \"\" then context.item else if context.red.containsAll(context.bases) then \"red\" else if context.blue.containsAll(context.bases) then \"blue\" else \"\""}},
+    "redTotal": {"op":"reduce", "from":"$context.claims", "initial":0, "maxItems":8, "each":{"points":"$selectors.points"},
+      "body":{"cedar":"if context.item == \"red\" then context.acc + context.points else context.acc"}},
+    "blueTotal": {"op":"reduce", "from":"$context.claims", "initial":0, "maxItems":8, "each":{"points":"$selectors.points"},
+      "body":{"cedar":"if context.item == \"blue\" then context.acc + context.points else context.acc"}},
+
+    "home": {"op":"value", "bind":{"turn":"$context.turn"}, "body":{"cedar":"if context.turn == \"red\" then 15 else 16"}},
+    "connected": {"op":"filter", "from":"$context.frontier", "maxItems":17, "bind":{"own":"$selectors.own"},
+      "body":{"cedar":"context.own.contains(context.item)"}},
+    "neighbors": {"op":"filter", "from":"$catalog.roads", "maxItems":17,
+      "bind":{"home":"$selectors.home", "connected":{"asSet":"$selectors.connected"}},
+      "body":{"cedar":"context.item.contains(context.home) || context.item.containsAny(context.connected)"}},
+    "expand": {"op":"keys", "from":"$selectors.neighbors"},
+    "reach": {"op":"asSet", "from":"$context.frontier"}, "reached": {"op":"size", "from":"$context.frontier"},
+    "open": {"op":"any", "from":"$context.frontier", "maxItems":17,
+      "bind":{"hostile":"$selectors.hostile", "home":"$selectors.home"},
+      "body":{"cedar":"context.item != context.home && !context.hostile.contains(context.item)"}},
+    "defenders": {"op":"filter", "from":"$context.frontier", "maxItems":17,
+      "bind":{"hostile":"$selectors.hostile"}, "body":{"cedar":"context.hostile.contains(context.item)"}},
+    "defender": {"op":"read", "from":"$context.tops", "path":[{"key":"$local.item"}]},
+    "defenderFace": {"op":"deref", "from":"$selectors.defender"},
+    "defense": {"op":"deref", "from":"$selectors.defenderFace"},
+    "weakest": {"op":"reduce", "from":"$selectors.defenders", "maxItems":15, "initial":8,
+      "each":{"rank":"$selectors.defense"}, "body":{"cedar":"if context.rank < context.acc then context.rank else context.acc"}},
+    "troop": {"op":"deref", "from":"$local.item"}, "rank": {"op":"deref", "from":"$selectors.troop"},
+    "canPlace": {"op":"any", "from":"$selectors.rack", "maxItems":8,
+      "bind":{"open":"$selectors.open", "weakest":"$selectors.weakest"}, "each":{"rank":"$selectors.rank"},
+      "body":{"cedar":"context.open || context.rank == 0 || context.rank == 4 || context.rank > context.weakest"}},
+    "resisted": {"op":"any", "from":"$context.tops", "maxItems":15,
+      "bind":{"hostile":"$selectors.hostile", "slot":"$event.slot", "attack":"$selectors.attack"}, "each":{"defense":"$selectors.rank"},
+      "body":{"cedar":"context.key == context.slot && context.hostile.contains(context.key) && context.attack != 0 && context.attack <= context.defense"}},
+
+    "castle": {"op":"hasKey", "from":"$catalog.castles", "key":"$context.origin"},
+    "adjacent": {"op":"read", "from":"$catalog.roads", "path":[{"key":"$context.origin"}]},
+    "visibleIDs": {"op":"values", "from":"$context.tops"},
+    "available": {"op":"filter", "from":"$context.triggers", "maxItems":4, "bind":{"tops":{"asSet":"$selectors.visibleIDs"}},
+      "body":{"cedar":"context.tops.contains(context.item)"}},
+    "ownCount": {"op":"size", "from":"$selectors.own"}, "choices": {"op":"size", "from":"$selectors.available"},
+    "triggerIndex": {"op":"indexOf", "from":"$context.triggers", "value":"$event.source"},
+    "returnable": {"op":"any", "from":"$context.tops", "maxItems":15,
+      "bind":{"source":"$event.source", "slot":"$event.slot", "own":"$selectors.own"},
+      "body":{"cedar":"context.key == context.slot && context.own.contains(context.key) && context.item != context.source"}},
+    "target": {"op":"read", "from":"$context.board", "path":[{"key":"$event.slot"},{"field":"stack"}]},
+    "targetSize": {"op":"size", "from":"$selectors.target"},
+    "topIndex": {"op":"value", "bind":{"n":"$selectors.targetSize"}, "body":{"cedar":"context.n - 1"}}
+  },
+  "initial": "deal",
+  "states": {
+    "deal": {
+      "entry":{"assign":[
+        {"order":{"pack":[
+          "$input.red0","$input.red1","$input.red2","$input.red3","$input.red4",
+          "$input.red5","$input.red6","$input.red7","$input.red8","$input.red9",
+          "$input.red10","$input.red11","$input.red12","$input.red13","$input.red14",
+          "$input.red15","$input.red16","$input.red17","$input.red18","$input.red19",
+          "$input.blue0","$input.blue1","$input.blue2","$input.blue3","$input.blue4",
+          "$input.blue5","$input.blue6","$input.blue7","$input.blue8","$input.blue9",
+          "$input.blue10","$input.blue11","$input.blue12","$input.blue13","$input.blue14",
+          "$input.blue15","$input.blue16","$input.blue17","$input.blue18","$input.blue19"
+        ]}},
+        {"valid":{"cedar":"context.colors && context.count == 40", "bind":{"colors":"$selectors.colors","count":"$selectors.tileCount"}}}
+      ]},
+      "always":[
+        {"guard":{"cedar":"!context.valid", "bind":{"valid":"$context.valid"}}, "target":"badDeal"},
+        {"guard":{"cedar":"context.i < (if context.redStarts then 3 else 4) || (context.i >= 20 && context.i < (if context.redStarts then 24 else 23))",
+          "bind":{"i":"$context.cursor", "redStarts":"$input.redStarts"}}, "mutate":[
+          {"op":"move", "from":{"root":"box","index":"$selectors.boxIndex"}, "to":{"root":"players","path":[{"key":"$selectors.recipient"},{"field":"rack"}]}},
+          {"op":"set", "at":{"root":"cursor"}, "value":{"cedar":"context.cursor + 1", "bind":{"cursor":"$context.cursor"}}}
+        ]},
+        {"guard":{"cedar":"context.cursor < 40", "bind":{"cursor":"$context.cursor"}}, "mutate":[
+          {"op":"move", "from":{"root":"box","index":"$selectors.boxIndex"}, "to":{"root":"players","path":[{"key":"$selectors.recipient"},{"field":"deck"}]}},
+          {"op":"set", "at":{"root":"cursor"}, "value":{"cedar":"context.cursor + 1", "bind":{"cursor":"$context.cursor"}}}
+        ]},
+        {"target":"turn", "assign":{
+          "turn":{"cedar":"if context.starts then \"red\" else \"blue\"", "bind":{"starts":"$input.redStarts"}},
+          "enemy":{"cedar":"if context.starts then \"blue\" else \"red\"", "bind":{"starts":"$input.redStarts"}},
+          "order":{"pack":[]}
+        }}
+      ]
+    },
+    "badDeal":{"type":"final"},
+    "turn": {
+      "entry":{"assign":{"frontier":{"literal":[]}, "previous":-1}},
+      "always":[
+        {"guard":{"cedar":"context.reached > context.previous", "bind":{"reached":"$selectors.reached", "previous":"$context.previous"}},
+          "assign":{"previous":{"selector":"reached"}, "frontier":{"selector":"expand"}}},
+        {"guard":{"cedar":"(context.extra || !context.draw) && !context.place", "bind":{"extra":"$context.extra", "draw":"$selectors.canDraw", "place":"$selectors.canPlace"}}, "target":"blocked"}
+      ],
+      "on":{
+        "DRAW":[
+          {"guard":{"not":{"eq":["$event.player","$context.turn"]}}, "deny":true},
+          {"guard":{"cedar":"!context.extra && context.draw", "bind":{"extra":"$context.extra", "draw":"$selectors.canDraw"}}, "target":"draw", "assign":{"twice":true}},
+          {"deny":true}
+        ],
+        "SKIP":[
+          {"guard":{"and":[{"eq":["$event.player","$context.turn"]},{"eq":["$context.extra",true]}]}, "target":"bonuses"},
+          {"deny":true}
+        ],
+        "PLACE":[
+          {"guard":{"not":{"eq":["$event.player","$context.turn"]}}, "deny":true},
+          {"guard":{"cedar":"context.position < 0", "bind":{"position":"$selectors.rackIndex"}}, "deny":true},
+          {"guard":{"cedar":"context.slot >= 15 && context.slot != context.home && context.reach.contains(context.slot)",
+            "bind":{"slot":"$event.slot", "home":"$selectors.home", "reach":"$selectors.reach"}},
+            "target":"won", "assign":{"winner":"$context.turn", "reason":"hq", "captured":"$event.tile"},
+            "mutate":[{"op":"move", "from":{"root":"players","path":[{"key":"$context.turn"},{"field":"rack"}],"index":"$selectors.rackIndex"}, "to":{"root":"trophy"}}]},
+          {"guard":{"cedar":"context.slot >= 0 && context.slot < 15 && (context.reach.contains(context.slot) || context.face == \"Hook\") && !context.resisted",
+            "bind":{"slot":"$event.slot", "reach":"$selectors.reach", "face":"$selectors.face", "resisted":"$selectors.resisted"}},
+            "target":"placed", "assign":{"played":"$event.tile", "origin":"$event.slot", "effect":{"selector":"face"}, "extra":false},
+            "mutate":[{"op":"move", "from":{"root":"players","path":[{"key":"$context.turn"},{"field":"rack"}],"index":"$selectors.rackIndex"},
+              "to":{"root":"board","path":[{"key":"$event.slot"},{"field":"stack"}]}}]},
+          {"deny":true}
+        ]
+      }
+    },
+    "blocked":{"always":[
+      {"guard":{"eq":["$context.extra",true]}, "target":"bonuses"},
+      {"target":"won", "assign":{
+        "winner":{"cedar":"if context.red == context.blue then context.enemy else if context.red > context.blue then \"red\" else \"blue\"", "bind":{"red":"$context.red", "blue":"$context.blue", "enemy":"$context.enemy"}},
+        "reason":{"cedar":"if context.red == context.blue then \"tie\" else \"blocked\"", "bind":{"red":"$context.red", "blue":"$context.blue"}}
+      }}
+    ]},
+    "placed":{"always":[
+      {"guard":{"cedar":"context.enabled && context.castle", "bind":{"enabled":"$input.castles", "castle":"$selectors.castle"}},
+        "target":"score", "mutate":[{"op":"insert", "at":{"root":"triggers"}, "value":"$context.played"}]},
+      {"target":"score"}
+    ]},
+    "score":{
+      "entry":{"mutate":[
+        {"op":"set", "at":{"root":"tops"}, "value":"$selectors.visible"},
+        {"op":"set", "at":{"root":"control","path":[{"key":"red"}]}, "value":"$selectors.redSites"},
+        {"op":"set", "at":{"root":"control","path":[{"key":"blue"}]}, "value":"$selectors.blueSites"},
+        {"op":"set", "at":{"root":"claims"}, "value":"$selectors.awards"},
+        {"op":"set", "at":{"root":"red"}, "value":"$selectors.redTotal"},
+        {"op":"set", "at":{"root":"blue"}, "value":"$selectors.blueTotal"}
+      ]},
+      "always":[
+        {"guard":{"cedar":"context.n >= 7", "bind":{"n":"$context.red"}}, "target":"won", "assign":{"winner":"red", "reason":"medals"}},
+        {"guard":{"cedar":"context.n >= 7", "bind":{"n":"$context.blue"}}, "target":"won", "assign":{"winner":"blue", "reason":"medals"}},
+        {"guard":{"cedar":"context.face == \"Skully\" && context.draw", "bind":{"face":"$context.effect", "draw":"$selectors.canDraw"}}, "target":"skully"},
+        {"guard":{"eq":["$context.effect","Captain"]}, "target":"turn", "assign":{"extra":true}},
+        {"guard":{"cedar":"context.face == \"Jumbo\" && context.hostile.containsAny(context.adjacent)",
+          "bind":{"face":"$context.effect", "hostile":"$selectors.hostile", "adjacent":"$selectors.adjacent"}}, "target":"jumbo"},
+        {"guard":{"cedar":"context.face == \"XB-42\" && context.other > 0", "bind":{"face":"$context.effect", "other":"$selectors.otherSize"}}, "target":"xb42"},
+        {"guard":{"cedar":"context.face == \"Star\" && context.draw", "bind":{"face":"$context.effect", "draw":"$selectors.canDraw"}}, "target":"star"},
+        {"target":"bonuses"}
+      ]
+    },
+    "skully":{"on":{
+      "USE":{"guard":{"eq":["$event.player","$context.turn"]}, "target":"draw", "assign":{"twice":true}},
+      "SKIP":{"guard":{"eq":["$event.player","$context.turn"]}, "target":"bonuses"}
+    }},
+    "star":{"on":{
+      "USE":{"guard":{"eq":["$event.player","$context.turn"]}, "target":"draw", "assign":{"twice":false}},
+      "SKIP":{"guard":{"eq":["$event.player","$context.turn"]}, "target":"bonuses"}
+    }},
+    "draw":{
+      "entry":{"mutate":[{"op":"move", "from":{"root":"players","path":[{"key":"$context.turn"},{"field":"deck"}],"index":0}, "to":{"root":"players","path":[{"key":"$context.turn"},{"field":"rack"}]}}]},
+      "always":[
+        {"guard":{"cedar":"context.twice && context.draw", "bind":{"twice":"$context.twice", "draw":"$selectors.canDraw"}}, "target":"bonuses",
+          "mutate":[{"op":"move", "from":{"root":"players","path":[{"key":"$context.turn"},{"field":"deck"}],"index":0}, "to":{"root":"players","path":[{"key":"$context.turn"},{"field":"rack"}]}}]},
+        {"target":"bonuses"}
+      ]
+    },
+    "jumbo":{"on":{
+      "DISCARD":[
+        {"guard":{"not":{"eq":["$event.player","$context.turn"]}}, "deny":true},
+        {"guard":{"cedar":"context.adjacent.contains(context.slot) && context.hostile.contains(context.slot)",
+          "bind":{"slot":"$event.slot", "adjacent":"$selectors.adjacent", "hostile":"$selectors.hostile"}},
+          "target":"score", "assign":{"effect":""}, "mutate":[{"op":"move",
+            "from":{"root":"board","path":[{"key":"$event.slot"},{"field":"stack"}],"index":"$selectors.topIndex"}, "to":{"root":"discards"}}]},
+        {"deny":true}
+      ],
+      "SKIP":{"guard":{"eq":["$event.player","$context.turn"]}, "target":"bonuses"}
+    }},
+    "xb42":{"on":{
+      "USE":{"guard":{"eq":["$event.player","$context.turn"]}, "target":"random", "assign":{"size":{"selector":"otherSize"}}},
+      "SKIP":{"guard":{"eq":["$event.player","$context.turn"]}, "target":"bonuses"}
+    }},
+    "random":{"invoke":{
+      "id":"pick", "src":"random.index@1", "input":{"size":"$context.size"},
+      "onDone":{"target":"hit", "assign":{"index":"$result.index"}}, "onError":{"target":"random"}
+    }},
+    "hit":{"always":[
+      {"guard":{"cedar":"context.pick < 0 || context.pick >= context.size", "bind":{"pick":"$context.index", "size":"$context.size"}}, "target":"random"},
+      {"target":"bonuses", "mutate":[{"op":"move", "from":{"root":"players","path":[{"key":"$context.enemy"},{"field":"rack"}],"index":"$context.index"}, "to":{"root":"discards"}}]}
+    ]},
+    "bonuses":{"always":[
+      {"guard":{"cedar":"context.n < 8 && context.own >= 2 && context.choices > 0", "bind":{"n":"$selectors.rackSize", "own":"$selectors.ownCount", "choices":"$selectors.choices"}}, "target":"retreat"},
+      {"target":"turn", "assign":{"turn":"$context.enemy", "enemy":"$context.turn", "extra":false, "triggers":{"literal":[]}}}
+    ]},
+    "retreat":{"on":{
+      "RETREAT":[
+        {"guard":{"not":{"eq":["$event.player","$context.turn"]}}, "deny":true},
+        {"guard":{"cedar":"context.available.contains(context.source) && context.returnable",
+          "bind":{"source":"$event.source", "available":{"asSet":"$selectors.available"}, "returnable":"$selectors.returnable"}},
+          "target":"score", "assign":{"effect":""}, "mutate":[
+            {"op":"remove", "at":{"root":"triggers","index":"$selectors.triggerIndex"}},
+            {"op":"move", "from":{"root":"board","path":[{"key":"$event.slot"},{"field":"stack"}],"index":"$selectors.topIndex"},
+              "to":{"root":"players","path":[{"key":"$context.turn"},{"field":"rack"}]}}
+          ]},
+        {"deny":true}
+      ],
+      "SKIP":{"guard":{"eq":["$event.player","$context.turn"]}, "target":"turn", "assign":{"turn":"$context.enemy", "enemy":"$context.turn", "extra":false, "triggers":{"literal":[]}}}
+    }},
+    "won":{"type":"final"}
+  },
+  "publicView":{"turn":"$context.turn", "winner":"$context.winner", "reason":"$context.reason", "extra":"$context.extra",
+    "red":"$context.red", "blue":"$context.blue", "captured":"$context.captured"},
+  "indexes":["turn","winner"],
+  "recovery":{"policies":{"pick":{"mode":"boundary", "reason":"Do not reroll an observed random discard."}}}
+}

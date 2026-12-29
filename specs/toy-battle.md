@@ -1,6 +1,6 @@
 # Toy Battle: Castle Field
 
-Local, two-player example based on the supplied English rules (pp. 2–6), player aid and board photo. No other terrain. Both kernels compile the same [hand-authored chart](../examples/toy-battle.machine.json) and [worker schema](../examples/toy-battle.bindings.json) directly. It uses [bounded value operations](core.md#bounded-value-operations), not a generator or game-specific runtime. [Run the simulation](../examples/toy-battle/README.md).
+Local, two-player example based on the supplied English rules (pp. 2–6), player aid and board photo. No other terrain. `ToyBattleCastleField` has two distinct business definitions. Both kernels still compile [v2](../examples/toy-battle.machine.json) with [bounded value operations](core.md#bounded-value-operations). Lean alone compiles the lowered [v3 source](../examples/toy-battle.cedar.json) with [Cedar](cedar.md), [catalogs](model.md) and [typed mutations](mutations.md). Both use `statechart/1`, `reprise-core/1`, the same [worker schema](../examples/toy-battle.bindings.json) and the rules below. Never replay a checkpoint or archive under the other definition. [Run the simulations](../examples/toy-battle/README.md).
 
 ## Setup and board
 
@@ -8,7 +8,13 @@ The trusted dealer shuffles 24 physical tiles per colour and supplies the first 
 
 Looking down the photo from red to blue, L/R mean photo left/right for **both** players. Each side has two gates next to its HQ, two inner bases and two outer castles. Each gate links to its inner base. Each inner links to its castle, near bridge and centre bridge. Each castle links to its near bridge. No horizontal river paths. The three bridges are shared. The [test oracle](../examples/toy-battle/board.mjs) transcribes these paths separately. Each outer triangle pays 1, each river diamond 2, each five-base home region 3. HQs are not bases. Total 14, objective 7 each.
 
-The public integer `slot` indexes the chart’s `tops` vector. Bridges left, centre, right are 0–2; red castles L/R 3–4, blue castles L/R 5–6. Slots 7–10 (red) and 11–14 (blue) are gate L, inner L, gate R, inner R. Red HQ is 15, blue HQ 16. `paths` stores unordered pairs. The chart grows the set connected to the active HQ one edge at a time until no new friendly bases can be added. If neither gate can be occupied, only Hook can play beyond them. In a live position at least one base must be empty or friendly for Hook: occupying every base would already have awarded all 14 medals.
+The public integer `slot` identifies a base or HQ. It indexes the v2 `tops` vector for bases. Bridges left, centre, right are 0–2; red castles L/R 3–4, blue castles L/R 5–6. Slots 7–10 (red) and 11–14 (blue) are gate L, inner L, gate R, inner R. Red HQ is 15, blue HQ 16. V2 stores unordered pairs in `paths`. V3 stores adjacent vertices per slot in the board catalog. Grow the reachable destinations from the active HQ, extending only through visible friendly bases, until no new destinations can be added. Do not place on the active HQ. If neither gate can be occupied, only Hook can play beyond them. In a live position at least one base must be empty or friendly for Hook: occupying every base would already have awarded all 14 medals.
+
+## Native inventory and decision boundaries
+
+In v3 the initial box contains all 48 unique physical IDs. After validation, transfer the 40 chosen tiles in deal order; the eight unused tiles remain in the box. A duplicate or wrong-colour deal must transfer nothing. Every physical location (box, reserves, racks, bottom-to-top stacks, faceup discards, HQ trophy) is transfer-only. A tile is in exactly one such location. Catalogs, dealer input, trigger IDs, visible top references and the captured ID are not additional locations. Never reconstruct inventory from the public view.
+
+Compare **settled decisions** between versions, not internal transitions. Preserve command schemas, refusals, revision, public summary (`turn`, `winner`, `reason`, `red`, `blue`, `captured`, `extra`), chance requests and rule choices. Only `turn` with `extra` true means a Cap’n placement; the flag can survive into retreat or a final until the next handoff. A refusal must not change the previous checkpoint, projection, generation or outstanding chance request. Only the trusted local test client may inspect private decisions, replay history or fork a sandbox.
 
 ## Commands and timing
 

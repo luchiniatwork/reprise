@@ -16,6 +16,11 @@ name = "reprise"
 root = "Main"
 
 [[lean_exe]]
+name = "repriseBatch"
+srcDir = "tests"
+root = "Batch"
+
+[[lean_exe]]
 name = "repriseBench"
 srcDir = "bench"
 root = "Bench"
