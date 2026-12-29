@@ -10,10 +10,10 @@ import { createActor, importJournal, type Accepted, type Entry, type Journal, ty
 import { copy, keys, requireData } from '../runtime/decision.ts';
 import { walk } from '../runtime/explore.ts';
 import type { SearchStart } from './contract.ts';
-import { readPath, requestProgram, type Site } from './request-sites.ts';
-import { derivation, route } from './sources.ts';
+import { readPath, requestProgram, type Site } from '../evidence/request-sites.ts';
+import { derivation, route } from '../evidence/sources.ts';
 
-export { REQUESTS, readPath, requestProgram } from './request-sites.ts';
+export { REQUESTS, readPath, requestProgram } from '../evidence/request-sites.ts';
 
 type Link = { previous: Link | null; sample: number; entry: Entry };
 

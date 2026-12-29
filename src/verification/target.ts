@@ -6,8 +6,8 @@ import { importJournal } from '../runtime.ts';
 import { compileSource, copy, requireData } from '../runtime/decision.ts';
 import { compileProperties } from './compile.ts';
 import type { Companion, Condition, Identity, Property, SearchResult, SearchStart } from './contract.ts';
-import { readPath, requestProgram, type Site } from './request-sites.ts';
-import { derivation } from './sources.ts';
+import { readPath, requestProgram, type Site } from '../evidence/request-sites.ts';
+import { derivation } from '../evidence/sources.ts';
 
 // Independent description of the syntax expected back from Target.translated.
 // Do not reuse compileProperties' private lowered stateIn keys as authored paths.

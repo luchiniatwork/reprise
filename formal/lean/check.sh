@@ -38,6 +38,7 @@ sha256sum --version | grep -F 'GNU coreutils'
   bun tests/authoring.mjs
   lake env lean -DwarningAsError=true tests/Castle.lean
   bun tests/castle.mjs
+  bun tests/coverage.mjs
   bun tests/selectors.mjs
   lake env lean -DwarningAsError=true --run tests/Mutations.lean
   bun tests/mutations.mjs

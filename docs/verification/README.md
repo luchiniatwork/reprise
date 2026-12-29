@@ -1,6 +1,6 @@
 # Verify a machine
 
-Use a [companion file](../../specs/verification.md#companion) to check a business rule without turning it into a guard. Or infer required ID checks from worker invocations and bindings without a rule file. Neither changes the machine, journal or decisions. **Start with Bun.** Lean is optional for shared-subset bounded checks. After the [native setup](../../src/README.md#run-a-private-lean-session), use `--lean` first on the same CLI for companion checks, including the optional proof gate. Use the default path for `--requests`. Do not send a Lean-only witness to the static inspector.
+Use a [companion file](../../specs/verification.md#companion) to check a business rule without turning it into a guard. Or infer required ID checks from worker invocations and bindings without a rule file. Neither changes the machine, journal or decisions. **Start with Bun.** Lean is optional for shared-subset bounded checks. After the [native setup](../../src/README.md#run-a-private-lean-session), use `--lean` first on the same CLI for companion checks and `--requests`, including the optional proof gate. Use the [offline Lean build](../../formal/lean/browser/README.md) rather than the default inspector for Lean-only companion witnesses.
 
 ## Find an unpaid shipment
 
@@ -39,7 +39,7 @@ Use trusted, size-limited UTF-8 JSON with distinct keys. Keep inputs, local repo
 
 ## What a result means
 
-Read **each** result. For proof runs, `searchStatus` (or custom `replayStatus`) and trigger counts still describe only the TypeScript check. Zero triggers do not establish unreachability.
+Read **each** result. For proof runs, `searchStatus` (or custom `replayStatus`) and trigger counts describe only bounded observations. Check `executionModel`: the default uses TypeScript, `--lean` uses Lean. The specialist observer is separate. Zero triggers do not establish unreachability.
 
 | Result | Evidence |
 | --- | --- |
@@ -59,7 +59,7 @@ nix develop --no-update-lock-file --command bun scripts/verify.mjs --require-pro
 nix develop --no-update-lock-file --command bun scripts/verify.mjs --require-proof --requests --demo booking
 ```
 
-Order gets two proofs. Booking gets one [settled state rule](../../examples/booking.properties.json) and five inferred read proofs. Companion rules cover every accepted initialization and all finite raw step histories of the [Lean kernel](../../formal/lean/Verification.md). Read obligations also cover failed initialization and attempted reads before rollback. Proposal limits bound the checker, not the histories in a successful proof.
+To run the same built-in gates with Lean search, follow the [private session commands](../../src/README.md#run-a-private-lean-session) including Cedar preparation and the build ID with both tool versions. Order gets two proofs. Booking gets one [settled state rule](../../examples/booking.properties.json) and five inferred read proofs. Companion rules cover every accepted initialization and all finite raw step histories of the [Lean kernel](../../formal/lean/Verification.md). Read obligations also cover failed initialization and attempted reads before rollback. Proposal limits bound the checker, not the histories in a successful proof.
 
 Compare `proofEvidence` and each `proof` with the intended [target and scope](../../specs/verification.md#local-proof-required-gate): full compiled artifact, fingerprint including bindings, profile, rule or site, semantics, checker, build, toolchain, assumptions and domain. A business version, theorem name or previous report is insufficient. The verifier trusts the checkout, supplied build identity, compilation and translation. It does **not** prove compiler correctness, TypeScript equivalence, host behavior, delivery, progress or live recovery.
 
@@ -85,6 +85,6 @@ The five phase plans below are the original design record. Use the [current cont
 
 Run from the repository root with the build ID above. Each check below expects exit **0**, including checks that assert negative CLI exits internally.
 
-1. **Local checks:** `bun test tests/verification-acceptance.test.mjs` checks the [private handoff](../../tests/verification-acceptance.test.mjs), rollback, redaction and bad input. Run `bun run build` for all Bun checks and the offline bundle. Then `python3 scripts/check-inspector.py /path/to/chromium` exercises the [browser walkthrough](../../scripts/check-inspector.py) with disposable local fixtures.
+1. **Local checks:** `bun test tests/verification-acceptance.test.mjs` checks the [private handoff](../../tests/verification-acceptance.test.mjs), rollback, redaction and bad input. Run `bun run build` for all Bun checks and the offline bundle. Then `python3 scripts/check-inspector.py /path/to/chromium` exercises the [browser walkthrough](../../scripts/check-inspector.py) with disposable local fixtures. Follow the [sandboxed Chromium runbook](chromium.md) for both pages.
 2. **Built-in proofs:** `LEAN_NUM_THREADS=2 nix develop --no-update-lock-file --command bun formal/lean/tests/acceptance.mjs --builtins` checks the [real gates and target identities](../../formal/lean/tests/acceptance.mjs) on Order, Booking, broken variants and an unsupported rule. For the full proof, axiom and conformance suites run `nix develop --no-update-lock-file --command bash formal/lean/check.sh`.
-3. **Specialists only:** first follow [statement review, pins and isolation requirements](../../formal/lean/Custom.md#run-the-separate-trusted-job). Lean packages can execute code. Never use an untrusted checkout, PR job or unreviewed package. Only on the specified isolated, credential-free x86-64 Linux host, run `LEAN_NUM_THREADS=2 nix develop --no-update-lock-file --command bun formal/lean/tests/acceptance.mjs --trusted notice` for both real CLI demos, then the [isolated negative checks](../../formal/lean/Custom.md#focused-checks). Stop on changed pins; review and recheck rather than automatically updating them.
+3. **Specialists only (blocked):** support, driver and toolchain inputs have changed since the protected pins. Do not run or repin without independent review and separate authorization. First follow [statement review, pins and isolation requirements](../../formal/lean/Custom.md#run-the-separate-trusted-job). Lean packages can execute code. Never use an untrusted checkout, PR job or unreviewed package. Only on the specified isolated, credential-free x86-64 Linux host, run `LEAN_NUM_THREADS=2 nix develop --no-update-lock-file --command bun formal/lean/tests/acceptance.mjs --trusted notice` for both real CLI demos, then the [isolated negative checks](../../formal/lean/Custom.md#focused-checks). Stop on changed pins; review and recheck rather than automatically updating them.

@@ -3,8 +3,8 @@ import { canonical, pointer } from '../compiler/data.ts';
 import { fingerprint } from '../fingerprint.ts';
 import type { Search } from '../runtime/contract.ts';
 import type { SearchDomain } from '../verification/contract.ts';
-import { readPath, requestProgram, type Site } from '../verification/request-sites.ts';
-import { derivation, route } from '../verification/sources.ts';
+import { readPath, requestProgram, type Site } from '../evidence/request-sites.ts';
+import { derivation, route } from '../evidence/sources.ts';
 import type { LeanActor, Session } from './client.ts';
 import type { LeanJournal, LeanRequestRead, RequestFailure } from './contract.ts';
 

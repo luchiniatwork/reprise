@@ -10,6 +10,12 @@ against a receipt or the current context.
 
 ## Run the separate trusted job
 
+**Blocked on this revision.** The support, driver and toolchain inputs have
+changed since the protected lock. Do not run the specialist job, negative
+tests or update pins without independent review and explicit authorization.
+The expected results below describe a matching reviewed environment, not a
+current verdict. Built-in proofs do not satisfy this gate.
+
 Use a reviewed, clean checkout, not a PR job. Review the statement, package,
 [registration and observer](../../scripts/custom/notice.mjs), [pins](../../scripts/custom/notice.lock.json)
 and [driver](../../scripts/verify-custom.mjs) before use. Even opening Lean

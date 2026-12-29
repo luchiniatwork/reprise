@@ -7,12 +7,19 @@ Use the [local browser driver](../../scripts/check-inspector.py) for the [offlin
 Use a trusted, disposable x86-64 Linux desktop or VM with **outbound traffic denied** for the browser run. Prepare the toolchain and artifacts beforehand. Do not provide credentials, existing profiles, host connections or production data. Use a private writable temporary filesystem with enough room for a fresh Chromium profile. Do not collect or upload the profile, debugger packets, screenshots, logs or witness files.
 
 - Use an ordinary non-root account. Supply a trusted, full Chromium executable with its normal Linux sandbox already working, for example the distribution Chromium on a Debian desktop VM. Use a current build with headless mode, debugger pipes, `chrome://sandbox/`, Web Crypto and the local runtime's required browser capabilities. The binary and OS must support Chromium's namespace or packaged sandbox and seccomp. Do not change sandbox policy, pass browser flags or use an override wrapper to get a pass.
-- From a clean trusted checkout, use `nix develop --no-update-lock-file` with Bun 1.4.4, Bash, Python 3.11+ (assertions enabled) and Node. No browser driver package or web server is required. The executable is supplied separately, **not** installed by the shell. Run from the repository root.
+- Use a clean trusted checkout. The [browser shell](../../flake.nix) supplies Bun 1.4.4, Lean 4.37.1, Node and Emscripten. Supply Bash, Git, Python 3.11+ (assertions enabled) and Chromium separately. No driver package or web server is required. Run from the repository root.
+- **Before disconnecting**, load the locked shell and [stage sources](../../formal/lean/browser/prepare.mjs) without compiling. This fetches the digest-checked Lean runtime archive into `build/lean-browser/lean.tar.gz` and prepares [Cedar and Batteries](../../formal/lean/cedar/README.md#dependency-and-proof-boundary) in `formal/lean/cedar/vendor/`. Protect both directories. The local Cedar manifest is not an authentication mechanism.
+
+```sh
+LEAN_NUM_THREADS=2 nix develop --no-update-lock-file .#browser --command bun formal/lean/browser/prepare.mjs
+```
+
+With egress denied, use that same checkout and store:
 
 ```sh
 export CHROMIUM=/usr/lib/chromium/chromium  # use the actual absolute path on this runner
-nix develop --no-update-lock-file
-export LEAN_NUM_THREADS=2
+nix develop --no-update-lock-file --offline .#browser
+export LEAN_NUM_THREADS=2 REPRISE_BROWSER_OFFLINE=1
 export VERIFIER_BUILD="$(git rev-parse HEAD):bun$(bun --version):lean$(lean -V)"
 python3 scripts/check-inspector.py --preflight "$CHROMIUM"
 python3 -B tests/test_inspector_chromium.py -v
@@ -25,11 +32,13 @@ Stop on any nonzero exit. Preflight requires Chromium itself to report **You are
 
 ### Require the live Lean page
 
-First build the reviewed browser runtime and its page **after** `bun run build`, which recreates `build/examples/`. Use the runtime producer's instructions for the same checkout. If a native Lake step is required, run `bun formal/lean/cedar/prepare.mjs` before Lake. Neither a native executable nor the [browser-target UI module](../../examples/inspector-lean.ts) alone supplies this artifact. Without the runtime and all its offline assets, the gate remains blocked. Do not copy or rename the classic page, supply precomputed answers or connect to a running process.
+Run the [actual producer](../../formal/lean/browser/build.mjs) **after** `bun run build`, which recreates `build/examples/`. The producer checks the staged inputs before Lake. With `REPRISE_BROWSER_OFFLINE=1`, missing inputs fail before download. Neither a native executable nor the [UI module](../../examples/inspector-lean.ts) alone supplies this artifact. Do not copy or rename the classic page, supply precomputed answers or connect to a running process.
 
-In the same shell, with network egress denied:
+In the same offline browser shell:
 
 ```sh
+bun run build:lean
+bun formal/lean/browser/check.mjs
 python3 scripts/check-inspector.py --lean "$CHROMIUM"
 ```
 
@@ -39,8 +48,8 @@ Require exit 0 and **PASS offline file walkthrough: Lean**. No fallback. The dri
 
 This is a runbook, not an enabled workflow. Use a protected CI job for a **reviewed integrated commit only**. Do not run pull request code, a mutable branch tip or a synthetic merge. The CI controller stays outside the guest. Use the [Linux prerequisites](#local-linux-route) above and a job timeout that covers both builds plus at least ten minutes for the two browser runs.
 
-1. **Provision before execution.** The trusted controller supplies `EXPECTED_SHA` (the approved full Git commit ID), `CHROMIUM` (absolute executable path) and a pinned VM image. Materialize a fresh checkout at that exact SHA with Git metadata, no persisted checkout token, no old `build/` or shared writable caches. Verify `git rev-parse HEAD` and a clean `git status --porcelain` before running repository code. Preload the locked shell with `nix develop --no-update-lock-file --command bun --version` and materialize the pinned Cedar sources with `nix develop --no-update-lock-file --command bun formal/lean/cedar/prepare.mjs` before any Lake invocation. Stage all reviewed browser compiler, library and runtime dependencies for offline use. Never pre-stage inspector results or witnesses.
-2. **Bind the producer.** In this example `/opt/reprise/bin/build-lean-inspector` is a required, image-pinned CI adapter, **not a repository command**. Configure it at image review time to run the approved runtime producer's exact build recipe in the current checkout, without fetching anything. It must build the live Lean/Cedar runtime, compatible hashing, UI and complete local assets into `build/examples/` without replacing the classic bundle. Pin the recipe and dependencies to the approved revision in the job definition. If no producer is available, keep the job blocked; the UI module alone cannot fill this step.
+1. **Provision before execution.** The trusted controller supplies `EXPECTED_SHA` (the approved full Git commit ID), `CHROMIUM` (absolute executable path) and a pinned VM image. Materialize a fresh checkout at that exact SHA with Git metadata, no persisted checkout token, no old `build/` or shared writable caches. Verify `git rev-parse HEAD` and a clean `git status --porcelain` before running repository code. Never pre-stage inspector results or witnesses.
+2. **Stage sources only.** Run the exact connected `.#browser` preparation command [above](#local-linux-route) on this fresh disk. Keep the entire shell closure available offline, including the original flake inputs. Verify the staged archive and complete vendor inventory against reviewed inputs before sealing the disk. The [cross-build](../../formal/lean/browser/README.md) regenerates the required C from these sources and the Lean distribution. It needs no authoring parser install, package downloads or external build adapter.
 3. **Run on those same inputs.** Boot the prepared private disk in a single-use VM with no network interface, credentials, host shares or agent sockets. Keep the checkout, Nix store and dependency inputs unchanged across the boundary. The controller verifies the image and disk identity before boot and passes the original approved SHA independently of the checkout. Execute the following Bash step as the ordinary guest user from the checkout root. Both builds and both walkthroughs run in that guest. No second checkout, artifact download, reconnect or browser sandbox adjustment is needed. Nix offline mode is not a substitute for guest isolation.
 
 ```bash
@@ -54,20 +63,19 @@ changes=$(git status --porcelain --untracked-files=all)
 [[ -z $changes && ! -e build/examples ]]
 job_dir=$(mktemp -d)
 export job_dir
-nix develop --no-update-lock-file --offline --command bash -seu -o pipefail \
+nix develop --no-update-lock-file --offline .#browser --command bash -seu -o pipefail \
   >"$job_dir/diagnostics" 2>&1 <<'VERIFY'
-export TMPDIR=$job_dir
-[[ $(bun --version) == 1.4.4 ]]
+export TMPDIR=$job_dir REPRISE_BROWSER_OFFLINE=1 LEAN_NUM_THREADS=2
+[[ $(bun --version) == 1.4.4 && $(lean -V) == 4.37.1 ]]
 lean_version=$(lean -V)
 export VERIFIER_BUILD="$EXPECTED_SHA:bun1.4.4:lean$lean_version"
 python3 scripts/check-inspector.py --preflight "$CHROMIUM" >"$TMPDIR/sandbox"
 grep -q '^Chromium Linux sandbox confirmed: ' "$TMPDIR/sandbox"
 python3 -B tests/test_inspector_chromium.py -v
 node --check scripts/inspector-controls.js
-bun formal/lean/cedar/prepare.mjs
 bun run build >&2
-[[ -x /opt/reprise/bin/build-lean-inspector ]]
-/opt/reprise/bin/build-lean-inspector >&2
+bun run build:lean >&2
+bun formal/lean/browser/check.mjs >&2
 [[ -s build/examples/inspector.html && -s build/examples/inspector-lean.html ]]
 python3 scripts/check-inspector.py "$CHROMIUM" >"$TMPDIR/classic"
 grep -Fxq 'PASS offline file walkthrough: classic' "$TMPDIR/classic"

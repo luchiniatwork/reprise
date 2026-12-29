@@ -1,7 +1,7 @@
 // The wire profile is shared. Private Lean data can contain richer values and opaque plans.
 import type { Actions as SharedActions, Actor, Decision, Definition, Diagnostic, Edge, Scalar, Snapshot, State } from '../contract.ts';
 import type { Checkpoint, Entry, Journal } from '../runtime/contract.ts';
-import type { Site } from '../verification/request-sites.ts';
+import type { Site } from '../evidence/request-sites.ts';
 import type { Counterexample, Coverage, InvalidProperties, SearchDomain, SearchPropertyResult } from '../verification/contract.ts';
 
 export type Json = Scalar | Json[] | { [key: string]: Json };

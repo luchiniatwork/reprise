@@ -8,7 +8,7 @@ For a shared run, use the [native host](#run-the-native-host) and [TypeScript cl
 
 Lean is the target execution engine. Its [Cedar selectors](specs/cedar.md) use the official Lean evaluator and type checker. The [Inventory example](examples/inventory.machine.json) combines these with [structured context and a pinned catalog](specs/model.md). [Quote](examples/quote.machine.json) prices repeated items with nested selectors and preserves the customer keys. [Stockroom](examples/stockroom.machine.json) uses [typed mutations](specs/mutations.md) to transfer items between protected racks. [Awards](examples/awards.cedar.json) shows [readable Cedar authoring](formal/lean/cedar/README.md#author-a-machine) for guards, selectors and computed writes. The TypeScript engine continues to run the shared subset. See the [migration gates](docs/typescript-engine.md) before choosing a runtime.
 
-For local execution with Lean, use the [typed Bun client](src/README.md#run-a-private-lean-session) or `bun examples/local.mjs --lean` after the native build. This needs no running host. The static browser inspector still uses the shared-subset interpreter; it cannot open Lean-only evidence.
+For local execution with Lean, use the [typed Bun client](src/README.md#run-a-private-lean-session) or `bun examples/local.mjs --lean` after the native build. This needs no running host. The default browser inspector uses the shared-subset interpreter. The separate [offline Lean inspector](formal/lean/browser/README.md) embeds Lean and Cedar as WebAssembly. Its [sandboxed Chromium walkthrough](docs/verification/chromium.md) is a separate gate.
 
 ## Verify a machine
 

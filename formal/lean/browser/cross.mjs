@@ -12,6 +12,7 @@ const startup = [
   'Std.Time.Zoned.TimeZone', 'Std.Time.Format.Basic', 'Std.Time.Format.DateFormat',
   'Cedar.Data.Int64', 'Cedar.Spec.Ext.IPAddr', 'Cedar.Spec.Ext.Datetime',
   'Reprise.Compiler.Validation', 'Reprise.Compiler.Fingerprint',
+  'Reprise.Core.Turn', // drain is a persistent TreeM closure, not a startup turn.
 ];
 const boot = name => 'boot_' + name.replaceAll('.', '_');
 

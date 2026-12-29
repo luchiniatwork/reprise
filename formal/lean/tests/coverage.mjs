@@ -9,6 +9,7 @@ await import('./coverage/no-engine.mjs');
 await assert.rejects(import('../../../src/core.ts'), /TS engine dependency: core.ts/);
 const { withLean } = await import('../../../src/lean.ts');
 const { portable, hash } = await import('./coverage/portable.mjs');
+const { reads } = await import('./coverage/reads.mjs');
 const { limits } = await import('./coverage/limits.mjs');
 const { evidence } = await import('./coverage/evidence.mjs');
 const { rewind } = await import('./coverage/rewind.mjs');
@@ -74,6 +75,7 @@ await withLean(async k => {
   const archives = await portable(k);
   await publicViews(k, booking, proof);
   await limits(k);
+  await reads(k);
   await evidence(k, archives, archive);
 });
 rewind();

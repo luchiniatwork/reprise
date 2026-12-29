@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { bundle } from './build.mjs';
 import { out, read, root } from './prepare.mjs';
+import { reads } from '../tests/coverage/reads.mjs';
 import { runCases } from '../harness/parity.mjs';
 import { createWasmClient } from '../../../src/lean/wasm.ts';
 import { withLean, Divergence } from '../../../src/lean.ts';
@@ -29,13 +30,15 @@ for (const [file, expected] of Object.entries(await bundle(bytes))) {
 const script = read(join(files, 'inspector-lean.js'));
 assert.ok(script.includes(bytes.toString('base64')));
 assert.deepEqual([...script.matchAll(/^\s*\/\/ (src\/[^\n]+)/gm)].map(match => match[1]).sort(), [
-  'src/compiler/data.ts', 'src/contract.ts', 'src/fingerprint.ts', 'src/inspector/file.ts',
+  'src/compiler/data.ts', 'src/contract.ts', 'src/evidence/request-sites.ts', 'src/evidence/sources.ts',
+  'src/fingerprint.ts', 'src/inspector/file.ts',
   'src/inspector/lean.ts', 'src/inspector/presentation.ts', 'src/inspector/view.ts', 'src/lean/client.ts',
-  'src/lean/verification.ts', 'src/lean/wasm.ts', 'src/payload.ts', 'src/runtime/divergence.ts',
+  'src/lean/requests.ts', 'src/lean/verification.ts', 'src/lean/wasm.ts', 'src/payload.ts', 'src/runtime/divergence.ts',
   'src/verification/contract.ts',
 ]);
 await assert.rejects(createWasmClient(new ArrayBuffer(8)));
 const k = await createWasmClient(Uint8Array.from(bytes).buffer);
+await reads(k);
 for (const compiledInput of [false, true]) {
   const counts = await runCases(r => {
     if (r.op === 'compile') return k.compile(r.machine, r.bindings);
@@ -133,10 +136,15 @@ async function open(witness) {
   await input.listeners.change();
   assert.equal(input.value, '');
 }
-const picker = main.all('select')[0];
-picker.value = 'medals/m1';
-await picker.listeners.change();
-assert.match(main.textContent, /"total":16/);
+async function medalsSource() {
+  const picker = main.all('select')[0];
+  picker.value = 'medals/m1';
+  await picker.listeners.change();
+  assert.match(status.value, /medals\/m1 · p1 · COUNT · accepted · r1 · State: counted/);
+  assert.equal(main.all('form').length, 0);
+  assert.deepEqual(main.all('code').slice(0, 2).map(c => JSON.parse(c.textContent).total), [16, 16]);
+}
+await medalsSource();
 await click('p0 ');
 await click('Fork r0');
 await submit('Send COUNT', '9');
@@ -145,6 +153,17 @@ await submit('Send COUNT', '3');
 assert.match(main.textContent, /"total":12/);
 await click('Verify from genesis');
 assert.match(status.value, /3 entries recomputed/);
+await medalsSource();
+await click('p0 ');
+await click('Verify from r0');
+assert.match(status.value, /verified from r0 at p0 through p1 · 1 entries recomputed/);
+await click('Fork r0');
+assert.equal(main.all('input').find(i => i.name === 'COUNT.minimum').inputMode, 'numeric');
+await submit('Send COUNT', '-17');
+assert.deepEqual(main.all('code').slice(0, 2).map(c => JSON.parse(c.textContent).total), [18, 18]);
+await click('Verify from r1');
+assert.match(status.value, /verified from r1 at p1 through p1 · 0 entries recomputed/);
+await medalsSource();
 for (const demo of ['broken-order', 'broken-booking']) {
   const { start, companion, search } = verificationExample(demo);
   const report = await searchProperties(start, companion, search, 'legacy');

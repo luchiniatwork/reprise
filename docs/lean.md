@@ -9,7 +9,7 @@ Follow the [verification commands](../README.md#milestone-3-checks). The Lean su
 - **Proved for a model:** [host safety](../formal/lean/HostProofs.md) for one serialized root under atomic commit and trusted input assumptions.
 - **Tested, not proved:** agreement with TypeScript, JSON parsing, archive exchange, storage, network and restart behavior. The proofs do not cover every microstep, the entire compiler, native code generation or external services.
 
-The host owns execution. Remote clients exchange commands, receipts and authorized projections, never private checkpoints. The default offline inspector still runs TypeScript. The [typed private session](../src/README.md#run-a-private-lean-session) uses a supervised local Lean process, not the host.
+The host owns execution. Remote clients exchange commands, receipts and authorized projections, never private checkpoints. The default offline inspector still runs TypeScript. The [typed private session](../src/README.md#run-a-private-lean-session) uses a supervised local Lean process or an [in-page Wasm instance](../formal/lean/browser/README.md), not the host.
 
 ## Machine properties
 
