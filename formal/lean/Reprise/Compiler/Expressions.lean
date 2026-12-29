@@ -1,4 +1,5 @@
 import Reprise.Compiler.Selectors
+import Reprise.Data.Model
 
 open Lean
 namespace Reprise.Compiler
@@ -63,11 +64,35 @@ def expression (value : Json) (path : String) (scopes : Scopes)
     (destination : Option String := none) : Check Json :=
   checkExpr scopes expressionLimit value path destination
 
+private def privateAssignment (scopes : Scopes) (decl item : Json) (loc : String) : Check Json := do
+  let f ← scopes.model.resolve decl loc
+  unless scopes.model.canReplace f do invalid .type loc "Whole-field replacement is forbidden"
+  if let some v := J.field? item "literal" then
+    members (← record item loc) loc ["literal"]
+    let normalized ← scopes.model.normalize f v (loc ++ "/literal")
+    return Json.mkObj [("literal", normalized)]
+  if let .str s := item then
+    if s.startsWith "$" && !s.startsWith "$$" then
+      let some src := scopes.field? s | invalid .reference loc s!"Unknown field reference {s}"
+      if f.sameType (← scopes.model.resolve src loc) then return item
+      if Model.Field.rich src then invalid .type loc "Incompatible private types"
+  let some base := f.kind.base? | invalid .type loc "Expected a typed reference or literal"
+  let target := if f.nullable then base ++ "?" else base
+  if (J.field? item "selector").isSome then return ← Selector.compile item loc scopes target
+  let _ ← expression item loc scopes (some target)
+  -- Scalar literals, including $$ escapes, must satisfy refinements now.
+  if let .str s := item then
+    if s.startsWith "$" && !s.startsWith "$$" then return item
+    let _ ← scopes.model.normalize f (.str (if s.startsWith "$$" then (s.drop 1).toString else s)) loc
+  else if !(item matches .obj _) then
+    let _ ← scopes.model.normalize f item loc
+  return item
+
 inductive FieldMode where
-  | context | request | assign
+  | request | assign
   deriving BEq
 
-/-- Initial context is data, requests are exact, assignments are nonempty patches. -/
+/-- Requests are exact; assignments are nonempty patches. Context is validated as data by Model. -/
 def fields (value : Json) (path : String) (dest : Json) (mode : FieldMode)
     (scopes : Scopes) : Check Json := do
   let patch := mode == .assign
@@ -79,11 +104,12 @@ def fields (value : Json) (path : String) (dest : Json) (mode : FieldMode)
       unless raw.contains key do invalid .type (J.pointer path key) s!"Missing field {key}"
   let entries ← checked (J.sorted raw).toArray fun (key, item) _ => do
     let loc := J.pointer path key
-    let some (.str t) := types.get? key
+    let some decl := types.get? key
       | invalid (if patch then .reference else .type) loc s!"Unknown field {key}"
-    if mode == .context then
-      unless fits item t do invalid .type loc s!"Expected {t}"
-    else if patch && (J.field? item "selector").isSome then
+    if patch && Model.Field.rich decl then
+      return (key, ← privateAssignment scopes decl item loc)
+    let .str t := decl | invalid .type loc "Expected a scalar type"
+    if patch && (J.field? item "selector").isSome then
       return (key, ← Selector.compile item loc scopes t)
     else
       if mode == .request && (item matches .obj _) then invalid .type loc "Expected a scalar request expression"
@@ -128,6 +154,16 @@ private def guardAt (scopes : Scopes) (hasNode : String → Bool) : Nat → Json
     else
       let xs ← list arg loc
       unless xs.size == 2 do invalid .shape loc "Expected two operands"
+      if op == "eq" then
+        let [a, b] := xs.toList | invalid .shape loc "Expected two operands"
+        match scopes.privateRef? a, scopes.privateRef? b with
+        | some l, some r =>
+          unless (← scopes.model.resolve l loc).sameType (← scopes.model.resolve r loc) do
+            invalid .type loc "Cannot compare different private types"
+          return
+        | some _, none => if b.isNull then return
+        | none, some _ => if a.isNull then return
+        | _, _ => pure ()
       let _ ← checked xs fun x i =>
         expression x s!"{loc}/{i}" scopes (if op == "gte" then some "integer" else none)
 

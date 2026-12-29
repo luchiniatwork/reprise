@@ -1,4 +1,5 @@
 import Reprise.Compiler.Expressions
+import Reprise.Compiler.Selectors
 
 open Lean
 namespace Reprise.Compiler
@@ -187,7 +188,7 @@ private def policy (value : Json) (path : String) (forward bindings : Json) : Ch
   members raw path ("mode" :: "after" :: required) required .policy
   let key ← workerKey (raw.getD "with" .null) (path ++ "/with")
   let target ← worker bindings key (path ++ "/with")
-  let scopes : Scopes := Std.TreeMap.ofList <| ["request", "receipt"].map fun k =>
+  let scopes := Scopes.ofList <| ["request", "receipt"].map fun k =>
     (k, (J.field? forward k).getD .null)
   let _ ← fields (raw.getD "input" .null) (path ++ "/input")
     ((J.field? target "request").getD .null) .request scopes

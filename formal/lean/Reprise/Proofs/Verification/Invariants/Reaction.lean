@@ -54,7 +54,7 @@ def writeContext (s : Draft) (a : Actor) (ctx : Fields) := replace s {a with con
 
 private theorem act (h : Frame c s a) (ok : basic e) (σ) :
     (Tree.act 0 e.toActions σ).run s =
-      match assign e.assign c.definition.contextSchema (actorScopes a σ) with
+      match assign e.assign c.definition.contextSchema (actorScopes a σ) c.definition.model with
       | .error reason => .error reason s
       | .ok ctx => .ok () (writeContext s a ctx) := by
   simp only [basic, Bool.and_eq_true, Array.isEmpty_iff, Option.isNone_iff_eq_none] at ok
@@ -62,14 +62,14 @@ private theorem act (h : Frame c s a) (ok : basic e) (σ) :
   simp only [Tree.act, EStateM.run_bind, h.actor, h.chart, Tree.checked, stop, spawn,
     send, Option.getD_none, raise, Array.map_empty, Array.append_empty,
     ← Array.forIn_toList, List.forIn_nil]
-  cases assign e.assign c.definition.contextSchema (actorScopes a σ) <;> try rfl
+  cases assign e.assign c.definition.contextSchema (actorScopes a σ) c.definition.model <;> try rfl
   simp only [EStateM.run_pure,update h]
   rfl
 
 def patches (es : Array Edge) := (es[0]?.map (·.assign)).getD #[]
 
 def assigned (c : Chart) (a : Actor) (es : Array Edge) (σ : Scopes) :=
-  assign (patches es) c.definition.contextSchema (actorScopes a σ)
+  assign (patches es) c.definition.contextSchema (actorScopes a σ) c.definition.model
 
 theorem assigned_empty (c : Chart) (a : Actor) (σ) : assigned c a #[] σ = .ok a.context := by
   have eq : (actorScopes a σ).get? "context" = some a.context := by simp [actorScopes]
@@ -90,7 +90,7 @@ private theorem actions (h : Frame c s a) (batch : Batch c before es) (σ) :
     simp only [Turn.actions, ← Array.forIn_toList, List.forIn_cons, List.forIn_nil,
       EStateM.run_bind, act h basicEdge, EStateM.run_pure]
     rw [assigned, show patches #[e] = e.assign from rfl]
-    cases assign e.assign c.definition.contextSchema (actorScopes a σ) <;> rfl
+    cases assign e.assign c.definition.contextSchema (actorScopes a σ) c.definition.model <;> rfl
 
 private def takeAll (es : Array Edge) : TreeM PUnit :=
   forIn es PUnit.unit fun edge _ => do

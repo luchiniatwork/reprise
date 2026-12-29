@@ -1,4 +1,5 @@
 import Reprise.Compiler.Expressions
+import Reprise.Compiler.Selectors
 
 open Lean
 namespace Reprise.Compiler
@@ -61,7 +62,7 @@ def actions (raw : J.Object) (path : String) (scopes : Scopes) (events : Json)
     (slots : Slots) : Check Actions := do
   let assign ← (raw.get? "assign").mapM fun value =>
     alternatives value (path ++ "/assign") fun v loc _ =>
-      fields v loc (scopes.getD "context" emptyObject) .assign scopes
+      fields v loc (scopes.records.getD "context" emptyObject) .assign scopes
   let raise ← (raw.get? "raise").mapM fun value => do
     checked (← list value (path ++ "/raise") true) fun v i => do
       let loc := s!"{path}/raise/{i}"

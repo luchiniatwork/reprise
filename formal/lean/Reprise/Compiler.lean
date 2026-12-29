@@ -1,4 +1,5 @@
 import Reprise.Compiler.Fingerprint
+import Reprise.Data.Model
 import Reprise.Compiler.Graph
 import Reprise.Compiler.Policies
 
@@ -25,7 +26,7 @@ private def declarations (machine : Json) : Check Declarations := do
       "/machine/format" "Expected statechart/1"
   let required := ["id", "version", "initial", "states"]
   members raw "/machine" (required ++ ["format", "input", "events", "context", "contextSchema",
-    "publicView", "indexes", "recovery", "children", "selectors"]) required
+    "publicView", "indexes", "recovery", "children", "selectors", "schemas", "catalogs"]) required
   let id ← name (raw.getD "id" .null) "/machine/id"
   let ver ← version (raw.getD "version" .null) "/machine/version"
   let input ← schema (raw.getD "input" emptyObject) "/machine/input"
@@ -38,13 +39,12 @@ private def declarations (machine : Json) : Check Declarations := do
   if raw.contains "context" != raw.contains "contextSchema" then
     let key := if raw.contains "context" then "contextSchema" else "context"
     invalid .shape ("/machine/" ++ key) "Declare context and contextSchema together"
-  let contextSchema ← schema (raw.getD "contextSchema" emptyObject) "/machine/contextSchema" true
-  let data ← fields (raw.getD "context" emptyObject) "/machine/context" contextSchema .context {}
-  let .ok context := J.readContext data
-    | invalid .type "/machine/context" "Expected a context record"
+  let model ← Model.build (raw.getD "schemas" emptyObject) (raw.getD "catalogs" emptyObject)
+  let contextSchema := raw.getD "contextSchema" emptyObject
+  let context ← model.context contextSchema (raw.getD "context" emptyObject)
   let selectors := raw.getD "selectors" emptyObject
   let _ ← record selectors "/machine/selectors"
-  let scopes : Scopes := Std.TreeMap.ofList [("input", input), ("context", contextSchema), ("selectors", selectors)]
+  let scopes := Scopes.ofList [("input", input), ("context", contextSchema), ("selectors", selectors)] model
   let refs ← readMap (raw.getD "publicView" emptyObject) "/machine/publicView" fun k v loc => do
     let _ ← name (.str k) loc
     let .str ref := v | invalid .reference loc "Expected a field reference"
@@ -102,7 +102,7 @@ private def prepare (bindings : Json) : Nat → Json → String → Option Json 
         fingerprint := ← fingerprint json, id := d.id, version := d.version,
         input := d.input, context := d.context, contextSchema := d.contextSchema,
         initial := g.initial, bindings, publicView := d.publicView, «public» := pub,
-        graph := g.graph, children, sourceMap := g.sourceMap, recovery := rules }
+        graph := g.graph, children, sourceMap := g.sourceMap, recovery := rules, model := d.scopes.model }
     return ⟨⟨d.input, d.events⟩, finish⟩
 
 private def validate (machine bindings : Json) : Check Prepared := do

@@ -1,16 +1,39 @@
+import Reprise.Data.Model
 import Reprise.Compiler.Validation
 import Reprise.Selectors.Cedar
 
 open Lean
 namespace Reprise.Compiler
 
-abbrev Scopes := Dict Json
+/-- Keep model metadata separate from term scopes. No path string can
+    accidentally read a catalog or schema as a legacy scalar. -/
+structure Scopes where
+  records : Dict Json := {}
+  model : Model := {}
+
+def Scopes.ofList (pairs : List (String × Json)) (model : Model := {}) : Scopes :=
+  ⟨Std.TreeMap.ofList pairs, model⟩
+
+def Scopes.insert (s : Scopes) (key : String) (schema : Json) : Scopes :=
+  { s with records := s.records.insert key schema }
+
+def Scopes.field? (s : Scopes) (ref : String) : Option Json := do
+  guard (ref.startsWith "$")
+  let [scope, field] := (ref.drop 1).toString.splitOn "." | none
+  guard (scope != "selectors")
+  J.field? (← s.records.get? scope) field
+
+def Scopes.privateRef? (s : Scopes) (expr : Json) : Option Json := do
+  let .str ref := expr | none
+  let decl ← s.field? ref
+  guard (Model.Field.rich decl)
+  return decl
 
 def reference (value path : String) (scopes : Scopes) : Check String := do
   unless value.startsWith "$" do invalid .reference path "Expected a field reference"
-  if let [scope, field] := (value.drop 1).toString.splitOn "." then
-    if scope != "selectors" then
-      if let some (.str t) := (scopes.get? scope).bind (J.field? · field) then return t
+  if let some decl := scopes.field? value then
+    if Model.Field.rich decl then invalid .type path "Private type requires a typed use"
+    if let .str t := decl then return t
   invalid .reference path s!"Unknown field reference {value}"
 
 namespace Selector
@@ -53,7 +76,7 @@ private def resolve (scopes : Scopes) (seen : List String) : Nat → String → 
   | 0, _, loc => invalid .shape loc "Selector pipeline too deep"
   | fuel+1, key, loc => do
     if seen.contains key then invalid .cycle loc "Recursive selector"
-    let some stage := (scopes.get? "selectors").bind (J.field? · key)
+    let some stage := (scopes.records.get? "selectors").bind (J.field? · key)
       | invalid .reference loc "Unknown selector"
     let path := J.pointer "/machine/selectors" key
     let raw ← record stage path

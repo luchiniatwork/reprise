@@ -1,6 +1,6 @@
 # Transition to one execution engine
 
-**Direction, not a removal notice.** Lean is the target execution authority. New [Cedar selectors](../specs/cedar.md) are Lean-only. The existing TypeScript compiler and interpreter remain supported for the common subset while clients migrate. They reject unknown syntax. Do not introduce a second chart format, downgrade a chart, or catch a rejection and silently switch kernels. Old evidence stays bound to its original definition and semantics.
+**Direction, not a removal notice.** Lean is the target execution authority. New [Cedar selectors](../specs/cedar.md) and [structured context and catalogs](../specs/model.md) are Lean-only. The existing TypeScript compiler and interpreter remain supported for the common subset while clients migrate. They reject unknown syntax. Do not introduce a second chart format, downgrade a chart, or catch a rejection and silently switch kernels. Old evidence stays bound to its original definition and semantics.
 
 ## Gates, in order
 

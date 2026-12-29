@@ -32,6 +32,7 @@ sha256sum --version | grep -F 'GNU coreutils'
   bun tests/requests.mjs
   (cd cedar && bun install --frozen-lockfile --ignore-scripts)
   bun tests/cedar.mjs
+  bun tests/model.mjs
   bun tests/data.mjs
   bun tests/compiler.mjs
   bun tests/selection.mjs

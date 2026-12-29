@@ -1,0 +1,71 @@
+{
+  "format": "statechart/1",
+  "id": "Inventory",
+  "version": "1",
+  "schemas": {
+    "Points": { "type": "integer", "min": 0, "max": 20 },
+    "Labels": { "type": "set", "items": "id", "maxItems": 4 },
+    "Tile": { "type": "record", "fields": { "title": "string", "points": "@Points", "labels": "@Labels" } },
+    "Tiles": { "type": "map", "keys": "id", "values": "@Tile", "maxItems": 32 },
+    "Code": { "type": "id", "catalog": "tiles" },
+    "Rack": { "type": "vector", "items": "@Code", "maxItems": 5, "unique": true },
+    "Player": {
+      "type": "record",
+      "fields": { "name": "id", "active": "boolean", "rack": "@Rack", "badge": "string?", "labels": "@Labels" }
+    },
+    "Players": { "type": "map", "keys": "id", "values": "@Player", "maxItems": 4 },
+    "Stack": { "type": "vector", "items": "@Code", "maxItems": 8 },
+    "Stacks": { "type": "map", "keys": "integer", "values": "@Stack", "maxItems": 24 }
+  },
+  "catalogs": {
+    "tiles": {
+      "schema": "@Tiles",
+      "value": {
+        "a": { "title": "Amber inlay", "points": 3, "labels": ["warm", "light"] },
+        "b": { "title": "Blue enamel", "points": 8, "labels": ["cold"] },
+        "c": { "title": "Clay relief", "points": 1, "labels": [] }
+      }
+    }
+  },
+  "contextSchema": {
+    "players": "@Players",
+    "saved": "@Players?",
+    "stacks": { "type": "@Stacks", "mutations": ["move"] },
+    "bonus": "@Points",
+    "round": "integer"
+  },
+  "context": {
+    "players": {
+      "p1": { "name": "Ana", "active": true, "rack": ["b", "a"], "badge": null, "labels": ["new", "guest"] },
+      "p2": { "name": "Ben", "active": false, "rack": [], "badge": "$guest", "labels": [] }
+    },
+    "saved": null,
+    "stacks": { "2": ["c", "c"], "10": [] },
+    "bonus": 0,
+    "round": 0
+  },
+  "events": { "SAVE": { "points": "integer" }, "CLEAR": {}, "RESTORE": {}, "VERIFY": {} },
+  "selectors": {
+    "award": {
+      "op": "value",
+      "bind": { "n": "$event.points" },
+      "body": { "+": { "left": { ".": { "left": { "Var": "context" }, "attr": "n" } }, "right": { "Value": 1 } } }
+    }
+  },
+  "publicView": { "round": "$context.round" },
+  "initial": "ready",
+  "states": {
+    "ready": {
+      "on": {
+        "SAVE": { "assign": [
+          { "saved": "$context.players", "round": { "add": ["$context.round", 1] } },
+          { "bonus": { "selector": "award" } }
+        ] },
+        "CLEAR": { "assign": { "players": { "literal": {} } } },
+        "RESTORE": { "assign": { "players": "$context.saved" } },
+        "VERIFY": { "guard": { "eq": ["$context.players", "$context.saved"] }, "target": "verified" }
+      }
+    },
+    "verified": { "type": "final" }
+  }
+}

@@ -31,6 +31,8 @@ private def jsonExpr : Json → Expr :=
 
 local instance : ToExpr Json := ⟨jsonExpr, mkConst ``Json⟩
 
+deriving instance ToExpr for Model.Kind
+deriving instance ToExpr for Model
 deriving instance ToExpr for Scalar
 deriving instance ToExpr for Child
 deriving instance ToExpr for SendTo
@@ -54,7 +56,7 @@ private def literal (d : Definition) : Expr :=
     toExpr d.contextSchema, toExpr d.initial, toExpr d.bindings,
     mkApp (mkConst ``strings) (toExpr d.publicView.toList),
     toExpr d.public, toExpr d.graph, mkConst ``noChildren,
-    mkApp (mkConst ``strings) (toExpr d.sourceMap.toList), toExpr d.recovery]
+    mkApp (mkConst ``strings) (toExpr d.sourceMap.toList), toExpr d.recovery, toExpr d.model]
 
 /-- The string contains a compiled definition, **not** authored source or
 a path. Check the ordinary artifact codec before reifying the typed fields. -/

@@ -1,4 +1,5 @@
 import Reprise.Proofs.Verification.Invariants
+import Reprise.Core.Evaluate
 
 /-! A required read is an obligation *before* invocation, not a property of
 published intents. Classify attempts before the Tree.attempt rollback. -/
@@ -83,8 +84,8 @@ def loop (xs : J.Pairs) (schema : Json) (σ : Scopes) : Except Failure Fields :=
   let mut result : Fields := {}
   for (key, expr) in xs do
     let some value := readExpr expr σ | throw .type
-    let some (.str spec) := J.field? schema key | throw .type
-    unless fits value spec do throw .type
+    let some spec := J.field? schema key | throw .type
+    unless writable {} spec value do throw .type
     result := result.insert key value
   return result
 
@@ -170,7 +171,7 @@ def Execution (d : Definition) (site : Site) (s : Draft) (a : Actor) (cmd : Turn
   (∃ fields o t, cmd = .deliver 0 (.event fields) ∧ (c.select a (some fields)).edges = #[] ∧
     o ≠ Outcome.accepted ∧ raw = .ok o t) ∨
   ∃ e σ dst, Selected c a cmd e σ ∧ e.target = some dst ∧
-    match assign e.assign d.contextSchema (actorScopes a σ) with
+    match assign e.assign d.contextSchema (actorScopes a σ) d.model with
     | .error reason => ∃ t, raw = .error reason t
     | .ok ctx => Entry d site dst a.input ctx raw
 
@@ -204,7 +205,7 @@ theorem execution_safe {past prev x s a cmd} (pin : bound d site)
     exact .inr (.inl ⟨fields,o,t,rfl,miss,ne,eq⟩)
   obtain ⟨batch,dst,m,g,target,l,_⟩ := along_sound state node payload edge
   refine .inr (.inr ⟨e,σ,dst,sel,target,?_⟩)
-  cases ha : assign e.assign d.contextSchema (actorScopes a σ) with
+  cases ha : assign e.assign d.contextSchema (actorScopes a σ) d.model with
   | error reason =>
     have eq : assigned (Chart.build d) (consumed a) #[e] σ = .error reason := ha
     obtain ⟨_,fresh,_⟩ := compatible_fresh hc

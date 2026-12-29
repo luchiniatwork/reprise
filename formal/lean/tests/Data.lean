@@ -35,13 +35,35 @@ private def testJson : Except String Unit := do
   let privateData := Json.mkObj [("items", toJson (Array.range vectorLimit))]
   check (toJson (← J.readContext privateData) == privateData) "private vector round trip"
   for xs in [toJson (Array.range (vectorLimit + 1)), .arr #[.str "0"], .arr #[.arr #[]]] do
-    check (!(J.readContext (Json.mkObj [("items", xs)])).isOk) "invalid private vector"
+    -- Container kind is known only with the actor's schema.
+    let schema := Json.mkObj [("items", "integers")]
+    check (!(Model.context {} schema (Json.mkObj [("items", xs)])).isOk) "invalid private vector"
+  for xs in [toJson (Array.range (vectorLimit + 1)), .arr #[.num ⟨15, 1⟩]] do
+    check (!(J.readContext (Json.mkObj [("items", xs)])).isOk) "invalid untyped private data"
   rejects Status (Json.mkObj [("active", .null)])
   rejects Actions (Json.mkObj [("assign", .arr #[]), ("raise", .arr #[]), ("stop", .null)])
   rejects Trace (Json.mkObj [("kind", "send"), ("actor", 0), ("event", "X")])
   rejects Intent (Json.mkObj [("kind", "stop"), ("actor", 0), ("id", "x"), ("generation", 0)])
   rejects Message (Json.mkObj [("kind", "message"), ("actor", 0), ("from", 1), ("event", j)])
   let _ ← roundTrip Trace (Json.mkObj [("kind", "send"), ("actor", 0), ("event", "X"), ("to", .null)])
+
+private def testModel : Except String Unit := do
+  let schemas := json% {"Numbers":{"type":"map","keys":"integer","values":"integer?","maxItems":2}}
+  let catalogs := json% {"n":{"schema":"@Numbers","value":{"-1":null,"1":7}}}
+  let .ok m := Model.build schemas catalogs | throw "bad catalog"
+  let .ok (some .null) := m.lookup? "n" (toJson (-1 : Int)) | throw "null not present"
+  let .ok none := m.lookup? "n" (toJson 0) | throw "missing is not null"
+  let .ok (some n) := m.lookup? "n" (toJson 1) | throw "absent catalog entry"
+  check (n == toJson 7 && !(m.lookup? "n" (.str "1")).isOk &&
+    !(m.lookup? "foreign" (toJson 1)).isOk) "catalog lookup types"
+  let .ok items := Model.orderedSet #[toJson 2, toJson 10, toJson 2] "" false
+    | throw "set conversion failed"
+  check (items == #[toJson 10,toJson 2]) "canonical set order and collisions"
+  let map := json% {"2":0,"10":0,"😀":0,"\ue000":0}
+  check (((J.sorted (← J.obj map)).map Prod.fst) == ["10","2","😀","\ue000"]) "map order"
+  for j in [json% [{"rack":[1,2],"nick":null}], json% [[],["x"]], map, json% [1,2], json% []] do
+    let a ← J.readValue j
+    check (toJson a == j && (← J.readValue (toJson a)) == a) "private value round trip"
 
 private def testSnapshot (s : Snapshot) : Except String Unit := do
   let j := toJson s
@@ -85,6 +107,7 @@ private def testExamples (j : Json) : Except String Unit := do
 
 private def run (input : String) : Except String String := do
   testJson
+  testModel
   let j ← Json.parse input
   check ((← J.canonical j) == input) "canonical differs from compiler/data.ts"
   let results ← J.arr (← j.getObjVal? "results")

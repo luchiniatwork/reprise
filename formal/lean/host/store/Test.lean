@@ -1,5 +1,6 @@
 /- Run with check.sh: seed and reopen are separate processes on a disposable schema 2 store. -/
 import Store
+import Reprise.Core
 
 open Lean hiding Command
 open Reprise Reprise.Sqlite Reprise.Host.Store
@@ -19,6 +20,8 @@ private def file (path : String) : IO Json := do
 private def scope : Scope := ⟨"t'1","dev"⟩
 private def root : Root := ⟨scope,"proof/p"⟩
 private def order : Root := ⟨scope,"order/o"⟩
+-- Exercise the private store without changing the shipped public registry.
+private def inventory : Root := ⟨⟨"inventory-tests","dev"⟩,"inventory/i"⟩
 private def other : Root := {root with environment := "prod"}
 private def clock : Clock := ⟨1000,10⟩
 private def create : Command := ⟨"p", json% {"v":1,"op":"create","ref":"proof/p","commandId":"c",
@@ -150,6 +153,8 @@ private def seed (d : Database) : IO Unit := do
       (← highWater db scope) == 2) "lost condition rollback after consumption"
   discard (write d fun db => commit db root "host" "delivery" success)
   testOrder d
+  let (_,opening) ← init "inventory" inventory (Json.mkObj [])
+  discard (write d fun db => commit db inventory "host" "seed" opening)
   -- Deferred FK failure happens at COMMIT, never during the callback.
   let .error (.unknownCommit _) ← d.write (fun db => do
     exec db "CREATE TABLE fault(id INTEGER REFERENCES store_version DEFERRABLE INITIALLY DEFERRED)"
@@ -163,6 +168,16 @@ private def reopen (d : Database) : IO Unit := do
   terminal d collision "exists"
   terminal d conflict "conflict"
   d.read fun db => do
+    let some saved ← head? db inventory | invalid
+    let retained ← artifact db inventory.toScope saved.stamp.profile saved.stamp.fingerprint
+    let .ok (some tile) := retained.definition.model.lookup? "tiles" (.str "a") | invalid
+    check (J.field? tile "title" == some (.str "Amber inlay") &&
+      !(toJson saved.snapshot).compress.contains "Amber inlay") "catalog retention"
+    let next := Core.step retained.definition saved.snapshot
+      (json% {kind:"event",event:{type:"SAVE",points:4}})
+    let some current := next.snapshot.bind (·.actor? 0) | invalid
+    check (next.outcome == .accepted && current.context.get? "bonus" == some (.int 5) &&
+      current.context.get? "players" == current.context.get? "saved") "typed context after restart"
     let some h ← head? db root | invalid
     let a ← artifact db scope h.stamp.profile h.stamp.fingerprint
     check (h.stamp.position == 4 && h.stamp.revision == 2 && h.clock == clock &&

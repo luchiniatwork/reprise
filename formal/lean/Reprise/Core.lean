@@ -11,7 +11,9 @@ def compatible? (definition : Definition) (previous : Snapshot) : Option Draft :
   let start ← (Tree.resume definition previous).toOption
   for actor in previous.actors do
     let chart ← start.charts.get? actor.incarnation
-    guard (chart.definition.profile == profile && chart.definition.fingerprint == actor.fingerprint)
+    let d := chart.definition
+    guard (d.profile == profile && d.fingerprint == actor.fingerprint &&
+      d.model.validContext d.contextSchema actor.context)
   return start
 
 def project (start : Draft) (snapshot : Snapshot) : Except Failure Projection := do

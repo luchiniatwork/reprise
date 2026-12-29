@@ -77,8 +77,8 @@ private def send (a : Actor) (spec : SendTo) (scopes : Scopes) : TreeM Unit := d
 
 def act (id : Nat) (actions : Actions) (extra : Scopes := {}) : TreeM Unit := do
   let a ← actor id
-  let schema := (← chart id).definition.contextSchema
-  let context ← checked (assign actions.assign schema (actorScopes a extra))
+  let d := (← chart id).definition
+  let context ← checked (assign actions.assign d.contextSchema (actorScopes a extra) d.model)
   updateActor id fun current =>
     { current with context, queue := current.queue ++ actions.raise.map QueueItem.raise }
   let scopes := actorScopes { a with context } extra

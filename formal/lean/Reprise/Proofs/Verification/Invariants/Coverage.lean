@@ -157,7 +157,7 @@ def Transition (d : Definition) (a b : Actor) (cmd : Turn.Command) (intents : Ar
   ∃ e σ dst n, Selected (Chart.build d) a cmd e σ ∧
     e.target = some dst ∧ (Chart.build d).nodes.get? dst = some n ∧
     b.value = #[dst] ∧ b.input = a.input ∧
-    assign e.assign d.contextSchema (actorScopes a σ) = .ok b.context ∧ Capture d n b intents
+    assign e.assign d.contextSchema (actorScopes a σ) d.model = .ok b.context ∧ Capture d n b intents
 
 theorem execute_ok (valid : Valid d rows prev a) (checked : check d rows visit)
     (hc : compatible? d prev = some s) (hi : Admission s x (.ok cmd))

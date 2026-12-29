@@ -118,8 +118,8 @@ def single (j : Json) : Option (String × Json) :=
     | _ => none
   | _ => none
 
-theorem evaluate_single {j key rhs schema σ updates}
-    (h : single j = some (key,rhs)) (run : evaluate j schema σ = .ok updates) :
+theorem evaluate_single {j key rhs schema σ updates model}
+    (h : single j = some (key,rhs)) (run : evaluate j schema σ model = .ok updates) :
     ∃ v, readExpr rhs σ = some v ∧ updates = (∅ : Fields).insert key v := by
   unfold single at h
   split at h <;> try contradiction
@@ -132,21 +132,19 @@ theorem evaluate_single {j key rhs schema σ updates}
   cases read : readExpr rhs σ <;> rw [read] at run <;> try contradiction
   cases hs : J.field? schema key <;> rw [hs] at run <;> try contradiction
   rename_i spec
-  cases spec <;> try contradiction
-  rename_i ty
   rename_i v
-  cases fit : fits v ty <;> simp only [fit, Bool.false_eq_true, ↓reduceIte] at run <;> cases run
+  cases fit : writable model spec v <;> simp only [fit, Bool.false_eq_true, ↓reduceIte] at run <;> cases run
   exact ⟨_,rfl,rfl⟩
 
-theorem assign_single {a σ j key rhs schema ctx}
+theorem assign_single {a σ j key rhs schema ctx model}
     (h : single j = some (key,rhs))
-    (run : assign #[j] schema (actorScopes a σ) = .ok ctx) :
+    (run : assign #[j] schema (actorScopes a σ) model = .ok ctx) :
     ∃ v, readExpr rhs ((actorScopes a σ).insert "context" a.context) = some v ∧
       ctx = a.context.insert key v := by
   have old : (actorScopes a σ).get? "context" = some a.context := by simp [actorScopes]
   simp only [assign, old, ← Array.foldlM_toList, List.foldlM_cons, List.foldlM_nil,
     bind, Except.bind, pure, Except.pure] at run
-  cases ev : evaluate j schema ((actorScopes a σ).insert "context" a.context) <;>
+  cases ev : evaluate j schema ((actorScopes a σ).insert "context" a.context) model <;>
     rw [ev] at run <;> try contradiction
   obtain ⟨v,hv,rfl⟩ := evaluate_single h ev
   cases run
@@ -166,7 +164,7 @@ def transfer (d : Definition) (f : Facts) (p : Payload) (maps : Array Json) : Op
 theorem transfer_sound {d f p maps g a σ ctx}
     (inp : matchesSchema (Actor.input a) (Definition.input d)) (facts : Models f a.context)
     (payload : Provides p σ) (check : transfer d f p maps = some g)
-    (run : assign maps d.contextSchema (actorScopes a σ) = .ok ctx) :
+    (run : assign maps d.contextSchema (actorScopes a σ) d.model = .ok ctx) :
     Models g ctx := by
   unfold transfer at check
   split at check <;> try contradiction

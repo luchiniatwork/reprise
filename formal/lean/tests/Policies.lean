@@ -1,4 +1,5 @@
 import Reprise.Compiler.Policies
+import Reprise.Compiler.Selectors
 import Reprise.Compiler.Parallel
 
 open Lean Reprise Reprise.Compiler
@@ -34,11 +35,13 @@ private def testValidation : Except String Unit := do
   let scope ← ok (eventScope events "cart.*" "/on")
   expect (scope == (json% {"n":"integer?","type":"id"})) "wildcard intersection"
   rejects (eventScope events "cart.del.*" "/on") [(.reference, "/on")]
-  let scopes : Scopes := Std.TreeMap.ofList [("event", scope)]
+  let scopes := Scopes.ofList [("event", scope)]
+  rejects (reference "$catalogs.name" "/r" scopes) [(.reference, "/r")]
+  rejects (reference "$schemas.name" "/r" scopes) [(.reference, "/r")]
   let dest := json% {"n":"integer","s":"string"}
   let _ ← ok (fields (json% {"n":"$event.n","s":"$event.type"}) "/" dest .request scopes)
   let _ ← ok (fields (json% {"s":"$$event.n"}) "/" dest .assign {})
-  let _ ← ok (fields (json% {"s":"$context.notAReference","n":0}) "/" dest .context {})
+  let _ ← ok (Model.context {} dest (json% {"s":"$context.notAReference","n":0}))
   rejects (fields emptyObject "/a" dest .assign scopes) [(.shape, "/a")]
   rejects (fields (json% {"s":"$event.id","x":null,"n":"$event.type"}) "/a" dest .assign scopes)
     [(.type, "/a/n"), (.reference, "/a/s"), (.reference, "/a/x")]

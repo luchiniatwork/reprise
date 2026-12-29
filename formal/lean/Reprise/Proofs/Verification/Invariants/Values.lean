@@ -57,9 +57,7 @@ theorem evaluate_from {expressions schema key scope field σ out}
     rename_i v
     cases hs : J.field? schema k <;> simp only [hs] at run <;> try contradiction
     rename_i spec
-    cases spec <;> try contradiction
-    rename_i ty
-    cases fit : fits v ty <;> simp only [fit,Bool.false_eq_true,↓reduceIte] at run <;> try contradiction
+    cases fit : writable {} spec v <;> simp only [fit,Bool.false_eq_true,↓reduceIte] at run <;> try contradiction
     refine ih (fun j h => reads j (List.mem_cons_of_mem _ h)) (init.insert k v) run ?_
     by_cases eq : k = key
     · subst k
@@ -76,9 +74,9 @@ def copies (maps : Array Json) (key scope field : String) : Bool :=
       | _ => false
   | _ => false
 
-theorem assign_from {maps key scope field schema a σ ctx}
+theorem assign_from {maps key scope field schema a σ ctx model}
     (ref : copies maps key scope field)
-    (run : assign maps schema (actorScopes a σ) = .ok ctx) :
+    (run : assign maps schema (actorScopes a σ) model = .ok ctx) :
     ∃ v, fetch ((actorScopes a σ).insert "context" a.context) scope field = some v ∧
       ctx.get? key = some v := by
   unfold copies at ref
@@ -101,9 +99,9 @@ def preserves (maps : Array Json) (key : String) : Bool :=
   | [j] => (single j).any (·.1 != key)
   | _ => false
 
-theorem assign_preserved {maps key schema a σ ctx}
+theorem assign_preserved {maps key schema a σ ctx model}
     (keep : preserves maps key)
-    (run : assign maps schema (actorScopes a σ) = .ok ctx) :
+    (run : assign maps schema (actorScopes a σ) model = .ok ctx) :
     ctx.get? key = a.context.get? key := by
   unfold preserves at keep
   split at keep <;> try contradiction

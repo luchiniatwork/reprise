@@ -1,4 +1,4 @@
-import Reprise.Data.Json
+import Reprise.Data.Model
 
 open Lean
 namespace Reprise
@@ -167,6 +167,7 @@ structure Definition where
   children : List (String × Definition) := []
   sourceMap : Dict String
   recovery : Json
+  model : Model := {}
   deriving Inhabited
 
 def Definition.child? (d : Definition) (slot : String) : Option Definition := d.children.lookup slot
@@ -178,13 +179,15 @@ def Definition.edge? (d : Definition) (id : String) : Option Edge :=
   d.graph.transitions.find? (·.id == id)
 
 private def encodeDefinition (d : Definition) : Json :=
-  Json.mkObj [
-    ("profile", d.profile), ("fingerprint", d.fingerprint), ("id", d.id), ("version", d.version),
+  Json.mkObj ([
+    ("profile", Json.str d.profile), ("fingerprint", d.fingerprint), ("id", d.id), ("version", d.version),
     ("input", d.input), ("context", toJson d.context), ("contextSchema", d.contextSchema),
     ("initial", d.initial), ("bindings", d.bindings), ("publicView", toJson d.publicView),
     ("public", toJson d.public), ("graph", toJson d.graph),
     ("children", Json.mkObj (d.children.map fun p => (p.1, encodeDefinition p.2))),
-    ("sourceMap", toJson d.sourceMap), ("recovery", d.recovery)]
+    ("sourceMap", toJson d.sourceMap), ("recovery", d.recovery)] ++
+    (if d.model.schemas == Json.mkObj [] then [] else [("schemas", d.model.schemas)]) ++
+    (if d.model.catalogs == Json.mkObj [] then [] else [("catalogs", d.model.catalogs)]))
 termination_by sizeOf d
 decreasing_by
   have := List.sizeOf_lt_of_mem ‹_›
@@ -199,6 +202,14 @@ private def readDefinition : Nat → Json → Read Definition
   | fuel + 1, j => do
     members j ["profile", "fingerprint", "id", "version", "input", "context", "contextSchema",
       "initial", "bindings", "publicView", "public", "graph", "children", "sourceMap", "recovery"]
+      ["schemas", "catalogs"]
+    let catalogs := (field? j "catalogs").getD (Json.mkObj [])
+    let model ← (Model.build ((field? j "schemas").getD (Json.mkObj [])) catalogs).mapError
+      (fun ds => (toJson ds).compress)
+    unless catalogs == model.catalogs do throw "Noncanonical catalog"
+    let schema ← objectField j "contextSchema"
+    let context ← J.readContext (← field j "context")
+    unless model.validContext schema context do throw "Invalid or noncanonical context"
     let children ← (sorted (← obj (← field j "children"))).mapM fun (slot, child) => do
       return (slot, ← readDefinition fuel child)
     let bindings ← field j "bindings"
@@ -212,29 +223,11 @@ private def readDefinition : Nat → Json → Read Definition
     let _ : Array String ← field recovery "order"
     return ⟨← field j "profile", ← field j "fingerprint", ← field j "id", ← field j "version",
       ← objectField j "input",
-      ← J.readContext (← field j "context"), ← objectField j "contextSchema", ← field j "initial", bindings,
+      context, schema, ← field j "initial", bindings,
       ← field j "publicView", ← field j "public", ← field j "graph", children,
-      ← field j "sourceMap", recovery⟩
+      ← field j "sourceMap", recovery, model⟩
 
 instance : FromJson Definition := ⟨readDefinition treeLimit⟩
-
-inductive Code where
-  | unsupported | shape | duplicate | reference | type | binding | policy | dependency | landing | cycle
-  deriving Inhabited, BEq, Repr, ToJson
-
-instance : FromJson Code := ⟨enumValue [.unsupported, .shape, .duplicate, .reference, .type,
-  .binding, .policy, .dependency, .landing, .cycle]⟩
-
-structure Diagnostic where
-  code : Code
-  path : String
-  message : String
-  deriving Inhabited, BEq, Repr, ToJson
-
-instance : FromJson Diagnostic where
-  fromJson? j := do
-    members j ["code", "path", "message"]
-    return ⟨← field j "code", ← field j "path", ← field j "message"⟩
 
 inductive CompileResult where
   | ok (definition : Definition)

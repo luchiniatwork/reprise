@@ -39,7 +39,7 @@ structure StepEntry (d : Definition) (past : List Attempt) (prev : Snapshot) (x 
   ingress : Turn.ingress s x = .ok cmd
   selected : Selected (Chart.build d) a cmd e σ
   target : e.target = some dst
-  patch : assign e.assign d.contextSchema (actorScopes a σ) = .ok ctx
+  patch : assign e.assign d.contextSchema (actorScopes a σ) d.model = .ok ctx
 
 /-- Concrete suffix starting at Tree.enter. Unfold enterThen and apply
 enter_eq to get the actual Tree.invoke call on these scopes. -/

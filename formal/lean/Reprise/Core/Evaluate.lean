@@ -11,6 +11,7 @@ def actorScopes (actor : Actor) (extra : Scopes := {}) : Scopes :=
 
 def fits (value : Scalar) (schema : String) : Bool :=
   match value with
+  | .compound _ => false
   | .ints xs => schema == "integers" && xs.size ≤ vectorLimit && xs.all (·.natAbs ≤ maxSafe)
   | .null => ["id?", "string?", "integer?", "boolean?"].contains schema
   | .bool _ => schema == "boolean" || schema == "boolean?"
@@ -84,27 +85,43 @@ private def compute (scopes : Scopes) : Nat → Json → Option Scalar
 
 def readExpr (expression : Json) (scopes : Scopes) : Option Scalar :=
   match expression with
-  | .obj o => match o.get? "selector" with
-    | some plan => Selectors.run plan scopes
-    | none => compute scopes (expressionLimit + 1) expression
+  | .obj o => match o.get? "selector", o.get? "literal" with
+    | some plan, none => Selectors.run plan scopes
+    | none, some j => (J.readValue j).toOption
+    | none, none => compute scopes (expressionLimit + 1) expression
+    | _, _ => none
   | _ => atom expression scopes
 
+/-- The compiler normalizes literals. Copies and computed results must already
+    be canonical, including uniqueness and ordering of nested sets. -/
+def writable (model : Model) (decl : Json) (value : Scalar) : Bool := Id.run do
+  if !Model.Field.rich decl then
+    let .str ty := decl | return false
+    return fits value ty
+  let .ok f := model.resolve decl | return false
+  unless model.canReplace f do return false
+  let raw := toJson value
+  let .ok j := model.normalize f raw | return false
+  return j == raw
+
 /-- A compiled map may be a patch. Evaluate every RHS against the same scopes. -/
-def evaluate (expressions schema : Json) (scopes : Scopes) : Except Failure Fields := do
+def evaluate (expressions schema : Json) (scopes : Scopes) (model : Model := {}) :
+    Except Failure Fields := do
   let .ok entries := J.obj expressions | throw .type
   let mut result : Fields := {}
   for (key, expr) in J.sorted entries do
     let some value := readExpr expr scopes | throw .type
-    let some (.str spec) := J.field? schema key | throw .type
-    unless fits value spec do throw .type
+    let some spec := J.field? schema key | throw .type
+    unless writable model spec value do throw .type
     result := result.insert key value
   return result
 
 /-- Sequential patches can see earlier patches, but never their own writes. -/
-def assign (maps : Array Json) (schema : Json) (scopes : Scopes) : Except Failure Fields := do
+def assign (maps : Array Json) (schema : Json) (scopes : Scopes) (model : Model := {}) :
+    Except Failure Fields := do
   let some context := scopes.get? "context" | throw .type
   maps.foldlM (init := context) fun current patch => do
-    let updates ← evaluate patch schema (scopes.insert "context" current)
+    let updates ← evaluate patch schema (scopes.insert "context" current) model
     return updates.foldl (fun acc key value => acc.insert key value) current
 
 private def compareOperands (op : String) (args : Array Json) (scopes : Scopes) : Bool := Id.run do

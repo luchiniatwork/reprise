@@ -148,12 +148,17 @@ def vectorLimit := 256
 
 def expressionLimit := 32
 
+-- Rich values are private. Their type (including set vs vector) belongs to
+-- the pinned schema, never to a second tagged checkpoint representation.
+local instance : Repr Json := ⟨fun j _ => j.compress⟩
+
 inductive Scalar where
   | null
   | bool (value : Bool)
   | int (value : Int)
   | str (value : String)
   | ints (values : Array Int)
+  | compound (value : Json)
   deriving BEq, Repr, Inhabited
 
 instance : ToJson Scalar where
@@ -163,6 +168,7 @@ instance : ToJson Scalar where
     | .int i => toJson i
     | .str s => .str s
     | .ints xs => toJson xs
+    | .compound j => j
 
 instance : FromJson Scalar where
   fromJson?
@@ -174,16 +180,62 @@ instance : FromJson Scalar where
 abbrev Dict := Std.TreeMap String
 abbrev Fields := Std.TreeMap String Scalar
 
-/-- Only private context admits integer vectors. The ordinary Fields codec
-    stays scalar-only, including for uncorrelated worker replies. -/
-def J.readContext (j : Json) : J.Read Fields := do
+namespace J
+
+def depthLimit := 16
+def nodeLimit := 4096
+def byteLimit := 65536
+def textLimit := 1024
+
+/-- A bound on a single private value, independent of its eventual type.
+    Count before allocating canonical keys for sorting or duplicate checks. -/
+def checkSize (j : Json) : Read Unit := do
+  let mut pending := [j]
+  let mut nodes := 1
+  for _ in [:depthLimit] do
+    if pending.isEmpty then break
+    let mut next := []
+    for item in pending do
+      -- Account for an entire child batch before queuing it.
+      nodes := nodes + match item with
+        | .obj o => o.size
+        | .arr xs => xs.size
+        | _ => 0
+      if nodes > nodeLimit then throw "Too many value nodes"
+      match item with
+      | .obj o =>
+        if o.size > vectorLimit then throw "Too many fields"
+        for (_, v) in o do next := v :: next
+      | .arr xs =>
+        if xs.size > vectorLimit then throw "Too many items"
+        for v in xs do next := v :: next
+      | _ => pure ()
+    pending := next
+  unless pending.isEmpty do throw "Value too deep"
+  if (← canonical j).utf8ByteSize > byteLimit then throw "Value too large"
+
+/-- Integer-only arrays, including [], always round-trip through .ints.
+    Only the schema decides which operations may consume them. -/
+def readValue (j : Json) : Read Scalar := do
+  match j with
+  | .arr xs =>
+    unless xs.size ≤ vectorLimit do throw "Oversized vector"
+    if let .ok ints := xs.mapM safeInt then return .ints ints
+    checkSize j
+    return .compound j
+  | .obj _ =>
+    checkSize j
+    return .compound j
+  | _ => fromJson? j
+
+/-- The ordinary Fields codec stays scalar-only. A checkpoint decoder has
+    no definition; check canonical form and schema on compatibility. -/
+def readContext (j : Json) : Read Fields := do
   let mut result : Fields := {}
-  for (key, value) in ← J.obj j do
-    if let .arr xs := value then
-      unless xs.size ≤ vectorLimit do throw "oversized integer vector"
-      result := result.insert key (.ints (← xs.mapM J.safeInt))
-    else
-      result := result.insert key (← fromJson? value)
+  for (key, value) in ← obj j do
+    result := result.insert key (← readValue value)
   return result
+
+end J
 
 end Reprise

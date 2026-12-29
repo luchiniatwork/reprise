@@ -150,7 +150,7 @@ private theorem act (extra) :
   rintro s x t ⟨a,h,hv⟩ run
   simp only [Tree.act, EStateM.run_bind, h.actor, h.chart, Tree.checked,
     Option.getD_none, ← Array.forIn_toList, List.forIn_nil, EStateM.run_pure] at run
-  cases val : assign #[] c.definition.contextSchema (actorScopes a extra) <;> rw [val] at run
+  cases val : assign #[] c.definition.contextSchema (actorScopes a extra) c.definition.model <;> rw [val] at run
   · cases run
   · simp only [EStateM.run_pure] at run
     split at run <;> try contradiction
