@@ -5,6 +5,25 @@ import Reprise.Selectors.Run
 namespace Reprise.Proofs.Selectors
 open Reprise.Selectors
 
+/-- No successful Cedar expression can export null, an entity or a collection,
+    or bypass the Reprise integer and string bounds. This includes fold steps. -/
+theorem runBody_bounded (e : Cedar.Spec.Expr) (attrs : List (String × Cedar.Spec.Value))
+    (v : Scalar) : runBody e attrs = some v →
+    match v with
+    | .int i => i.natAbs ≤ maxSafe
+    | .str s => s.utf8ByteSize ≤ stringLimit
+    | .bool _ => True
+    | _ => False := by
+  intro h
+  simp only [runBody] at h
+  split at h
+  · split at h
+    · split at h <;> cases h; assumption
+    · cases h; trivial
+    · split at h <;> cases h; assumption
+    · contradiction
+  · contradiction
+
 /-- The output keeps exactly the chosen occurrences, including both
     members of an equal pair if both decisions are true. -/
 theorem retained_exact (xs : List Row) (mask : List Bool) :

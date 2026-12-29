@@ -1,3 +1,4 @@
+-- Compile legacy syntax unchanged. Cedar is explicit and only allowed at whole expression sites.
 import Reprise.Compiler.Selectors
 import Reprise.Data.Model
 
@@ -76,7 +77,7 @@ private def privateAssignment (scopes : Scopes) (decl item : Json) (loc : String
       let some src := scopes.field? s | invalid .reference loc s!"Unknown field reference {s}"
       if f.sameType (← scopes.model.resolve src loc) then return item
       if Model.Field.rich src then invalid .type loc "Incompatible private types"
-  if (J.field? item "selector").isSome then return ← Selector.compile item loc scopes f.type
+  if Selector.isSelection item then return ← Selector.compile item loc scopes f.type
   let some base := f.kind.base? | invalid .type loc "Expected a typed reference or literal"
   let target := if f.nullable then base ++ "?" else base
   let _ ← expression item loc scopes (some target)
@@ -109,7 +110,7 @@ def fields (value : Json) (path : String) (dest : Json) (mode : FieldMode)
     if patch && Model.Field.rich decl then
       return (key, ← privateAssignment scopes decl item loc)
     let .str t := decl | invalid .type loc "Expected a scalar type"
-    if patch && (J.field? item "selector").isSome then
+    if patch && Selector.isSelection item then
       return (key, ← Selector.compile item loc scopes t)
     else
       if mode == .request && (item matches .obj _) then invalid .type loc "Expected a scalar request expression"
@@ -167,9 +168,11 @@ private def guardAt (scopes : Scopes) (hasNode : String → Bool) : Nat → Json
       let _ ← checked xs fun x i =>
         expression x s!"{loc}/{i}" scopes (if op == "gte" then some "integer" else none)
 
+/-- Only whole guards may use Cedar: a selector error must reach GuardLog,
+    not be converted into a false operand by the legacy Boolean evaluator. -/
 def checkGuard (value : Json) (path : String) (scopes : Scopes)
     (hasNode : String → Bool) : Check Json := do
-  if (J.field? value "selector").isSome then return ← Selector.compile value path scopes "boolean"
+  if Selector.isSelection value then return ← Selector.compile value path scopes "boolean"
   guardAt scopes hasNode (J.depth value) value path
   return value
 

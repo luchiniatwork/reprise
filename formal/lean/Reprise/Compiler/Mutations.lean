@@ -1,3 +1,4 @@
+-- Resolve write authority independently of the operand used to compute a new value.
 import Reprise.Compiler.Selectors
 
 open Lean
@@ -85,7 +86,12 @@ private def mutation (s : Scopes) (credit : Nat) (j : Json) (loc : String) : Che
   check (if op == "remove" then ["at"] else ["at","value"])
   let dst ← endpoint s remaining op (op == "remove") (atKey "at") (loc ++ "/at")
   if op == "remove" then return (⟨op, dst.address, none, none⟩, 1 + dst.cost)
-  let (v,c) ← mutationValue s (remaining - dst.cost) dst.element (atKey "value") (loc ++ "/value")
+  let value := atKey "value"
+  let available := remaining - dst.cost
+  let (v,c) ← if (J.field? value "cedar").isSome then do
+      let p ← directPlan s available dst.element value (loc ++ "/value")
+      pure (Json.mkObj [("plan", .arr p.stages)], p.cost)
+    else mutationValue s available dst.element value (loc ++ "/value")
   return (⟨op, dst.address, none, some v⟩, 1 + dst.cost + c)
 
 def mutations (j : Json) (path : String) (s : Scopes) : Check (Array Mutation) := do

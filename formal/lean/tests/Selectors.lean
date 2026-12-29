@@ -41,6 +41,19 @@ private def test : Except String Unit := do
   let .error := outcome code env.scopes m (q.cost - 1) | throw "nested credit reset"
   let .error _ := Compiler.Selector.source scopes {} (q.cost - 1) "$selectors.nested" "/"
     | throw "compiler ignored nested budget"
+  -- The anonymous call and its captured selector must spend one shared balance.
+  let direct := json% {"cedar":"context.n + 1", "parser":"@cedar-policy/cedar-wasm@4.16.0",
+    "bind":{"n":"$selectors.index"},
+    "est":{"+":{"left":{".":{"left":{"Var":"context"},"attr":"n"}},"right":{"Value":1}}}}
+  let .ok d := directPlan scopes budget p.target direct "/value" | throw "bad direct plan"
+  let arg := json% {"plan":$(Json.arr d.stages)}
+  unless operandNames arg == ["index"] do throw "lost anonymous capture"
+  let run := argument (evaluate maxStages) env arg
+  let some (answer, 0) := run d.cost | throw "bad direct charge"
+  unless answer == toJson 2 do throw "wrong direct result"
+  if (run (d.cost - 1)).isSome then throw "undercharged direct call"
+  if (directPlan scopes (d.cost - 1) p.target direct "/value").isOk then
+    throw "compiler ignored direct budget"
   let miss := json% [{"op":"read","from":"$context.xs","path":[{"index":{"literal":2}}]}]
   let .missing := outcome miss env.scopes m | throw "out-of-range index is not Missing"
   let .error := outcome miss env.scopes m 1 | throw "underfunded path is not Error"

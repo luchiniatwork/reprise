@@ -1,6 +1,6 @@
 # Lean Cedar selectors
 
-This additive `statechart/1` feature uses the ordinary Lean compiler and `reprise-core/1` interpreter. The [TypeScript engine](../docs/typescript-engine.md) rejects `selectors`. The [model contract](model.md) defines private types, normalization, equality, catalog references and ordering. See [MedalReview](../examples/medals.machine.json), [Quote](../examples/quote.machine.json) and the [authoring guide](../formal/lean/cedar/README.md).
+This additive `statechart/1` feature uses the ordinary Lean compiler and `reprise-core/1` interpreter. The [TypeScript engine](../docs/typescript-engine.md) rejects `selectors` and direct Cedar expressions. The [model contract](model.md) defines private types, normalization, equality, catalog references and ordering. See [MedalReview](../examples/medals.machine.json), [Quote](../examples/quote.machine.json) and the [authoring guide](../formal/lean/cedar/README.md).
 
 ## Names and scopes
 
@@ -38,9 +38,25 @@ Every structural declaration has `op`, `from` and only the extra members below. 
 
 **Value** includes JSON null. **Missing** means an absent key or out-of-range index. Propagate Missing through derived sources and structural paths without evaluating later steps. A null parent, invalid key, invalid slice, missing required operand or capture, Cedar fault or exceeded bound is **Error**. Neither Missing nor Error can be assigned (even to a nullable field) or used directly as a guard. Both fail the entire decision with `type`, without fallback, partial writes, intents or counter changes. A present null may be assigned to a nullable field. These rules do not change [shared value operations](core.md#bounded-value-operations).
 
+## Direct expressions and text authoring
+
+Author a single Cedar expression as `{"cedar":"context.n + 1","bind":{"n":"$context.count"}}`. Use this object as a **whole** guard, assignment RHS or [set/insert value](mutations.md#authoring). Only `cedar` is required. For a named Cedar stage use `"body":{"cedar":"context.item > context.min"}`, keeping captures on the stage. No other text positions, substitution or implicit scope. In particular, do not scan literal data, request fields, address operands or legacy operator trees for code.
+
+A direct expression is an anonymous `value` stage. Apply all the same dependency, scope, capture, type, cost and result checks, counting the anonymous stage toward the depth and unit limits. Require Bool for guards. Validate writes against the actual scalar destination, including refinements, without granting any permissions. Evaluate on the same snapshot and shared credit as the equivalent named stage. A fault is **not** a false guard or null value.
+
+Before native compilation the [authoring tool](../formal/lean/cedar/README.md#author-a-machine) parses each tagged expression with the pinned official parser. Source input cannot supply generated fields. Limit each expression to 4,096 UTF-8 bytes. Require exactly one condition expression, not policy text. Reject unsafe EST numbers before serializing, including rounded Wasm results. Report parser failures at the authored `/cedar` JSON Pointer, with zero-based UTF-8 byte offsets relative to the expression when available. Lean checks the lowered machine including all uses and inline children before publication. Return diagnostics and no machine on failure.
+
+The resulting machine keeps the exact `cedar` text and adds **both** `"parser":"@cedar-policy/cedar-wasm@4.16.0"` and `est` (the parsed expression) on that object. For example:
+
+```json
+{"cedar":"true","parser":"@cedar-policy/cedar-wasm@4.16.0","est":{"Value":true}}
+```
+
+This lowered `statechart/1` machine is the [fingerprint input](core.md#compilation) and archived source. Text (including whitespace), parser identity, EST and bindings all participate. Neither build paths nor time participate. Require reproducibility by regenerating from reviewed source and comparing the entire canonical machine before trusting a textual attribution. The kernel validates the envelope and checks **EST**, not text/EST equivalence. Do not accept an independently supplied pair as proof of origin. Only EST and resolved operands enter executable stages. Replay and forks use pinned data without a parser. No changes to historical EST bodies, shared operators, fingerprints or compiled representations.
+
 ## Cedar bodies
 
-`value` has `body` and optional `bind` only. It runs once. Collection declarations have `op`, `from`, `maxItems`, `body`, optional `bind` and `each`, and **only for reduce** a required scalar literal `initial`. All bodies return a scalar. `body` is Cedar JSON expression syntax (EST), not a policy or source string. The official Lean Cedar checker and evaluator use only `context`; no entities, host extensions, skip-on-error or policy combining. For example:
+`value` has `body` and optional `bind` only. It runs once. Collection declarations have `op`, `from`, `maxItems`, `body`, optional `bind` and `each`, and **only for reduce** a required scalar literal `initial`. All bodies return a scalar. `body` is Cedar JSON expression syntax (EST) or the tagged expression above, never a policy or a bare source string. The official Lean Cedar checker and evaluator use only `context`; no entities, host extensions, skip-on-error or policy combining. For example:
 
 ```json
 {

@@ -11,3 +11,15 @@
 5. Only after those gates and an explicit removal decision, deprecate and eventually remove the duplicate TypeScript engine. Keep the SDK, browser UI, transport, test tooling and independent game oracle where useful. Removing an implementation is not permission to rewrite history.
 
 No removal date, remote migration, storage upgrade or new production provider is implied.
+
+## Legacy expression migration
+
+1. **Supported now.** Preserve [shared guard and value operators](../specs/core.md#expressions-and-guards), including `$$` escapes, in both kernels. Preserve existing raw EST and named selector plans in Lean. Prefer [explicit Cedar source](../formal/lean/cedar/README.md#author-a-machine) for new Lean-only scalar computations. No implicit conversion, fallback, deprecation warning in decisions or feature switch by business version.
+2. **Opt-in replacements.** Inventory uses per definition. For each candidate, author a separate new business version; retain the old machine, bindings, artifact and history. Compare independently expected results, refusals, attempted traces, intents, rollback and boundary cases on both versions. Verify old evidence under its original fingerprint; a migrated checkpoint does not inherit that identity. Only recommend a rewrite when the differences below are absent or explicitly intended.
+3. **Possible future deprecation.** After clients can detect capabilities and the compatibility gates above pass, consider authoring-only warnings for operators with proven or tested replacements. Publish scope, alternatives and a support window before any removal decision. Keep a verified replay path for every retained historical artifact. No automatic archive edits or legacy execution changes.
+
+| Existing behavior | Migration check |
+| --- | --- |
+| `eq`, `gte`, `and`, `or`, `not`, `stateIn` | Nullable comparisons and state membership are not implicit Cedar attributes. Test `has` explicitly, retain state predicates where needed, and remember that captures run before Cedar short circuiting. |
+| `add`, `div`, `mod` | Legacy invalid arithmetic yields null. Cedar Long overflow and out-of-range results fail the decision, even for nullable writes. No automatic division or remainder substitute. |
+| Ordered vectors, indexing, set-like operations, `neighbors` | Preserve occurrence order, duplicates, index bounds, empty and missing cases. Typed selectors distinguish Missing from null; Cedar sets discard order and duplicates. Keep legacy operations if a rewrite would change those rules. |

@@ -1,0 +1,50 @@
+{
+  "format": "statechart/1",
+  "id": "Awards",
+  "version": "1",
+  "events": { "COUNT": { "minimum": "integer" } },
+  "schemas": {
+    "Score": { "type": "integer", "min": 0, "max": 100 },
+    "History": { "type": "vector", "items": "@Score", "maxItems": 8 }
+  },
+  "contextSchema": { "awards": "integers", "total": "integer", "history": "@History" },
+  "context": { "awards": [1, 3, 2, 3], "total": 0, "history": [] },
+  "selectors": {
+    "selected": {
+      "op": "filter", "from": "$context.awards", "maxItems": 8,
+      "bind": { "min": "$event.minimum" },
+      "body": { "cedar": "context.item >= context.min" }
+    },
+    "points": {
+      "op": "reduce", "from": "$selectors.selected", "initial": 0, "maxItems": 8,
+      "body": { "cedar": "context.acc + context.item * 2" }
+    }
+  },
+  "initial": "ready",
+  "states": {
+    "ready": {
+      "on": {
+        "COUNT": [
+          {
+            "guard": { "cedar": "context.points > 0", "bind": { "points": "$selectors.points" } },
+            "mutate": [
+              {
+                "op": "set", "at": { "root": "total" },
+                "value": {
+                  "cedar": "context.total + context.points",
+                  "bind": { "total": "$context.total", "points": "$selectors.points" }
+                }
+              },
+              {
+                "op": "insert", "at": { "root": "history" },
+                "value": { "cedar": "context.total", "bind": { "total": "$context.total" } }
+              }
+            ]
+          },
+          { "deny": true }
+        ]
+      }
+    }
+  },
+  "publicView": { "total": "$context.total" }
+}

@@ -1,3 +1,4 @@
+-- Check named and anonymous plans against the actual use-site scopes and credit.
 import Reprise.Compiler.Reads
 import Reprise.Data.Graph
 
@@ -120,14 +121,29 @@ private def result (m : Model) (src : Result) (op t : String) (limit : Nat) : Ch
   | .vector _ n _ => return computed (.vector t (min limit n) false)
   | _ => invalid .type "" "Expected a collection"
 
+/-- Authoring retains text in the fingerprinted machine, not in executable
+    plans. Only the pinned parser can attest that this text produced this EST. -/
+private def cedarTree (j : Json) (path : String) : Check (Json × String) := do
+  let some text := J.field? j "cedar" | return (j, path)
+  let loc := path ++ "/cedar"
+  let .str s := text | invalid .shape loc "Expected Cedar source text"
+  if s.isEmpty || s.utf8ByteSize > 4096 then invalid .shape loc "Invalid Cedar source size"
+  let keys := ["cedar", "parser", "est"]
+  members (← record j path) path keys keys
+  unless J.field? j "parser" == some (.str "@cedar-policy/cedar-wasm@4.16.0") do
+    invalid .unsupported (path ++ "/parser") "Unsupported Cedar parser"
+  return (j.getObjValD "est", loc)
+
 private def cedarStage (m : Model) (resolve : Resolve) (locals : Locals) (credit : Nat)
-    (src : Result) (raw : J.Object) (op path : String) : Check (Json × Result × Nat) := do
+    (src : Result) (raw : J.Object) (op path : String) (direct := false) :
+    Check (Json × Result × Nat) := do
   let required := if op == "value" then ["op","body"] else
     ["op","from","maxItems","body"] ++ (if op == "reduce" then ["initial"] else [])
   members raw path ("bind" :: required ++ (if op == "value" then [] else ["each"])) required
-  let tree := raw.getD "body" .null
-  let loc := path ++ "/body"
-  let .ok e := body tree | invalid .shape loc "Invalid or oversized Cedar EST"
+  let (tree, loc) ← cedarTree (raw.getD "body" .null) (if direct then path else path ++ "/body")
+  let e ← match body tree with
+    | .ok e => pure e
+    | .error msg => invalid .shape loc msg
   let bind ← record (raw.getD "bind" (Json.mkObj [])) (path ++ "/bind")
   let each ← record (raw.getD "each" (Json.mkObj [])) (path ++ "/each")
   let count := bind.size + each.size
@@ -144,7 +160,7 @@ private def cedarStage (m : Model) (resolve : Resolve) (locals : Locals) (credit
   let .ok t := resultType e (loop.attrs ++ fixed.attrs ++ repeated.attrs)
     | invalid .type loc "Cedar type check failed"
   if loop.expected.any (· != t) then invalid .type loc "Wrong Cedar result type"
-  let mut code := Json.obj raw
+  let mut code := Json.obj (raw.insert "body" tree)
   for (k,v) in loop.extra do code := code.setObjVal! k v
   if raw.contains "bind" then code := code.setObjVal! "bind" (Json.mkObj fixed.code)
   if raw.contains "each" then code := code.setObjVal! "each" (Json.mkObj repeated.code)
@@ -195,7 +211,28 @@ def compilePath (scopes : Scopes) (root : Model.Field) (segments : Json) (path :
     (credit := budget) : Check PathPlan :=
   pathPlan scopes.model (source scopes) {} credit ⟨root, none⟩ segments path
 
+/-- Anonymous value stages consume one dependency level and one setup unit,
+    just like named stages. Their captures may use ordinary named plans. -/
+def directPlan (scopes : Scopes) (credit : Nat) (dest : Model.Field) (j : Json)
+    (path : String) : Check Plan := do
+  let remaining+1 := credit | invalid .shape path "Selector worst-case budget exceeded"
+  let raw ← record j path
+  unless raw.contains "cedar" do invalid .shape (path ++ "/cedar") "Missing Cedar expression"
+  let stage := Json.mkObj [("op", .str "value"), ("body", .obj (raw.erase "bind")),
+    ("bind", raw.getD "bind" (Json.mkObj []))]
+  let next := resolve scopes [] (maxStages - 1)
+  let (code, out, cost) ← cedarStage scopes.model next {} remaining (computed .boolean)
+    (← record stage path) "value" path true
+  unless ← compatible scopes.model out dest do invalid .type (path ++ "/cedar") "Cedar result type mismatch"
+  return ⟨#[code], out, 1 + cost⟩
+
+def isSelection (j : Json) : Bool :=
+  (J.field? j "selector").isSome || (J.field? j "cedar").isSome
+
 def compile (j : Json) (path : String) (scopes : Scopes) (dest : String) : Check Json := do
+  if (J.field? j "cedar").isSome then
+    let plan ← directPlan scopes budget (← scopes.model.resolve (.str dest) path) j path
+    return Json.mkObj [("selector", .arr plan.stages)]
   members (← record j path) path ["selector"] ["selector"]
   let loc := path ++ "/selector"
   let key ← name (j.getObjValD "selector") loc
@@ -219,9 +256,10 @@ private def stageOperands (stage : Json) : List Json := Id.run do
 
 def usedNames : Nat → Json → List String
   | n+1, .arr stages => stages.toList.flatMap fun stage =>
+    let deps := ((stageOperands stage).filterMap (J.field? · "plan")).flatMap (usedNames n)
     match J.field? stage "name" with
-    | some (.str key) => key :: ((stageOperands stage).filterMap (J.field? · "plan")).flatMap (usedNames n)
-    | _ => []
+    | some (.str key) => key :: deps
+    | _ => deps
   | _, _ => []
 
 def operandNames (arg : Json) : List String :=
