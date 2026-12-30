@@ -3,10 +3,8 @@ import { archiveText } from './archive.mjs';
 import { parseRecord } from './notation.mjs';
 import { actionText, alternatives, owner, square, symbols } from './moves.mjs';
 import { actions, apply, verdict } from './oracle.mjs';
+import { archiveVersion } from './versions.mjs';
 
-// Howdah's empirical cutover. Only flag differences consistent with the rule
-// change; a malformed move from an old game is still a malformed move.
-const old = row => row.endts > 0 && row.endts < 1213813800;
 const opposite = p => p === 'g' ? 's' : 'g';
 const code = p => ({ w: 'g', b: 's', g: 'g', s: 's' })[p];
 const failure = (status, detail, line) => ({ status, detail, line });
@@ -16,13 +14,19 @@ export function classify(row, state, line) {
   const expected = code(row.result);
   const outcome = { winner: winner || null, reason: reason || null };
   const kind = row.termination;
-  if (old(row) && (kind === 'p' || kind === 'n' || (reason === 'elimination' && kind !== 'e'))) {
-    return { ...outcome, ...failure('historical', 'legacy ending candidate', line) };
+  const version = archiveVersion(row.endts);
+  if (!version) return failure('corrupt', 'invalid end timestamp');
+  if (kind === 'n' || reason === 'draw') {
+    return version !== '3' && kind === 'n' && row.result === 'd' && !winner && reason === 'draw'
+      ? { ...outcome, status: 'match' }
+      : { ...outcome, ...failure('victory', 'draw differs', line) };
   }
-  const byRule = { g: 'goal', e: 'elimination', m: 'immobilization', r: 'resignation' }[kind];
+  const byRule = { g: 'goal', e: 'elimination', m: 'immobilization', r: 'resignation', p: 'repetition' }[kind];
   if (!winner && (!byRule || kind === 'r')) return { ...outcome, status: 'external', detail: kind };
   if (!expected || winner !== expected) return { ...outcome, ...failure('victory', 'winner differs', line) };
-  if (reason !== byRule && !(kind === 'm' && reason === 'repetition')) {
+  const repetitionCode = version === '3' ? 'm' : 'p';
+  const correctReason = reason === 'repetition' ? kind === repetitionCode : reason === byRule;
+  if (!correctReason || (kind === 'e' && version !== '3')) {
     return { ...outcome, ...failure('victory', 'termination differs', line) };
   }
   return { ...outcome, status: 'match' };
@@ -30,9 +34,10 @@ export function classify(row, state, line) {
 
 export function prepare(row) {
   if (!/^\d+$/.test(row.id) || row.corrupt !== '0') return failure('corrupt', row.corrupt === '1' ? 'server flag' : 'malformed row');
+  if (!archiveVersion(row.endts)) return failure('corrupt', 'invalid end timestamp');
   if (!/^[gwbsdu]$/.test(row.result) || !/^[a-z]$/.test(row.termination)) return failure('corrupt', 'invalid outcome metadata');
   const { text, cursor } = archiveText(row.movelist);
-  if (!text && cursor && /^1[gw]$/.test(cursor) && !['g', 'm', 'e'].includes(row.termination)) {
+  if (!text && cursor && /^1[gw]$/.test(cursor) && !['g', 'm', 'e', 'n', 'p'].includes(row.termination)) {
     return failure('external', 'no moves');
   }
   let moves;
@@ -87,6 +92,7 @@ function playTurn(start, player, body) {
 
 export function screen(row, parsed = prepare(row)) {
   if (!parsed.moves) return parsed;
+  const version = archiveVersion(row.endts);
   const stack = [{ board: Array(64).fill(0) }], history = [], counts = new Map();
   let marked = false;
   for (const { event, line } of parsed.moves) {
@@ -106,9 +112,8 @@ export function screen(row, parsed = prepare(row)) {
       marked = true;
       continue;
     }
-    if (current.winner) {
-      const legacy = old(row) && current.reason === 'elimination';
-      return { ...failure(legacy ? 'historical' : 'victory', 'play after ' + current.reason, line),
+    if (current.reason) {
+      return { ...failure('victory', 'play after ' + current.reason, line),
         winner: current.winner, reason: current.reason };
     }
     if (kind === 'resigns' && number > 1) {
@@ -127,15 +132,15 @@ export function screen(row, parsed = prepare(row)) {
       if (board.every((v, i) => v === current.board[i])) return failure('illegal', 'null turn', line);
     } else return failure('notation', 'unexpected kind', line);
     const next = opposite(player);
-    let key;
+    let key, visits = 0;
     if (number > 1 || player === 's') {
-      key = next + ':' + board.join(',');
-      const visits = counts.get(key) ?? 0;
-      if (visits >= 2) return failure(old(row) ? 'historical' : 'illegal', 'third occurrence', line);
+      key = version === '1' ? board.join(',') : next + ':' + board.join(',');
+      visits = counts.get(key) ?? 0;
+      if (version === '3' && visits >= 2) return failure('illegal', 'third occurrence', line);
       counts.set(key, visits + 1);
       history.push({ board, player: next });
     }
-    stack.push({ board, key, ...(number > 1 ? verdict(history, board, player) : null) });
+    stack.push({ board, key, ...(number > 1 ? verdict(history, board, player, version, visits) : null) });
   }
   return classify(row, stack.at(-1), parsed.moves.at(-1).line);
 }

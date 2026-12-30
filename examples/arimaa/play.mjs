@@ -12,7 +12,7 @@ Play:   step g d2 d3   push g d3 d4 e4   pull g d3 d4 c3
         undo g (last action, including a whole push/pull)   cancel g (entire draft)
         end g   resign g   board   log   help   quit`;
 
-function draw(state) {
+function draw(state, version) {
   const rows = [];
   for (let y = 7; y >= 0; y--) {
     const row = state.board.slice(y * 8, y * 8 + 8).map((v, x) =>
@@ -20,14 +20,17 @@ function draw(state) {
     rows.push(`${y + 1}  ${row.join(' ')}`);
   }
   rows.push('   a b c d e f g h');
-  if (state.winner) rows.push(`${state.winner} wins by ${state.reason}`);
+  if (state.reason === 'draw') rows.push('Draw: neither player has a rabbit.');
+  else if (state.winner) rows.push(`${state.winner} wins by ${state.reason}`);
   else if (state.phase === 'setup') rows.push(`${state.player} setup: ${state.remaining.map((n, i) => symbols[i].repeat(n)).join('')}`);
   else if (state.phase === 'revise') {
     const why = state.previousOccurrences >= 2 ? 'third occurrence' : 'unchanged board';
     rows.push(`Cannot end: ${why}. Use undo ${state.player} or cancel ${state.player}.`);
   } else {
     rows.push(`${state.player} to play: ${4 - state.steps} steps left, ${state.undoDepth} actions in draft`);
-    if (state.previousOccurrences >= 2) rows.push('Third occurrence: continue, undo or cancel.');
+    if (state.previousOccurrences >= 2) {
+      rows.push(version === '3' ? 'Third occurrence: continue, undo or cancel.' : 'Third occurrence: ending now loses.');
+    }
   }
   console.log(rows.join('\n'));
 }
@@ -54,12 +57,12 @@ function commands(text, state) {
 }
 
 await withLean(async kernel => {
-  const factory = await arimaa(kernel);
+  const factory = await arimaa(kernel, process.argv[2]);
   const game = await factory.create('arimaa/local');
   const lines = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    console.log(help);
-    draw(game.state());
+    console.log('Arimaa@' + factory.version, help);
+    draw(game.state(), factory.version);
     for await (const raw of lines) {
       const text = raw.trim();
       if (text === 'quit') break;
@@ -79,8 +82,8 @@ await withLean(async kernel => {
           if (event.type === 'PLACE') console.log(piece(state.board[event.square]) + coord(event.square));
         }
       }
-      draw(game.state());
-      if (game.state().winner) {
+      draw(game.state(), factory.version);
+      if (game.state().phase === 'finished') {
         console.log(formatRecord((await game.replay()).entries));
         break;
       }

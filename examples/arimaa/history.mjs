@@ -5,6 +5,7 @@ import process from 'node:process';
 import { parseArgs } from 'node:util';
 import { buildId, openResults, periods, records } from './corpus.mjs';
 import { screen } from './screen.mjs';
+import { archiveVersion } from './versions.mjs';
 
 const positive = (value, name) => {
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) throw new Error(`Invalid ${name}`);
@@ -82,7 +83,7 @@ async function execute(db, parts, opt, check) {
           throw new Error(`Infrastructure failure at ${part.period}:${row.row}: ${error.name}`);
         }
         const ms = performance.now() - start;
-        if (opt.id) console.log(JSON.stringify({ id: opt.id, period: part.period, row: row.row, ...result, ms }));
+        if (opt.id) console.log(JSON.stringify({ id: opt.id, period: part.period, row: row.row, version: archiveVersion(row.endts), ...result, ms }));
         batch.push({ row, check: result, ms });
         tested++;
         if (opt.mode === 'replay' || batch.length >= 100) db.save(part, batch.splice(0));

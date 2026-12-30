@@ -7,12 +7,12 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
-const files = ['corpus.mjs', 'archive.mjs', 'notation.mjs', 'moves.mjs', 'oracle.mjs', 'screen.mjs'];
+const files = ['corpus.mjs', 'versions.mjs', 'archive.mjs', 'notation.mjs', 'moves.mjs', 'oracle.mjs', 'screen.mjs'];
 
 // A new oracle or native executable must not inherit old passing verdicts.
 export function buildId(mode) {
   const paths = mode === 'screen' ? files : [...files, 'history.mjs', 'historical-replay.mjs', 'replay.mjs',
-    'game.mjs', 'referee.mjs', '../arimaa.cedar.json', '../arimaa.bindings.json',
+    'game.mjs', 'referee.mjs', '../arimaa-v1.cedar.json', '../arimaa-v2.cedar.json', '../arimaa.cedar.json', '../arimaa.bindings.json',
     '../../formal/lean/cedar/bun.lock', '../../formal/lean/cedar/machine.mjs', '../../formal/lean/cedar/author.mjs',
     '../../formal/lean/client.mjs', '../../src/lean.ts', '../../src/lean/client.ts', '../../formal/lean/.lake/build/bin/reprise'];
   const hashes = paths.map(path => digest(readFileSync(join(import.meta.dir, path))));

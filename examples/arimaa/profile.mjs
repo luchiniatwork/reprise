@@ -6,6 +6,7 @@ import process from 'node:process';
 import { withLean } from '../../src/lean.ts';
 import { periods, records } from './corpus.mjs';
 import { arimaa } from './game.mjs';
+import { archiveVersion } from './versions.mjs';
 import { replayRecord } from './replay.mjs';
 import { prepare } from './screen.mjs';
 
@@ -30,6 +31,7 @@ async function profile(kernel, row) {
       },
     };
   }
+  const version = archiveVersion(row.endts);
   const factory = await arimaa({
     ...kernel,
     async compile(...args) {
@@ -45,7 +47,7 @@ async function profile(kernel, row) {
       probes.push({ snapshot, recorded });
       return result;
     },
-  });
+  }, version);
   const start = now();
   await replayRecord(factory, text, 'profile');
   const wallMs = now() - start;
@@ -67,7 +69,7 @@ async function profile(kernel, row) {
       assert.deepEqual(actual, expected);
     }
   }
-  return { id: row.id, decisions: entries.length, definitionBytes: bytes(definition), journalEntryBytes: bytes(entries),
+  return { id: row.id, version, decisions: entries.length, definitionBytes: bytes(definition), journalEntryBytes: bytes(entries),
     live: { wallMs, probeMs, replayMs, probes: probes.length, probeBytes }, resolvedIngressMs: timings };
 }
 

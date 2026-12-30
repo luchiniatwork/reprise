@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { withLean } from '../../src/lean.ts';
-import { arimaa } from './game.mjs';
+import { catalog } from './game.mjs';
+import { archiveVersion } from './versions.mjs';
 import { moveLists } from './archive.mjs';
 import { parseRecord } from './notation.mjs';
 import { actionText, alternatives, owner, piece, square, symbols, coord } from './moves.mjs';
@@ -111,7 +112,7 @@ export async function replayRecord(factory, text, timeline = 'record') {
         continue;
       }
       const state = game.state();
-      if (state.winner && kind !== 'lost') throw new RecordMismatch('victory', 'play after ' + state.reason);
+      if (state.phase === 'finished' && kind !== 'lost') throw new RecordMismatch('victory', 'play after ' + state.reason);
       starts.push(state.revision);
       if (kind === 'lost') {
         if (!state.winner || state.winner === player) throw new RecordMismatch('victory', 'loss not established by the chart');
@@ -139,22 +140,26 @@ export async function replayRecord(factory, text, timeline = 'record') {
 
 if (import.meta.main) {
   try {
-    const [mode, path] = process.argv.slice(2);
-    if (!path || !['game', 'archive'].includes(mode)) throw Error('Usage: bun examples/arimaa/replay.mjs <game|archive> <file>');
+    const [mode, path, version = '3', ...extra] = process.argv.slice(2);
+    if (!path || !['game', 'archive'].includes(mode) || !['1', '2', '3'].includes(version) || extra.length) {
+      throw new Error('Usage: bun examples/arimaa/replay.mjs <game|archive> <file> [undated-version]');
+    }
     await withLean(async kernel => {
-      const factory = await arimaa(kernel);
+      const load = catalog(kernel);
       if (mode === 'game') {
-        console.log(JSON.stringify(await replayRecord(factory, await readFile(path, 'utf8'))));
+        console.log(JSON.stringify(await replayRecord(await load(version), await readFile(path, 'utf8'))));
         return;
       }
       const input = createReadStream(path);
       let games = 0, finished = 0;
       try {
-        for await (const { text, row } of moveLists(createInterface({ input, crlfDelay: Infinity }))) {
+        for await (const { text, row, endts } of moveLists(createInterface({ input, crlfDelay: Infinity }))) {
           try {
-            const result = await replayRecord(factory, text, `archive/${row}`);
+            const selected = endts === undefined ? version : archiveVersion(endts);
+            if (!selected) throw new Error('Invalid end timestamp');
+            const result = await replayRecord(await load(selected), text, `archive/${row}`);
             games++;
-            if (result.winner) finished++;
+            if (result.phase === 'finished') finished++;
           } catch (error) { throw Error(`row ${row}, ${error.message}`); }
         }
       } finally { input.destroy(); }

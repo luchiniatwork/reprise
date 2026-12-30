@@ -56,15 +56,21 @@ export function pastCount(history, board, player) {
   return history.filter(row => row.player === player && row.board.every((p, i) => board[i] === p)).length;
 }
 
-export function verdict(history, board, mover) {
+export function verdict(history, board, mover, version = '3', prior = 0) {
   const player = opposite(mover);
   const goal = p => p === 'g' ? board.slice(56).includes(1) : board.slice(0, 8).includes(-1);
   for (const winner of [mover, player]) if (goal(winner)) return { winner, reason: 'goal' };
-  for (const loser of [player, mover]) {
-    if (!board.includes(loser === 'g' ? 1 : -1)) return { winner: opposite(loser), reason: 'elimination' };
+  if (version === '3') {
+    for (const loser of [player, mover]) {
+      if (!board.includes(loser === 'g' ? 1 : -1)) return { winner: opposite(loser), reason: 'elimination' };
+    }
+  } else {
+    if (!board.some(piece => Math.abs(piece) === 1)) return { winner: '', reason: 'draw' };
+    if (prior >= 2) return { winner: player, reason: 'repetition' };
   }
   const first = actions(board, player, 4);
   if (!first.length) return { winner: mover, reason: 'immobilization' };
+  if (version !== '3') return null;
   function reply(state, moves, left) {
     return moves.some(action => {
       const next = apply(state, action);

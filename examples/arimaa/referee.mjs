@@ -18,7 +18,10 @@ export function visits() {
       const id = key(context.player, context.board);
       counts.set(id, (counts.get(id) ?? 0) + 1);
     },
-    count(player, board) { return counts.get(key(player, board)) ?? 0; },
+    count(player, board) {
+      const visitsFor = side => counts.get(key(side, board)) ?? 0;
+      return player === 'either' ? visitsFor('g') + visitsFor('s') : visitsFor(player);
+    },
   };
 }
 
@@ -53,7 +56,7 @@ function accepted(decision) {
 // including the optimistic opening of the next turn, is appended to the writer.
 export function referee(kernel, definition, history) {
   const step = (snapshot, recorded) => kernel.step(definition, snapshot, recorded);
-  const count = ({ other, board }) => ({ count: history.count(other, board) });
+  const count = actor => ({ count: history.count(actor.pending[0].request.next, actor.context.board) });
 
   async function tryEvent(snapshot, event) {
     const decision = await step(snapshot, { kind: 'event', event });
@@ -61,7 +64,7 @@ export function referee(kernel, definition, history) {
     const next = accepted(decision);
     const actor = root(next);
     if (actor.value[0] !== 'counting') return next;
-    return accepted(await step(next, done(next, count(actor.context))));
+    return accepted(await step(next, done(next, count(actor))));
   }
 
   async function survey(snapshot) {
@@ -92,7 +95,7 @@ export function referee(kernel, definition, history) {
     async answer(snapshot) {
       const actor = root(snapshot);
       switch (actor.value[0]) {
-        case 'counting': return done(snapshot, count(actor.context));
+        case 'counting': return done(snapshot, count(actor));
         case 'survey': return done(snapshot, await survey(snapshot));
         default: throw Error('Unexpected referee request');
       }

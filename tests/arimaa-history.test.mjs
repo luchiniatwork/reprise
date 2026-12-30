@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { archiveText, moveLists } from '../examples/arimaa/archive.mjs';
 import { openResults, periods, records } from '../examples/arimaa/corpus.mjs';
+import { archiveVersion } from '../examples/arimaa/versions.mjs';
 import { agree } from '../examples/arimaa/audit.mjs';
 import { prepare, screen, classify } from '../examples/arimaa/screen.mjs';
 
@@ -34,8 +35,15 @@ test('classifications distinguish game rules, notation, historical evidence and 
   const goal = { ...record, termination: 'g' };
   const eliminated = { winner: 's', reason: 'elimination' };
   expect(classify(goal, eliminated, 3).status).toBe('victory');
-  expect(classify({ ...goal, endts: 1213813799 }, eliminated, 3).status).toBe('historical');
-  expect(classify({ ...goal, endts: 1213813800 }, eliminated, 3).status).toBe('victory');
+  const early = { ...goal, endts: 1213814999 };
+  expect(classify(early, eliminated, 3).status).toBe('victory');
+  expect(classify({ ...early, termination: 'e' }, eliminated, 3).status).toBe('victory');
+  expect(classify({ ...early, termination: 'p' }, { winner: 's', reason: 'repetition' }, 3).status).toBe('match');
+  expect(classify({ ...goal, termination: 'p' }, { winner: 's', reason: 'repetition' }, 3).status).toBe('victory');
+  const draw = { winner: '', reason: 'draw' };
+  expect(classify({ ...early, result: 'd', termination: 'n' }, draw, 3).status).toBe('match');
+  expect(classify({ ...early, termination: 'n' }, draw, 3).status).toBe('victory');
+  expect(classify({ ...goal, result: 'd', termination: 'n' }, draw, 3).status).toBe('victory');
   expect(classify({ ...goal, termination: 'm' }, { winner: 's', reason: 'repetition' }, 3).status).toBe('match');
   expect(classify({ ...goal, termination: 't' }, {}, 3).status).toBe('external');
   const matched = screen(record);
@@ -43,6 +51,30 @@ test('classifications distinguish game rules, notation, historical evidence and 
   expect(agree(matched, { ...matched, verified: true, winner: 'g' })).toBe(false);
   expect(agree(matched, { ...matched, verified: false })).toBe(false);
   expect(agree(matched, { status: 'divergence' })).toBe(false);
+});
+
+test('dated records route by end time alone and never guess an invalid timestamp', async () => {
+  for (const [cutoff, before, after] of [[1117238400, '1', '2'], [1213815000, '2', '3']]) {
+    expect(archiveVersion(cutoff - 1)).toBe(before);
+    expect(archiveVersion(cutoff)).toBe(after);
+  }
+  for (const endts of [0, -1, 1.5, NaN, null, undefined, 1213815000000]) {
+    expect(archiveVersion(endts)).toBeNull();
+    expect(screen({ ...record, endts }).status).toBe('corrupt');
+  }
+  const data = ['movelist\tendts', record.movelist + '\t1117238399'];
+  for await (const row of moveLists(data)) expect(archiveVersion(row.endts)).toBe('1');
+});
+
+test('screen distinguishes board-only repetition, side-aware loss and illegal endings', () => {
+  const moves = (turns, endts) => screen({ ...record, result: 'w', termination: 'p', endts,
+    movelist: [setup, ...turns.map((t, i) => (2 + Math.floor(i / 2)) + (i % 2 ? 'b ' : 'w ') + t)].join('\\n') });
+  const flipped = ['Ea2n', 'eh7s', 'Ea3n', 'eh6n', 'Ea4s Ea3s', 'eh7s', 'Ea2n', 'eh6s', 'Ea3s', 'eh5n eh6n'];
+  expect(moves(flipped, 1117238399)).toMatchObject({ status: 'match', reason: 'repetition' });
+  expect(moves(flipped, 1117238400).status).toBe('victory');
+  const cycle = ['Ea2n', 'eh7s', 'Ea3s', 'eh6n'];
+  expect(moves([...cycle, ...cycle], 1213814999)).toMatchObject({ status: 'match', reason: 'repetition' });
+  expect(moves([...cycle, ...cycle], 1213815000)).toMatchObject({ status: 'illegal', line: 10 });
 });
 
 test('cache pins period contents; progress is scoped by build and input, not game ID', () => {

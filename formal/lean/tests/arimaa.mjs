@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { Divergence, withLean } from '../../../src/lean.ts';
 import { nativeCheck } from '../../../examples/arimaa/historical-replay.mjs';
 import { author } from '../cedar/machine.mjs';
+import original from '../../../examples/arimaa-v1.cedar.json';
+import revised from '../../../examples/arimaa-v2.cedar.json';
 import chart from '../../../examples/arimaa.cedar.json';
 import bindings from '../../../examples/arimaa.bindings.json';
 import { arimaa } from '../../../examples/arimaa/game.mjs';
@@ -23,8 +25,8 @@ const sample = `1w Ra1 Rb1 Rc1 Rd1 Re1 Rf1 Rg1 Rh1 Ea2 Mb2 Hc2 Hd2 De2 Df2 Cg2 C
 // Only tests start in sparse positions. Author a different definition with its
 // own fingerprint rather than offering a public board replacement or mutating
 // a checkpoint. All actions and victory checks still use the real chart.
-async function position(k, pieces, { used = 0, history = { count: () => 0 }, phase = 'turn' } = {}) {
-  const source = structuredClone(chart);
+async function position(k, pieces, { used = 0, history = { count: () => 0 }, phase = 'turn', rules = chart } = {}) {
+  const source = structuredClone(rules);
   source.initial = phase;
   for (const [name, rank] of Object.entries(pieces)) source.context.board[square(name)] = rank;
   source.context.before = [...source.context.board];
@@ -56,6 +58,60 @@ async function position(k, pieces, { used = 0, history = { count: () => 0 }, pha
 
 await withLean(async k => {
   const factory = await arimaa(k);
+  const v1 = await arimaa(k, '1'), v2 = await arimaa(k, '2');
+  assert.equal(factory.version, '3');
+  await assert.rejects(arimaa(k, '4'), /Unknown Arimaa/);
+  for (const rules of [original, revised]) {
+    const oneSide = await position(k, { b3: 1, a1: 6, h7: -1 }, { rules });
+    await oneSide.send(step('b3','c3'));
+    const ongoing = await oneSide.send(end('g'));
+    assert.equal(ongoing.reason, '');
+    assert.equal(ongoing.player, 's');
+    const both = await position(k, { b3: 1, h7: -6 }, { rules });
+    await both.send(step('b3','c3'));
+    const draw = await both.send(end('g'));
+    assert.equal(draw.reason, 'draw');
+    assert.equal(draw.winner, '');
+    await both.send(undo('g'), 'unhandled');
+    const repeated = await position(k, { a2: 6, h7: -1 }, { rules, history: { count: () => 2 } });
+    for (const [a,b] of [['a2','a3'],['a3','a4'],['a4','a5'],['a5','a6']]) await repeated.send(step(a,b));
+    await repeated.send(undo('g'));
+    await repeated.send(step('a5','a6'));
+    const loss = await repeated.send(end('g'));
+    assert.equal(loss.reason, 'repetition');
+    assert.equal(loss.winner, 's');
+  }
+  // The opening recurs with Silver to move and then Gold. Only v1 counts both.
+  const moves = ['Ea2n','eh7s','Ea3n','eh6n','Ea4s Ea3s','eh7s','Ea2n','eh6s','Ea3s','eh5n eh6n'];
+  const sheet = turns => [...sample.split('\n').slice(0, 2),
+    ...turns.map((t,i) => (2 + Math.floor(i / 2)) + (i % 2 ? 'b ' : 'w ') + t)].join('\n');
+  // Keep a copy of the v1 journal so that a fork can resume *before* the
+  // last count reply and must rebuild the board-only index from its prefix.
+  const initial = await v1.create('history/board');
+  const boardOnly = await replayRecord({ create: () => ({ ...initial, close: () => {} }) }, sheet(moves));
+  assert.equal(boardOnly.reason, 'repetition');
+  assert.equal(boardOnly.winner, 'g');
+  const saved = await initial.export();
+  await initial.close();
+  await assert.rejects(v2.restore(saved), /Wrong Arimaa definition/);
+  const archived = await v1.restore(saved);
+  assert.deepEqual(archived.state(), boardOnly);
+  const pending = await archived.fork(boardOnly.revision - 2, 'history/board/fork');
+  assert.equal(pending.state().previousOccurrences, 2);
+  assert.deepEqual((await pending.send(end('s'))).state, boardOnly);
+  await pending.replay();
+  await pending.close();
+  await archived.close();
+  assert.equal((await replayRecord(v2, sheet(moves), 'history/side')).phase, 'turn');
+  const loop = ['Ea2n','eh7s','Ea3s','eh6n'];
+  const historic = { row: 2, id: '1', endts: 1213814999, result: 'w', termination: 'p', corrupt: '0', movelist: sheet([...loop,...loop]) };
+  assert.deepEqual(await nativeCheck(v2, historic, 'fixture'), {
+    status: 'match', winner: 'g', reason: 'repetition', verified: true,
+  });
+  await assert.rejects(nativeCheck(factory, historic, 'fixture'), /Wrong Arimaa rules/);
+  const modern = await nativeCheck(factory, { ...historic, endts: 1213815000 }, 'fixture');
+  assert.equal(modern.status, 'illegal');
+  assert.equal(modern.line, 10);
   const game = await factory.create('rules');
   const send = async (event, expected = 'accepted') => {
     const before = game.state();
@@ -141,6 +197,8 @@ await withLean(async k => {
   const archive = await game.export();
   assert.deepEqual((await game.replay()).entries, archive.entries);
   await game.close();
+  await assert.rejects(v1.restore(archive), /Wrong Arimaa definition/);
+  await assert.rejects(v2.restore(archive), /Wrong Arimaa definition/);
   const reader = await k.importJournal(archive);
   assert.deepEqual(await reader.eventTypes(fourth.revision), ['CANCEL', 'UNDO']);
   const snapshot = await reader.fork(fourth.revision, 'rules/discovery');
@@ -280,11 +338,11 @@ await withLean(async k => {
   const wrong = await nativeCheck(factory, { ...row, result: 'b' }, 'wrong-result');
   assert.equal(wrong.status, 'victory');
   assert.equal(wrong.verified, true);
-  const diverges = { create: async () => { throw new Divergence(7, {}, '/outcome', 'a', 'b'); } };
+  const diverges = { version: '3', create: async () => { throw new Divergence(7, {}, '/outcome', 'a', 'b'); } };
   assert.deepEqual(await nativeCheck(diverges, row, 'failure'), { status: 'divergence', detail: 'journal position 7' });
-  await assert.rejects(nativeCheck({ create: async () => { throw new Error('offline'); } }, row, 'offline'), /offline/);
+  await assert.rejects(nativeCheck({ version: '3', create: async () => { throw new Error('offline'); } }, row, 'offline'), /offline/);
   const stats = await simulate(factory, 3);
   assert.equal(stats.games, 3);
   assert.ok(stats.captures && stats.actions.PUSH && stats.actions.PULL && stats.outcomes.denied);
 });
-console.log('Arimaa: native play, referee, precedence, repetition, notation, replay, forks and seeded oracle passed');
+console.log('Arimaa: three rule versions, native play, referee, precedence, repetition, notation, replay, forks and seeded oracle passed');

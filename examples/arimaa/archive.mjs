@@ -10,9 +10,9 @@ export function archiveText(field) {
   };
 }
 
-// Extract only the move list. Do not forward account details or chat to the journal.
+// Extract the move list and optional rule-selection timestamp. Do not forward account details or chat to the journal.
 export async function* moveLists(lines) {
-  let width, column, row = 0, start = 1, quoted = false, closed = false, field = '', fields = [];
+  let width, column, timestamp, row = 0, start = 1, quoted = false, closed = false, field = '', fields = [];
   for await (const line of lines) {
     row++;
     if (!quoted && !line.trim()) { start = row + 1; continue; }
@@ -36,12 +36,16 @@ export async function* moveLists(lines) {
       width = fields.length;
       const names = fields.map(name => name.trim().toLowerCase());
       column = names.indexOf('movelist');
+      timestamp = names.indexOf('endts');
+      if (timestamp !== names.lastIndexOf('endts')) throw new SyntaxError('duplicate endts column');
       if (column < 0 || names.lastIndexOf('movelist') !== column) {
         throw new SyntaxError(`row ${start}: expected one movelist column`);
       }
     } else {
       if (fields.length !== width) throw new SyntaxError(`row ${start}: wrong field count`);
-      yield { row: start, text: archiveText(fields[column]).text };
+      const entry = { row: start, text: archiveText(fields[column]).text };
+      if (timestamp >= 0) entry.endts = Number(fields[timestamp]);
+      yield entry;
     }
     fields = [];
     field = '';

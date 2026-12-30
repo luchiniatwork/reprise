@@ -1,5 +1,7 @@
 import { author } from '../../formal/lean/cedar/machine.mjs';
-import source from '../arimaa.cedar.json';
+import original from '../arimaa-v1.cedar.json';
+import revised from '../arimaa-v2.cedar.json';
+import current from '../arimaa.cedar.json';
 import bindings from '../arimaa.bindings.json';
 import { referee, root, visits } from './referee.mjs';
 
@@ -74,10 +76,25 @@ async function attach(kernel, definition, actor) {
   });
 }
 
-export async function arimaa(kernel) {
+// Scope the cache to one supervised process. Never substitute the current
+// definition for a missing version or try another chart after rejection.
+export function catalog(kernel) {
+  const factories = new Map();
+  return async version => {
+    if (!factories.has(version)) {
+      factories.set(version, await arimaa(kernel, version));
+    }
+    return factories.get(version);
+  };
+}
+
+export async function arimaa(kernel, version = '3') {
+  const source = [original, revised, current].find(chart => chart.version === version);
+  if (!source) throw new Error('Unknown Arimaa rules version');
   const result = await author(kernel, source, bindings);
   if (!result.ok) throw Error(JSON.stringify(result.diagnostics));
   return Object.freeze({
+    version,
     async create(timeline) {
       const actor = await kernel.createActor({ timeline, input: {}, machine: result.machine, bindings });
       return attach(kernel, result.definition, actor);

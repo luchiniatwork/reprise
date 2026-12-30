@@ -42,11 +42,21 @@ bun examples/arimaa/profile.mjs "$D" 202606 670204
 
 The [profiler](../examples/arimaa/profile.mjs) separates the live score-sheet path from three paired, full-decision comparisons using identical **already recorded** envelopes. The latter include worker answers, so the batch timing is not the cost of proving fresh turns legal. Work seconds sum elapsed game checks across jobs; invocation seconds are wall time including setup. Use a consistent load and compare like-for-like.
 
+## Version selection
+
+The [archive router](../examples/arimaa/versions.mjs) uses the original game **end timestamp** in UTC, not the download period, move contents, winner or termination. Do not retry a failure under different rules. Freeze the selected [business definition](arimaa.md#rule-versions) for the whole game, including speculation, replay and forks.
+
+- Before 2005-05-28 00:00 UTC: version 1. The official source gives only a date; midnight UTC is an explicit approximation.
+- From that date until 2008-06-18 18:50 UTC (exclusive): version 2.
+- From 2008-06-18 18:50 UTC (1213815000): version 3. [Howdah](https://github.com/Janzert/howdah/blob/main/docs/DATABASE.md) reports this empirical server boundary before the July 1 rules announcement. The previous screening heuristic used 1213813800 (18:30), not the documented time. July and August are not a separate ruleset.
+
+These are reproducible assignments, not authoritative per-game tags. Games straddling a change remain uncertain. Reject missing or invalid timestamps in the dated corpus. For an undated standalone score sheet or a moves-only TSV, use an explicit version or the current default. The CLI for a single dated record reports its version. Native and independent results are keyed by the routing code; the native key also pins all three definitions. Never reuse results from the current-only baseline.
+
 ## Interpretation
 
 Normalize the server's literal backslash-n delimiters, final bare turn label and old `resign` spelling at the archive boundary only. Keep the standalone notation parser strict. Do not invent a resignation, a loss or any steps from a result column. A goal (`g`), elimination (`e`) or immobilization (`m`, including repetition-only immobility) must match both winner and reason. `w`/`b` winners mean Gold/Silver. A resignation without an actual resignation command, a timeout, an illegal submission or another out-of-band termination is not a rules win inferred from the move list. Report such legal prefixes separately.
 
-Treat old-rule differences as **candidates**, not automatic passes or evidence of a kernel bug. [Howdah's archive notes](https://github.com/Janzert/howdah/blob/main/docs/DATABASE.md) describe play past rabbit elimination and the change in third-repetition adjudication. Use its empirical 2008-06-18 18:50 UTC cutover and explicit historical termination evidence; never classify every mismatch in an old game as historical.
+For versions 1 and 2, `p` must match a completed repetition loss and `n` must match a draw with result `d`. Never infer either from the date alone. In version 3, the only repetition loss is lack of a legal reply (server immobilization). Report incompatible outcomes as discrepancies, not passes. The original current-only screen's historical candidates below are baseline evidence, not exceptions for the versioned replay.
 
 Keep notation errors, illegal actions, victory mismatches, historical candidates, corrupt records, replay divergence and infrastructure failures distinct. The independent rules model is a screening tool only. Native verification must use the official Reprise chart, not the screen's predictions or server outcomes to select its moves. Report which stage ran, exact coverage, timing, first failing line where available and resumable identifiers. No network dependency in the default test suite.
 

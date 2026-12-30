@@ -55,6 +55,10 @@ The first column contains the exact feature IDs negotiated by the [typed client]
 
 Levels 2 and 3 are client conveniences over the same operation. `checkEvents` accepts up to 256 candidates and returns the revision, individual outcomes and accepted commands. There is no zero-argument `enabledEvents()` enumerator. For a sequence use `explore`; for a retained alternative use `fork`. A command may start a worker wait. Neither acceptance nor a hypothetical worker result promises a legal final turn. For instance, [Arimaa](../specs/arimaa.md) allows undoing a draft even when `END` is denied. Machine-local `UNDO` is a new command, not a rewrite of evidence or a general runtime rewind.
 
+## Historical business definitions
+
+**Implemented in the Arimaa example, not a kernel date policy.** The [archive router](../examples/arimaa/versions.mjs) selects one of [three pinned rule versions](../specs/arimaa.md#rule-versions) by [end time](../specs/arimaa-history.md#version-selection). Each uses ordinary compilation, the same journal-backed referee, replay and forks. See the [native rules checks](../formal/lean/tests/arimaa.mjs) and [archive checks](../tests/arimaa-history.test.mjs). The cutoff dates are estimates, not proof of the server version of an individual game.
+
 ## Limits, evidence and future work
 
 - **Partial:** [proof gates](verification/README.md) cover specific classes and pinned applications. Native speculative request reads are implemented. Specialist proofs require a separate trust review. See [verification support](typescript-engine.md#consumer-inventory-and-support-window).
