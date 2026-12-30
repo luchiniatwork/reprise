@@ -1,3 +1,4 @@
+import type { PublicEvent } from '../contract.ts';
 import { canonical, Invalid } from '../compiler/data.ts';
 import type { Effect, Ingress, Outcome, Projection, Search } from '../runtime/contract.ts';
 import type { Options } from '../runtime.ts';
@@ -13,10 +14,25 @@ export interface Transport {
   step(definition: LeanDefinition, snapshot: LeanSnapshot, recorded: unknown): Promise<LeanDecision>;
 }
 
+export const sessionFeatures = Object.freeze([
+  'model', 'cedar', 'mutate', 'batch', 'replay', 'fork', 'explore', 'eventTypes', 'check', 'search', 'requests',
+] as const);
+
 const required = {
   kernel: 'lean', format: 'statechart/1', profile: 'reprise-core/1', journal: 'reprise-local/1',
   properties: 'reprise-properties/1',
-  features: ['model', 'cedar', 'mutate', 'batch', 'replay', 'fork', 'explore', 'eventTypes', 'check', 'search', 'requests'],
+  features: sessionFeatures,
+} as const;
+
+// This is the expected private wire contract, not a fallback for an old binary.
+const expectedDescription = {
+  capabilities: required,
+  execution: { writer: 'session-local', durable: false, statelessStep: true, dispatch: false },
+  discovery: { eventTypes: 'structural', payloadCheck: 'explore', generatesPayloads: false },
+  exploration: { strategy: 'breadth-first', requiresSamples: true,
+    bounds: ['maxDepth', 'maxStates', 'maxSteps'], earlyExitOnMatch: false },
+  history: { replay: 'recompute', workerOutcomes: 'recorded', fork: 'sandbox' },
+  limits: { actors: 32, settlement: 100, collection: 256, selectorStages: 8, selectorUnits: 16384 },
 } as const;
 
 type Handle = { handle: number; timeline: string; sandbox: boolean };
@@ -53,6 +69,7 @@ function writer(call: Call, { handle, timeline, sandbox }: Handle) {
       writing = false;
     }
   };
+  const explore = (options: Search) => call<Exploration>('explore', handle, options);
   return Object.freeze({
     timeline, sandbox,
     send: (event: unknown) => append('send', event),
@@ -69,7 +86,25 @@ function writer(call: Call, { handle, timeline, sandbox }: Handle) {
     eventTypes: (revision: number) => call<string[]>('eventTypes', handle, revision),
     replay: (interval: Interval = {}) => call<Replay>('replay', handle, interval),
     export: () => call<LeanArchive>('export', handle),
-    explore: (options: Search) => call<Exploration>('explore', handle, options),
+    explore,
+    async checkEvents<T extends PublicEvent>(events: readonly T[]) {
+      if (!Array.isArray(events) || events.length > 256) throw new Error('Expected at most 256 command candidates');
+      const commands: readonly T[] = copy(events);
+      const samples = commands.map(event => ({ recorded: { kind: 'event' as const, event } }));
+      // One edge per candidate, even if two lead to the same state. A depth
+      // cutoff at the next layer is expected; dropping a root edge is not.
+      const { nodes, edges, limits } = await explore({
+        samples, maxDepth: 1, maxSteps: commands.length, maxStates: commands.length + 1,
+      });
+      const revision = nodes[0]?.decision.snapshot?.revision;
+      if (revision === undefined || edges.length !== commands.length ||
+          limits.some(limit => limit !== 'maxDepth') ||
+          edges.some((edge, i) => edge.from !== 0 || edge.sample !== i)) {
+        throw new Error('Incomplete command exploration');
+      }
+      const outcomes = edges.map(edge => edge.decision.outcome);
+      return { revision, outcomes, accepted: commands.filter((_, i) => outcomes[i] === 'accepted') };
+    },
     async fork(revision: number, fresh: string): Promise<LeanActor> {
       return writer(call, await call<Handle>('fork', handle, revision, fresh));
     },
@@ -102,6 +137,11 @@ export async function connect(transport: Transport) {
   if (canonical(capabilities) !== canonical(required)) throw new Error('Incompatible Lean capabilities');
   return Object.freeze({
     capabilities,
+    async describe() {
+      const result = await call<typeof expectedDescription>('describe');
+      if (canonical(result) !== canonical(expectedDescription)) throw new Error('Incompatible Lean description');
+      return result;
+    },
     async compile(machine: unknown, bindings?: unknown): Promise<Compilation> {
       try {
         const source = copy(bindings === undefined ? { machine } : { machine, bindings });

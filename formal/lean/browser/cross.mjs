@@ -13,6 +13,7 @@ const startup = [
   'Cedar.Data.Int64', 'Cedar.Spec.Ext.IPAddr', 'Cedar.Spec.Ext.Datetime',
   'Reprise.Compiler.Validation', 'Reprise.Compiler.Fingerprint',
   'Reprise.Core.Turn', // drain is a persistent TreeM closure, not a startup turn.
+  'Reprise.Local', // The session descriptor depends on the capability handshake.
 ];
 const boot = name => 'boot_' + name.replaceAll('.', '_');
 

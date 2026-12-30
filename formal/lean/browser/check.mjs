@@ -55,6 +55,10 @@ const options = { timeline: label, input: {}, machine: { format: 'statechart/1',
   contextSchema: { label: 'string' }, context: { label }, events: { GO: {} }, initial: 'ready',
   states: { ready: { on: { GO: { target: 'done' } } }, done: { type: 'final' } } } };
 const unicode = await k.createActor(options);
+assert.deepEqual(await unicode.checkEvents([{ type: 'GO' }, { type: 'MISSING' }]), {
+  revision: 0, outcomes: ['accepted', 'invalid'], accepted: [{ type: 'GO' }],
+});
+assert.equal((await unicode.inspect()).entries.length, 1);
 await assert.rejects(unicode.send({ type: '\ud800' }));
 const pending = unicode.send({ type: 'MISSING', '𐐀': 'Ω', '\ue000': '\n', '12': 1, '2': 2,
   n: Number.MAX_SAFE_INTEGER, min: Number.MIN_SAFE_INTEGER });
@@ -66,6 +70,7 @@ const { entries, seal, ...header } = saved;
 assert.deepEqual(saved.causes, entries.map(e => sha(e.cause)));
 assert.equal(seal, sha(header));
 await withLean(async native => {
+  assert.deepEqual(await k.describe(), await native.describe());
   assert.deepEqual(await (await native.importJournal(saved)).export(), saved);
   // Exercise constants in the extension modules as well as ordinary Long arithmetic.
   for (const body of [

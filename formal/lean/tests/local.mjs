@@ -34,6 +34,12 @@ let escaped;
 await withLean(async k => {
   assert.equal(k.capabilities.kernel, 'lean');
   assert.ok(k.capabilities.features.includes('cedar'));
+  const description = await k.describe();
+  assert.deepEqual(description.capabilities, k.capabilities);
+  assert.equal(description.execution.durable, false);
+  assert.equal(description.discovery.generatesPayloads, false);
+  assert.equal(description.exploration.strategy, 'breadth-first');
+  assert.equal(description.limits.settlement, 100);
   const compiled = await k.compile(medals);
   assert.ok(compiled.ok);
   const count = minimum => ({ type: 'COUNT', minimum });
@@ -58,6 +64,13 @@ await withLean(async k => {
   };
   const unsubscribe = actor.subscribe(listener);
   actor.subscribe(listener);
+  const candidates = [count(9), count(2), count(2), { type: 'COUNT' }, { kind: 'advance', to: 1 }];
+  assert.deepEqual(await actor.checkEvents(candidates), {
+    revision: 0, outcomes: ['denied', 'accepted', 'accepted', 'invalid', 'invalid'], accepted: [count(2), count(2)],
+  });
+  assert.deepEqual(await actor.checkEvents([]), { revision: 0, outcomes: [], accepted: [] });
+  assert.equal((await actor.inspect()).entries.length, 1);
+  assert.deepEqual(notifications, []);
   assert.deepEqual((await actor.send(count(9))).decision, denied);
   const command = count(2);
   const pending = actor.send(command);
@@ -66,6 +79,7 @@ await withLean(async k => {
   assert.deepEqual((await pending).decision, run[2]);
   await nested;
   assert.deepEqual(notifications, [1]);
+  assert.deepEqual(await actor.checkEvents([count(2)]), { revision: 1, outcomes: ['unhandled'], accepted: [] });
   unsubscribe();
   let touched = false;
   const bad = { get type() { touched = true; return 'COUNT'; } };

@@ -2,6 +2,8 @@
 
 Compile a JSON statechart, record a run, then replay or fork it locally. The [in-memory journal](specs/runtime.md) pins definitions and checks complete decisions, including ordered work requests. It cannot execute them.
 
+Start with the [capability registry](docs/capabilities.md) for available operations, execution boundaries, examples and acceptance tests. The [roadmap](docs/roadmap.md) describes future work.
+
 **One format, one set of decision rules.** In `statechart/1`, `/1` identifies the JSON format version. [Booking](examples/booking.machine.json) has just a root actor. [Proof](examples/proof.machine.json) adds parallel regions, children and timers without changing the format or API. A machine’s own `version` identifies its business definition: [Order](examples/order.machine.json) is version 2 and still uses `statechart/1`.
 
 For a shared run, use the [native host](#run-the-native-host) and [TypeScript client](src/remote/README.md). The host persists decisions and runs simulated workers. The [Booking recovery demo](src/remote/README.md#simulated-booking-recovery) returns a confirmed booking to draft without erasing the original confirmation. No production providers, public rewind controls or cross-language SDKs.

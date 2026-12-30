@@ -42,10 +42,21 @@ The asynchronous local client uses the ordinary Lean compiler, core and journal.
 Keep the private v1 compile, initialize and step requests unchanged. The additive local request has exactly `{v:1,op:"local",method,args}`, with an ordered JSON array of arguments. Return one result containing `value`, `invalid` (message), or `divergence` (private evidence). Refused turns are values. Reject extra arguments and unknown methods before mutation. Require lossless core JSON data at the typed boundary. The trusted caller enforces size and resource limits.
 
 - `capabilities()` identifies the kernel, formats and supported operations. `batch(definition,runs)` takes trusted compiler output and ordered `{input,recorded}` histories. Return every full decision from independent initializations. Do not accept starting checkpoints or expected results in a run.
+- Optional `describe()` takes no arguments and returns the unchanged handshake under `capabilities`, plus `execution` (residency and durability), `discovery` (structural names and supplied samples), `exploration` (strategy and limits), `history` (replay and fork semantics) and `limits` (kernel constants). The [typed client](../src/lean/client.ts) validates the descriptor on demand. Do not silently synthesize a response for an older executable. The original zero-argument handshake is unchanged.
 - `create(options)`, `import(archive)` and `fork(handle,revision,fresh)` return a session-local writer handle, timeline and sandbox flag. Never use a timeline or business version as a handle. Import checks the entire archive before installing a writer. Keep one logical writer per timeline; independent imports are the caller's responsibility.
 - Other operations take the handle first: `send`, `record`, `advance`, `resolve`, `getSnapshot`, `inspect`, `at`, `replay`, `export`, `explore` use the arguments and results above. Notify local subscribers only on accepted appends, before the write promise resolves. `eventTypes(handle,revision)` lists structural candidates at that accepted checkpoint, not a guarantee that a payload passes guards. `close(handle)` releases only that writer. No handle reuse.
 - The additive `requests` capability offers `reads(handle)` for ordered, value-free required-ID observations per verified entry and `requests(handle,options)` for bounded search. Both are private, read-only operations. Observe all attempts before pruning, including failures and over-budget successors. Neither the archive nor the ordinary decisions contain the observations. See [required request reads](verification.md#required-request-reads).
 - `check(handle,companion)` and `search(handle,companion,options)` use [local safety properties](verification.md#native-companion-checks). Keep all replies private. Changing the transport does not change the machine, checkpoint, seal or rule semantics.
+
+## Command discovery
+
+These are different queries, not three progressively larger lists.
+
+- **Names:** `await actor.eventTypes(revision)` lists structural event types. The result can include names for which no supplied payload will pass.
+- **One concrete command:** `await actor.checkEvents([event])` returns its actual immediate decision outcome, including failures. This tests the full decision, not just guard truth.
+- **A candidate set:** `await actor.checkEvents(events)` returns `{revision, outcomes, accepted}` for the current head. Outcomes correspond one-to-one to the input positions. Accepted commands are the ordered subsequence whose outcomes are `accepted`, retaining duplicates. No generation, union with names, inference about unsupplied payloads or guarantee of a legal later sequence. An accepted command can initiate a worker wait.
+
+The typed helper uses one resident `explore` call, depth 1, one step and at most one new state per supplied command, plus the starting state. Accept 0–256 JSON command candidates. Wrap them as public events; never accept trusted envelopes. Check all edges, including duplicate destinations, and reject incomplete results. The expected depth cutoff only prevents further expansion. No journal entry, subscriber notification, dispatch or revision change. Recheck on send: discovery is not authorization and does not reserve a revision.
 
 ## Local inspector
 

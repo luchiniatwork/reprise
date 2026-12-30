@@ -6,6 +6,7 @@ export LEAN_NUM_THREADS=2
 node -e 'if (process.versions.bun || !process.versions.node.startsWith("24.")) process.exit(1)'
 test "bun@$(bun --version)" = "$(node -p 'require("./package.json").packageManager')"
 sha256sum --version | grep -F 'GNU coreutils'
+bun test tests/docs.test.mjs tests/capabilities.test.mjs
 
 (
   cd formal/lean

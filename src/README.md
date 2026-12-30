@@ -42,6 +42,20 @@ await withLean(async client => {
 });
 ```
 
+To inspect the engine and test concrete commands without appending, use the existing resident writer before sending anything:
+
+```ts
+const description = await client.describe(); // private Lean runtime, not the HTTP host
+const names = await original.eventTypes(0);   // ['COUNT']
+const check = await original.checkEvents([
+  { type: 'COUNT', minimum: 9 },
+  { type: 'COUNT', minimum: 2 },
+]);
+// check.revision === 0; outcomes ['denied', 'accepted']; only the second command is in accepted
+```
+
+See [command discovery](../specs/runtime.md#command-discovery) and the [capability registry](../docs/capabilities.md). This is a filter over the provided candidates, not an exhaustive list of possible payloads.
+
 For trusted low-level callers the session also exposes async `compile`, `initialize`, `step` and `batch`. Prefer writers for correlation, replay and forks. Use `actor.eventTypes(revision)` for structural candidates, not authority to send. Call `client.verifyJournal`, `client.searchProperties` and `client.openCounterexample` with the arguments described below. The Lean witness reader has no write methods. Fork before changing input. Keep private errors, snapshots, receipts and archives off the public protocol. See the [compatibility matrix](../docs/typescript-engine.md#consumer-inventory-and-support-window) before moving other consumers.
 
 ## Actors and virtual time

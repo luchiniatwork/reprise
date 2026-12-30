@@ -2,6 +2,18 @@
 
 The [local implementation](src/README.md) includes a compiler, interpreter, in-memory journal and inspector. Milestone 3 adds a [Lean-native host](formal/lean/host/README.md) with SQLite and simulated workers, plus a [Bun client and separate read-only inspector](src/remote/README.md). Milestone 4 adds a [local Booking recovery demo](src/remote/README.md#simulated-booking-recovery). Use only fresh disposable schema-2 stores and their paired simulators. No upgrades or public recovery controls. Production providers and cross-language SDKs remain [roadmap work](docs/roadmap.md).
 
+## Capability discovery (required)
+
+Before proposing or adding an architectural primitive, read the [capability registry](docs/capabilities.md) and [roadmap](docs/roadmap.md). Check the relevant contract, implementation and tests, including the actual execution path the caller uses. Run the narrowest existing example or probe when feasible. Record what you found in the proposal or handoff:
+
+1. What behavior is required, and at which boundary?
+2. Which shipped capabilities already provide it? Cite code and a check.
+3. Can the caller compose them? Try that first.
+4. If not, can an existing primitive be extended? State the precise gap.
+5. Only propose a new primitive with evidence that both alternatives fall short. Distinguish an untested assumption from an observed limit.
+
+A feature change is incomplete without the registry update, specification, runnable example and checks in the same change. Update private capability metadata for runtime changes. Keep limitations and relevant benchmarks current. Run `bun test tests/docs.test.mjs tests/capabilities.test.mjs` and the applicable live tests. Do not treat a roadmap item or an unavailable environment as proof that a feature does not exist.
+
 ## Git history
 
 Keep Git history linear. Always rebase; never create merge commits.
@@ -15,6 +27,7 @@ Keep Git history linear. Always rebase; never create merge commits.
 - Use `statechart/1` for all machines, including inline children. The suffix identifies the JSON format version.
 - Use one compiler, interpreter and checkpoint shape (`reprise-core/1`). Never introduce another format or execution mode to enable a feature.
 - Keep the business `version` independent of the format. Order version 2 still uses `statechart/1`.
+- Number historical business rulesets in chronological order, older rules first. Preserve published identities and fingerprints; never assign an older artifact a different meaning. Treat uncertain rule boundaries as research, not a reason to invent a ruleset.
 - Propose a new format version only for an incompatible change to the authored JSON. Follow the [format versioning rules](specs/core.md#format-versioning) first.
 
 ## Contract changes

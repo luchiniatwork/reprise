@@ -12,9 +12,18 @@ Milestones 1–3 and the simulated Booking recovery scenario run locally. Start 
 
 **[Local exit test](../src/remote/README.md#simulated-booking-recovery):** the desk observes the release and correction, the phone resumes its direct subscription and show watch from r4 to epoch 2/r8, and the read-only inspector sees the same public draft. With the listener stopped, the private driver verifies r4 without workers or any change to provider evidence. This tests the simulator, not a deployment. Offline multi-writer merges, arbitrary user code in definitions, global rewind and a drag-and-drop authoring studio remain deferred.
 
+## Resident execution consolidation
+
+**Planned investigation, not another host or execution mode.** See the [current capability registry](capabilities.md) first. Milestone 3 already retains pinned definitions and bounded committed heads in the [durable host](../formal/lean/host/resident/README.md). The [private local session](../specs/runtime.md#private-lean-session) already retains in-memory writers. Only the stateless bridge sends the whole definition and checkpoint for each step.
+
+1. Measure the existing one-step and bounded exploration paths on representative workloads before adding a probe API. Separate command transport, speculative calls, index building, context validation, journal verification and durable I/O. Compare equivalent workloads, including refusals and worker outcomes.
+2. If measurements warrant it, share immutable execution preparation (node, edge-group, rank and depth indexes, child pins and validated plans) by exact profile and fingerprint. Keep it outside checkpoint and archive data. Measure retained memory and eviction. Do not skip validation at untrusted boundaries.
+3. Evaluate resident hypothetical continuations and early exit by extending bounded exploration before creating another execution API. Keep explicit bounds, no dispatch, no append and no cross-timeline worker reuse. Incomplete search is not proof of absence.
+4. Preserve separate authority: local sessions are private and process-scoped; only the host authorizes, serializes and durably commits. Preserve public protocol and recovery fences. Require full-decision parity, journal and fork equality, restart and eviction checks, and an equivalence argument for any prepared path before adoption.
+
 ## Lean verification track
 
-The [Lean 4 kernel](../formal/lean/README.md) runs alongside the unchanged TypeScript implementation. The [verification plan](lean.md) distinguishes checked theorems from differential tests and open goals. The private CLI is a conformance tool. The host calls Lean directly. Browser and mobile kernel execution are secondary.
+The [Lean 4 kernel](../formal/lean/README.md) and TypeScript reference implementation share a portable subset. See the [migration gates](typescript-engine.md). The [verification plan](lean.md) distinguishes checked theorems from differential tests and open goals. The private CLI supports stateless conformance calls and process-local sessions. The host calls Lean directly. Browser and mobile kernel execution are secondary.
 
 | Milestone | Verification goal |
 | --- | --- |

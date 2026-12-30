@@ -58,6 +58,24 @@ private def actorCommand (session : IO.Ref Session) (id : Nat) (a : LocalActor)
     return .null
   | _, _ => throw (.invalid "Unknown local method or invalid arguments")
 
+-- Keep the strict v1 handshake byte-compatible. Richer discovery is opt-in.
+private def capabilities : Json :=
+  json% {kernel: "lean", format: "statechart/1", profile: $(profile),
+    journal: $(format), properties: "reprise-properties/1", features:
+      ["model", "cedar", "mutate", "batch", "replay", "fork", "explore", "eventTypes", "check", "search", "requests"]}
+
+private def description : Json :=
+  json% {
+    capabilities: $(capabilities),
+    execution: {writer: "session-local", durable: false, statelessStep: true, dispatch: false},
+    discovery: {eventTypes: "structural", payloadCheck: "explore", generatesPayloads: false},
+    exploration: {strategy: "breadth-first", requiresSamples: true,
+      bounds: ["maxDepth", "maxStates", "maxSteps"], earlyExitOnMatch: false},
+    history: {replay: "recompute", workerOutcomes: "recorded", fork: "sandbox"},
+    limits: {actors: $(treeLimit), settlement: $(workLimit), collection: $(vectorLimit),
+      selectorStages: $(Selectors.maxStages), selectorUnits: $(Selectors.budget)}
+  }
+
 private def command (session : IO.Ref Session) (request : Json) : Action Json := do
   let bad := Error.invalid "Invalid local request"
   unless keys request ["v", "op", "method", "args"] && (J.counter request "v").toOption == some 1 do
@@ -65,9 +83,8 @@ private def command (session : IO.Ref Session) (request : Json) : Action Json :=
   let .str method := field request "method" | throw bad
   let .arr args := field request "args" | throw bad
   match method, args.toList with
-  | "capabilities", [] => return json% {kernel: "lean", format: "statechart/1", profile: $(profile),
-      journal: $(format), properties: "reprise-properties/1", features:
-        ["model", "cedar", "mutate", "batch", "replay", "fork", "explore", "eventTypes", "check", "search", "requests"]}
+  | "capabilities", [] => return capabilities
+  | "describe", [] => return description
   | "create", [options] => install session (← createActor options)
   | "import", [archive] => install session (← importJournal archive)
   | "batch", [d, runs] => checked ((batch d runs).mapError Error.invalid)
