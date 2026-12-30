@@ -28,6 +28,8 @@ The first search is **Bounded**, not a proof. Follow the [machine verification g
 
 [Toy Battle: Castle Field](examples/toy-battle/README.md) version 3 runs on Lean with [readable Cedar, catalogs and protected tile transfers](examples/toy-battle.cedar.json). After the [native setup](examples/toy-battle/README.md#native-v3), run `bun examples/toy-battle/native.mjs 100 1` to check 100 seeded games against the independent oracle. For the unchanged [shared-subset v2 chart](examples/toy-battle.machine.json), `bun examples/toy-battle/monte-carlo.mjs 100 1` needs only Bun; add `--lean` before the count to compare v2 across kernels.
 
+[Arimaa](specs/arimaa.md) uses a [two-player Lean/Cedar chart](examples/arimaa.cedar.json) and a local journal-backed referee. Run `bun examples/arimaa/play.mjs` after [native setup](specs/arimaa.md#play-and-verify). The [notation reader](specs/arimaa-records.md) is separate from the game rules. The [historical suite](specs/arimaa-history.md) downloads, screens and replays official archive files on demand.
+
 ## Open the local inspector
 
 From the repository root with Bun 1.4.4, no install or server:

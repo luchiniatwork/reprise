@@ -1,0 +1,13 @@
+{
+  "format": "bindings/1",
+  "workers": {
+    "history.count@1": {
+      "request": { "next": "id", "ply": "integer", "steps": "integer" },
+      "result": { "count": "integer" }, "receipt": {}, "error": {}
+    },
+    "history.reply@1": {
+      "request": { "player": "id", "ply": "integer" },
+      "result": { "canAct": "boolean", "canEnd": "boolean" }, "receipt": {}, "error": {}
+    }
+  }
+}

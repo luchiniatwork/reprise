@@ -1,0 +1,9 @@
+Event: Synthetic capture and displacement example
+Result: 1-0
+
+1g Ra1 Rb1 Rc1 Rd1 Re1 Rf1 Rg1 Rh1 Ea2 Mb2 Hc2 Hd2 De2 Df2 Cg2 Ch2
+1s rh8 rg8 rf8 re8 rd8 rc8 rb8 ra8 eh7 mg7 hf7 he7 dd7 dc7 cb7 ca7
+2g Ea2n Ea3n Ea4n Ea5n
+2s dc7s dc6x
+3g Ea6e ca7s ca6s Eb6w
+3s resigns

@@ -1,0 +1,292 @@
+{
+  "format": "statechart/1", "id": "Arimaa", "version": "3",
+  "events": {
+    "PLACE": { "player": "id", "square": "integer", "rank": "integer" },
+    "STEP": { "player": "id", "from": "integer", "to": "integer" },
+    "PUSH": { "player": "id", "from": "integer", "enemy": "integer", "to": "integer" },
+    "PULL": { "player": "id", "from": "integer", "enemy": "integer", "to": "integer" },
+    "END": { "player": "id" }, "UNDO": { "player": "id" }, "CANCEL": { "player": "id" }, "RESIGN": { "player": "id" }
+  },
+  "schemas": {
+    "Piece": { "type": "integer", "min": -6, "max": 6 },
+    "Board": { "type": "vector", "items": "@Piece", "maxItems": 64 },
+    "Frame": { "type": "record", "fields": {
+      "board": "@Board", "used": "integer", "prior": "integer", "firstLoss": "integer", "loss": "integer"
+    } },
+    "Draft": { "type": "vector", "items": "@Frame", "maxItems": 4 },
+    "Square": { "type": "integer", "min": 0, "max": 63 },
+    "Adjacent": { "type": "set", "items": "@Square", "maxItems": 4 },
+    "Graph": { "type": "map", "keys": "integer", "values": "@Adjacent", "maxItems": 64 },
+    "Traps": { "type": "vector", "items": "integer", "maxItems": 4 }
+  },
+  "catalogs": {
+    "edges": { "schema": "@Graph", "value": {
+      "0":[1,8], "1":[0,2,9], "2":[1,3,10], "3":[2,4,11], "4":[3,5,12], "5":[4,6,13], "6":[5,7,14], "7":[6,15],
+      "8":[0,9,16], "9":[1,8,10,17], "10":[2,9,11,18], "11":[3,10,12,19], "12":[4,11,13,20], "13":[5,12,14,21], "14":[6,13,15,22], "15":[7,14,23],
+      "16":[8,17,24], "17":[9,16,18,25], "18":[10,17,19,26], "19":[11,18,20,27], "20":[12,19,21,28], "21":[13,20,22,29], "22":[14,21,23,30], "23":[15,22,31],
+      "24":[16,25,32], "25":[17,24,26,33], "26":[18,25,27,34], "27":[19,26,28,35], "28":[20,27,29,36], "29":[21,28,30,37], "30":[22,29,31,38], "31":[23,30,39],
+      "32":[24,33,40], "33":[25,32,34,41], "34":[26,33,35,42], "35":[27,34,36,43], "36":[28,35,37,44], "37":[29,36,38,45], "38":[30,37,39,46], "39":[31,38,47],
+      "40":[32,41,48], "41":[33,40,42,49], "42":[34,41,43,50], "43":[35,42,44,51], "44":[36,43,45,52], "45":[37,44,46,53], "46":[38,45,47,54], "47":[39,46,55],
+      "48":[40,49,56], "49":[41,48,50,57], "50":[42,49,51,58], "51":[43,50,52,59], "52":[44,51,53,60], "53":[45,52,54,61], "54":[46,53,55,62], "55":[47,54,63],
+      "56":[48,57], "57":[49,56,58], "58":[50,57,59], "59":[51,58,60], "60":[52,59,61], "61":[53,60,62], "62":[54,61,63], "63":[55,62]
+    } }
+  },
+  "contextSchema": {
+    "player": "id", "other": "id", "sign": "integer", "ply": "integer", "used": "integer",
+    "board": "@Board", "before": "@Board", "draft": "@Draft", "stock": "integers", "left": "integer",
+    "src": "integer", "dst": "integer", "follow": "integer", "firstLoss": "integer", "loss": "integer",
+    "traps": { "type": "@Traps", "mutations": [] }, "unsafe": "@Traps", "prior": "integer",
+    "canAct": "boolean", "canEnd": "boolean", "winner": "string", "reason": "string"
+  },
+  "context": {
+    "player": "g", "other": "s", "sign": 1, "ply": 0, "used": 0,
+    "board": [
+      0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,
+      0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0
+    ],
+    "before": [], "draft": [], "stock": [0,8,2,2,2,1,1], "left": 16,
+    "src": -1, "dst": -1, "follow": -1, "firstLoss": -1, "loss": -1,
+    "traps": [18,21,42,45], "unsafe": [], "prior": 0,
+    "canAct": false, "canEnd": false, "winner": "", "reason": ""
+  },
+  "selectors": {
+    "depth": { "op": "size", "from": "$context.draft" },
+    "lastIndex": { "op": "value", "bind": { "n": "$selectors.depth" }, "body": { "cedar": "context.n - 1" } },
+    "canEdit": { "op": "value", "bind": { "actor": "$event.player", "turn": "$context.player", "n": "$selectors.depth" },
+      "body": { "cedar": "context.actor == context.turn && context.n > 0" } },
+    "lastFrame": { "op": "last", "from": "$context.draft" },
+    "oldBoard": { "op": "read", "from": "$selectors.lastFrame", "path": [{ "field": "board" }] },
+    "oldUsed": { "op": "read", "from": "$selectors.lastFrame", "path": [{ "field": "used" }] },
+    "oldPrior": { "op": "read", "from": "$selectors.lastFrame", "path": [{ "field": "prior" }] },
+    "oldFirstLoss": { "op": "read", "from": "$selectors.lastFrame", "path": [{ "field": "firstLoss" }] },
+    "oldLoss": { "op": "read", "from": "$selectors.lastFrame", "path": [{ "field": "loss" }] },
+    "emptySetup": { "op": "read", "from": "$context.board", "path": [{ "index": "$event.square" }] },
+    "available": { "op": "read", "from": "$context.stock", "path": [{ "index": "$event.rank" }] },
+    "actor": { "op": "read", "from": "$context.board", "path": [{ "index": "$event.from" }] },
+    "target": { "op": "read", "from": "$context.board", "path": [{ "index": "$event.to" }] },
+    "victim": { "op": "read", "from": "$context.board", "path": [{ "index": "$event.enemy" }] },
+    "near": { "op": "read", "from": "$catalog.edges", "path": [{ "key": "$event.from" }] },
+    "nearEnemy": { "op": "read", "from": "$catalog.edges", "path": [{ "key": "$event.enemy" }] },
+    "occupant": { "op": "read", "from": "$context.board", "path": [{ "index": "$local.item" }] },
+    "friend": {
+      "op": "any", "from": "$selectors.near", "maxItems": 4,
+      "bind": { "sign": "$context.sign" }, "each": { "piece": "$selectors.occupant" },
+      "body": { "cedar": "context.piece * context.sign > 0" }
+    },
+    "strongerEnemy": {
+      "op": "any", "from": "$selectors.near", "maxItems": 4,
+      "bind": { "sign": "$context.sign", "actor": "$selectors.actor" }, "each": { "piece": "$selectors.occupant" },
+      "body": { "cedar": "context.piece * context.sign < -context.actor * context.sign" }
+    },
+    "mobile": {
+      "op": "value", "bind": { "sign": "$context.sign", "actor": "$selectors.actor", "target": "$selectors.target", "friend": "$selectors.friend", "frozen": "$selectors.strongerEnemy" },
+      "body": { "cedar": "context.actor * context.sign > 0 && context.target == 0 && (context.friend || !context.frozen)" }
+    },
+    "badAddress": {
+      "op": "value", "bind": { "p": "$event.player", "turn": "$context.player", "a": "$event.from", "b": "$event.to" },
+      "body": { "cedar": "context.p != context.turn || context.a < 0 || context.a >= 64 || context.b < 0 || context.b >= 64" }
+    },
+    "badPair": {
+      "op": "value", "bind": { "bad": "$selectors.badAddress", "e": "$event.enemy", "used": "$context.used" },
+      "body": { "cedar": "context.bad || context.e < 0 || context.e >= 64 || context.used > 2" }
+    },
+    "canForce": {
+      "op": "value", "bind": {
+        "mobile": "$selectors.mobile", "actor": "$selectors.actor", "victim": "$selectors.victim", "sign": "$context.sign",
+        "near": "$selectors.near", "nearEnemy": "$selectors.nearEnemy", "e": "$event.enemy", "to": "$event.to", "kind": "$event.type"
+      },
+      "body": { "cedar": "context.mobile && context.near.contains(context.e) && context.victim * context.sign < 0 && context.actor * context.sign > -context.victim * context.sign && (if context.kind == \"PUSH\" then context.nearEnemy.contains(context.to) else context.near.contains(context.to))" }
+    },
+    "moving": { "op": "read", "from": "$context.board", "path": [{ "index": "$context.src" }] },
+    "aroundTrap": { "op": "read", "from": "$catalog.edges", "path": [{ "key": "$local.item" }] },
+    "supported": {
+      "op": "any", "from": "$selectors.aroundTrap", "maxItems": 4,
+      "bind": { "trapped": "$selectors.occupant" }, "each": { "adjacent": "$selectors.occupant" },
+      "body": { "cedar": "context.trapped * context.adjacent > 0" }
+    },
+    "fallen": {
+      "op": "filter", "from": "$context.traps", "maxItems": 4,
+      "each": { "piece": "$selectors.occupant", "safe": "$selectors.supported" },
+      "body": { "cedar": "context.piece != 0 && !context.safe" }
+    },
+    "lossCount": { "op": "size", "from": "$context.unsafe" },
+    "drop": { "op": "first", "from": "$context.unsafe" },
+    "ownGoal": {
+      "op": "any", "from": "$context.board", "maxItems": 64, "bind": { "sign": "$context.sign" },
+      "body": { "cedar": "context.item == context.sign && (if context.sign == 1 then context.index >= 56 else context.index < 8)" }
+    },
+    "otherGoal": {
+      "op": "any", "from": "$context.board", "maxItems": 64, "bind": { "sign": "$context.sign" },
+      "body": { "cedar": "context.item == -context.sign && (if context.sign == 1 then context.index < 8 else context.index >= 56)" }
+    },
+    "noOtherRabbit": {
+      "op": "all", "from": "$context.board", "maxItems": 64, "bind": { "sign": "$context.sign" },
+      "body": { "cedar": "context.item != -context.sign" }
+    },
+    "noOwnRabbit": {
+      "op": "all", "from": "$context.board", "maxItems": 64, "bind": { "sign": "$context.sign" },
+      "body": { "cedar": "context.item != context.sign" }
+    }
+  },
+  "initial": "setup",
+  "states": {
+    "setup": {
+      "on": {
+        "PLACE": [
+          { "guard": { "cedar": "context.p != context.turn || context.rank < 1 || context.rank > 6 || (if context.turn == \"g\" then context.sq < 0 || context.sq > 15 else context.sq < 48 || context.sq > 63)",
+            "bind": { "p": "$event.player", "turn": "$context.player", "rank": "$event.rank", "sq": "$event.square" } }, "deny": true },
+          { "guard": { "cedar": "context.free == 0 && context.n > 0", "bind": { "free": "$selectors.emptySetup", "n": "$selectors.available" } },
+            "mutate": [
+              { "op": "set", "at": { "root": "board", "path": [{ "index": "$event.square" }] }, "value": { "cedar": "context.sign * context.rank", "bind": { "sign": "$context.sign", "rank": "$event.rank" } } },
+              { "op": "set", "at": { "root": "stock", "path": [{ "index": "$event.rank" }] }, "value": { "cedar": "context.n - 1", "bind": { "n": "$selectors.available" } } },
+              { "op": "set", "at": { "root": "left" }, "value": { "cedar": "context.n - 1", "bind": { "n": "$context.left" } } }
+            ] },
+          { "deny": true }
+        ]
+      },
+      "always": [
+        { "guard": { "and": [{ "eq": ["$context.left", 0] }, { "eq": ["$context.player", "g"] }] },
+          "assign": { "player": "s", "other": "g", "sign": -1, "left": 16, "stock": { "pack": [0,8,2,2,2,1,1] } } },
+        { "guard": { "eq": ["$context.left", 0] }, "target": "turn", "assign": { "player": "g", "other": "s", "sign": 1, "before": "$context.board" } }
+      ]
+    },
+    "turn": {
+      "always": {
+        "guard": { "and": [{ "eq": ["$context.used", 4] }, { "or": [
+          { "eq": ["$context.board", "$context.before"] }, { "gte": ["$context.prior", 2] }
+        ] }] },
+        "target": "revise"
+      },
+      "on": {
+        "STEP": [
+          { "guard": { "selector": "badAddress" }, "deny": true },
+          { "guard": { "cedar": "context.used < 4 && context.mobile && context.near.contains(context.to) && (context.actor != context.sign || (context.to - context.src) * context.sign != -8)",
+            "bind": { "used": "$context.used", "mobile": "$selectors.mobile", "near": "$selectors.near", "src": "$event.from", "to": "$event.to", "actor": "$selectors.actor", "sign": "$context.sign" } },
+            "target": "remember", "assign": { "src": "$event.from", "dst": "$event.to", "follow": -1 } },
+          { "deny": true }
+        ],
+        "PUSH": [
+          { "guard": { "selector": "badPair" }, "deny": true },
+          { "guard": { "selector": "canForce" }, "target": "remember", "assign": { "src": "$event.enemy", "dst": "$event.to", "follow": "$event.from" } },
+          { "deny": true }
+        ],
+        "PULL": [
+          { "guard": { "selector": "badPair" }, "deny": true },
+          { "guard": { "selector": "canForce" }, "target": "remember", "assign": { "src": "$event.from", "dst": "$event.to", "follow": "$event.enemy" } },
+          { "deny": true }
+        ],
+        "END": [
+          { "guard": { "eq": ["$context.board", "$context.before"] }, "deny": true },
+          { "guard": { "cedar": "context.p == context.turn && context.used > 0 && context.visits < 2", "bind": { "p": "$event.player", "turn": "$context.player", "used": "$context.used", "visits": "$context.prior" } },
+            "target": "adjudicate", "assign": { "draft": { "literal": [] } } },
+          { "deny": true }
+        ],
+        "UNDO": [
+          { "guard": { "selector": "canEdit" }, "target": "undo" },
+          { "deny": true }
+        ],
+        "CANCEL": [
+          { "guard": { "selector": "canEdit" }, "target": "cancel" },
+          { "deny": true }
+        ],
+        "RESIGN": [
+          { "guard": { "eq": ["$event.player", "$context.player"] }, "target": "finished", "assign": { "board": "$context.before", "used": 0, "prior": 0, "draft": { "literal": [] }, "firstLoss": -1, "loss": -1, "winner": "$context.other", "reason": "resignation" } },
+          { "deny": true }
+        ]
+      }
+    },
+    "revise": {
+      "on": {
+        "UNDO": { "guard": { "selector": "canEdit" }, "target": "undo" },
+        "CANCEL": { "guard": { "selector": "canEdit" }, "target": "cancel" },
+        "*": { "deny": true }
+      }
+    },
+    "undo": {
+      "always": {
+        "target": "turn",
+        "assign": {
+          "board": { "selector": "oldBoard" }, "used": { "selector": "oldUsed" }, "prior": { "selector": "oldPrior" },
+          "firstLoss": { "selector": "oldFirstLoss" }, "loss": { "selector": "oldLoss" }
+        },
+        "mutate": [{ "op": "remove", "at": { "root": "draft", "index": "$selectors.lastIndex" } }]
+      }
+    },
+    "cancel": {
+      "always": { "target": "turn", "assign": {
+        "board": "$context.before", "used": 0, "prior": 0, "firstLoss": -1, "loss": -1, "draft": { "literal": [] }
+      } }
+    },
+    "remember": {
+      "entry": { "mutate": [
+        { "op": "insert", "at": { "root": "draft" },
+          "value": { "literal": { "board": [], "used": 0, "prior": 0, "firstLoss": -1, "loss": -1 } } },
+        { "op": "set", "at": { "root": "draft", "path": [{ "index": "$selectors.lastIndex" }, { "field": "board" }] }, "value": "$context.board" },
+        { "op": "set", "at": { "root": "draft", "path": [{ "index": "$selectors.lastIndex" }, { "field": "used" }] }, "value": "$context.used" },
+        { "op": "set", "at": { "root": "draft", "path": [{ "index": "$selectors.lastIndex" }, { "field": "prior" }] }, "value": "$context.prior" },
+        { "op": "set", "at": { "root": "draft", "path": [{ "index": "$selectors.lastIndex" }, { "field": "firstLoss" }] }, "value": "$context.firstLoss" },
+        { "op": "set", "at": { "root": "draft", "path": [{ "index": "$selectors.lastIndex" }, { "field": "loss" }] }, "value": "$context.loss" }
+      ] },
+      "always": { "target": "relocate", "assign": { "firstLoss": -1 } }
+    },
+    "relocate": {
+      "always": { "target": "checkTraps", "assign": { "loss": -1, "used": { "cedar": "context.n + 1", "bind": { "n": "$context.used" } } },
+        "mutate": [
+          { "op": "set", "at": { "root": "board", "path": [{ "index": "$context.dst" }] }, "value": "$selectors.moving" },
+          { "op": "set", "at": { "root": "board", "path": [{ "index": "$context.src" }] }, "value": 0 }
+        ] }
+    },
+    "checkTraps": { "always": { "target": "capture", "assign": { "unsafe": { "selector": "fallen" } } } },
+    "capture": {
+      "always": [
+        { "guard": { "cedar": "context.n > 0", "bind": { "n": "$selectors.lossCount" } }, "target": "continueAction",
+          "assign": { "loss": { "selector": "drop" } }, "mutate": [{ "op": "set", "at": { "root": "board", "path": [{ "index": "$context.loss" }] }, "value": 0 }] },
+        { "target": "continueAction" }
+      ]
+    },
+    "continueAction": {
+      "always": [
+        { "guard": { "gte": ["$context.follow", 0] }, "target": "relocate", "assign": { "firstLoss": "$context.loss", "src": "$context.follow", "dst": "$context.src", "follow": -1 } },
+        { "target": "counting" }
+      ]
+    },
+    "counting": {
+      "invoke": {
+        "id": "count", "src": "history.count@1", "input": { "next": "$context.other", "ply": "$context.ply", "steps": "$context.used" },
+        "onDone": { "target": "turn", "assign": { "prior": "$result.count", "src": -1, "dst": -1, "unsafe": { "literal": [] } } }, "onError": { "target": "counting" }
+      }
+    },
+    "adjudicate": {
+      "always": [
+        { "guard": { "selector": "ownGoal" }, "target": "finished", "assign": { "winner": "$context.player", "reason": "goal" } },
+        { "guard": { "selector": "otherGoal" }, "target": "finished", "assign": { "winner": "$context.other", "reason": "goal" } },
+        { "guard": { "selector": "noOtherRabbit" }, "target": "finished", "assign": { "winner": "$context.player", "reason": "elimination" } },
+        { "guard": { "selector": "noOwnRabbit" }, "target": "finished", "assign": { "winner": "$context.other", "reason": "elimination" } },
+        { "target": "survey", "assign": { "player": "$context.other", "other": "$context.player", "sign": { "cedar": "-context.sign", "bind": { "sign": "$context.sign" } },
+          "ply": { "cedar": "context.ply + 1", "bind": { "ply": "$context.ply" } }, "used": 0, "prior": 0, "firstLoss": -1, "loss": -1, "before": "$context.board" } }
+      ]
+    },
+    "survey": {
+      "invoke": {
+        "id": "reply", "src": "history.reply@1", "input": { "player": "$context.player", "ply": "$context.ply" },
+        "onDone": { "target": "reply", "assign": { "canAct": "$result.canAct", "canEnd": "$result.canEnd" } }, "onError": { "target": "survey" }
+      }
+    },
+    "reply": {
+      "always": [
+        { "guard": { "eq": ["$context.canAct", false] }, "target": "finished", "assign": { "winner": "$context.other", "reason": "immobilization" } },
+        { "guard": { "eq": ["$context.canEnd", false] }, "target": "finished", "assign": { "winner": "$context.other", "reason": "repetition" } },
+        { "target": "turn" }
+      ]
+    },
+    "finished": { "type": "final" }
+  },
+  "publicView": {
+    "player": "$context.player", "ply": "$context.ply", "steps": "$context.used", "previousOccurrences": "$context.prior",
+    "winner": "$context.winner", "reason": "$context.reason"
+  },
+  "recovery": { "policies": {
+    "count": { "mode": "boundary", "reason": "Rebuild the visit index from the retained journal on a fork." },
+    "reply": { "mode": "boundary", "reason": "Check legal replies against this timeline only." }
+  } }
+}

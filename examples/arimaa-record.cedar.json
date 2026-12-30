@@ -1,0 +1,59 @@
+{
+  "format": "statechart/1",
+  "id": "ArimaaRecord",
+  "version": "1",
+  "events": {
+    "LINE": { "number": "integer", "side": "id", "kind": "id", "text": "id" }
+  },
+  "contextSchema": { "number": "integer", "side": "id", "ending": "string" },
+  "context": { "number": 1, "side": "g", "ending": "" },
+  "initial": "reading",
+  "states": {
+    "reading": {
+      "on": {
+        "LINE": [
+          {
+            "guard": {
+              "cedar": "context.n != context.expected || context.side != context.expectedSide",
+              "bind": { "n": "$event.number", "expected": "$context.number", "side": "$event.side", "expectedSide": "$context.side" }
+            },
+            "deny": true
+          },
+          {
+            "guard": { "cedar": "[\"resigns\", \"lost\"].contains(context.kind)", "bind": { "kind": "$event.kind" } },
+            "assign": { "ending": "$event.kind" }, "target": "closed"
+          },
+          {
+            "guard": {
+              "cedar": "context.kind == \"takeback\" && (context.n > 1 || context.side == \"s\")",
+              "bind": { "kind": "$event.kind", "n": "$context.number", "side": "$context.side" }
+            },
+            "target": "previous"
+          },
+          {
+            "guard": {
+              "cedar": "if context.n == 1 then context.kind == \"placement\" else context.kind == \"steps\"",
+              "bind": { "kind": "$event.kind", "n": "$context.number" }
+            },
+            "target": "next"
+          },
+          { "deny": true }
+        ]
+      }
+    },
+    "next": {
+      "always": [
+        { "guard": { "eq": ["$context.side", "g"] }, "assign": { "side": "s" }, "target": "reading" },
+        { "assign": { "side": "g", "number": { "cedar": "context.n + 1", "bind": { "n": "$context.number" } } }, "target": "reading" }
+      ]
+    },
+    "previous": {
+      "always": [
+        { "guard": { "eq": ["$context.side", "s"] }, "assign": { "side": "g" }, "target": "reading" },
+        { "assign": { "side": "s", "number": { "cedar": "context.n - 1", "bind": { "n": "$context.number" } } }, "target": "reading" }
+      ]
+    },
+    "closed": { "type": "final" }
+  },
+  "publicView": { "number": "$context.number", "side": "$context.side", "ending": "$context.ending" }
+}
